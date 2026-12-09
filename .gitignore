@@ -27,3 +27,19 @@ __pycache__/
 # Shared FWDSP worker and Debhelper staging from rustyrig-fwdsp.
 /fwdsp-worker
 /debian/rustyrig-fwdsp/
+
+# Compiler products and stale outputs from pre-consolidation DSP builds.
+*.o
+*.lo
+*.a
+*.so
+*.so.*
+/fwdsp/fwdsp
+/libfwdspmgr/build/
+/fwdsp/build/
+
+# dpkg-source quilt bookkeeping and legacy package staging directories.
+/.pc/
+/debian/libfwdspmgr/
+/debian/libfwdspmgr-dev/
+/debian/rustyrig-fwdsp-dev/
