@@ -151,6 +151,8 @@ typedef struct {
    double coefficients[129];
    double weight_sum, bin_step;
 } rr_audio_tone_detector_t;
+bool rr_audio_tone_detector_config_valid(unsigned rate, float center_hz, float tolerance_hz,
+                                         float minimum_dbfs, float minimum_purity);
 bool rr_audio_tone_detector_set(rr_audio_tone_detector_t *d, unsigned rate,
                                 float center_hz, float tolerance_hz,
                                 float minimum_dbfs, float minimum_purity);

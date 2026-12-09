@@ -2,6 +2,7 @@
 /* Shared PCM routing model. No server database or GTK dependencies.
  * The server owns live state; the client only validates/describes copies. */
 #include <librustyrig/audio.route.model.h>
+#include <librustyrig/audio.processors.h>
 #include <glib.h>
 #include <stdint.h>
 #include <limits.h>
@@ -500,6 +501,20 @@ static bool document_uuid_valid(const char *uuid) {
    }
    return true;
 }
+bool rr_audio_route_tone_valid(const rr_audio_route_tone_t *tone) {
+   if (!tone || !memchr(tone->id, 0, sizeof(tone->id)) ||
+       !memchr(tone->source_rig, 0, sizeof(tone->source_rig)) ||
+       !tone->id[0] || (tone->source_rig[0] && !document_uuid_valid(tone->source_rig))) {
+      return false;
+   }
+   for (const unsigned char *p = (const unsigned char *)tone->id; *p; p++) {
+      if (!g_ascii_isalnum(*p) && *p != '_' && *p != '-') {
+         return false;
+      }
+   }
+   return tone->frequency_hz >= 100.f && tone->frequency_hz <= 7000.f &&
+          rr_audio_tone_detector_config_valid(16000, tone->frequency_hz, tone->tolerance_hz, tone->threshold_dbfs, tone->purity);
+}
 void rr_audio_route_document_init(rr_audio_route_document_t *doc) {
    if (!doc) {
       return;
@@ -860,6 +875,11 @@ bool rr_audio_route_document_remove_rig(rr_audio_route_document_t *doc,
       }
       if (!g_ascii_strcasecmp(rig->mode_source_rig, uuid)) {
          rig->mode_source_rig[0] = 0;
+      }
+   }
+   for (unsigned i = 0; i < next->tone_count; i++) {
+      if (!g_ascii_strcasecmp(next->tones[i].source_rig, uuid)) {
+         next->tones[i].source_rig[0] = 0;
       }
    }
    for (unsigned i = 0; i < next->sdr_count; i++) {
@@ -1832,6 +1852,28 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
          g_key_file_set_double(kf, group, "y", modem->y);
       }
    }
+   if (doc->tone_count > RR_AUDIO_ROUTE_MAX_TONES) {
+      valid = false;
+   }
+   for (unsigned i = 0; valid && i < doc->tone_count; i++) {
+      const rr_audio_route_tone_t *tone = &doc->tones[i];
+      valid = rr_audio_route_tone_valid(tone);
+      for (unsigned j = 0; valid && j < i; j++) {
+         if (!strcmp(tone->id, doc->tones[j].id)) {
+            valid = false;
+         }
+      }
+      if (!valid) {
+         break;
+      }
+      char group[80];
+      g_snprintf(group, sizeof(group), "tone.%s", tone->id);
+      g_key_file_set_string(kf, group, "source_rig", tone->source_rig);
+      g_key_file_set_double(kf, group, "frequency_hz", tone->frequency_hz);
+      g_key_file_set_double(kf, group, "threshold_dbfs", tone->threshold_dbfs);
+      g_key_file_set_double(kf, group, "tolerance_hz", tone->tolerance_hz);
+      g_key_file_set_double(kf, group, "purity", tone->purity);
+   }
    gchar *out = valid ? g_key_file_to_data(kf, NULL, NULL) : NULL;
    g_key_file_unref(kf);
    return out;
@@ -1865,7 +1907,7 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
       gchar **groups = g_key_file_get_groups(kf, &count);
       if (count > RR_AUDIO_ROUTE_MAX_RIGS + RR_AUDIO_ROUTE_MAX_MODEMS + RR_AUDIO_ROUTE_MAX_SINKS + RR_AUDIO_ROUTE_MAX_SINK_EDGES + RR_AUDIO_ROUTE_MAX_CAPTURES +
                      RR_AUDIO_ROUTE_MAX_CAPTURE_EDGES + RR_AUDIO_ROUTE_MAX_SDR_SLICES + RR_AUDIO_ROUTE_MAX_PAGES + RR_AUDIO_ROUTE_MAX_PAGE_BLOCKS +
-                     RR_AUDIO_ROUTE_MAX_TRUNKS * (RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS + 1u) + 1) {
+                     RR_AUDIO_ROUTE_MAX_TRUNKS * (RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS + 1u) + RR_AUDIO_ROUTE_MAX_TONES + 1) {
          ok = false;
       }
       for (gsize i = 0; ok && i < count; i++) {
@@ -1873,6 +1915,41 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
          g_strlcpy(failed_group, group, sizeof(failed_group));
          failure_phase = "section";
          if (!strcmp(group, "audio-routing")) {
+            continue;
+         }
+         if (g_str_has_prefix(group, "tone.")) {
+            static const char *const keys[] = {"source_rig", "frequency_hz", "threshold_dbfs", "tolerance_hz", "purity"};
+            if (staged->tone_count >= RR_AUDIO_ROUTE_MAX_TONES || strlen(group + 5) >= 64 ||
+                !document_group_keys(kf, group, keys, G_N_ELEMENTS(keys))) {
+               ok = false;
+               break;
+            }
+            rr_audio_route_tone_t *tone = &staged->tones[staged->tone_count];
+            gchar *source = g_key_file_get_string(kf, group, "source_rig", &e);
+            double frequency = e ? 0. : g_key_file_get_double(kf, group, "frequency_hz", &e);
+            double threshold = e ? 0. : g_key_file_get_double(kf, group, "threshold_dbfs", &e);
+            double tolerance = e ? 0. : g_key_file_get_double(kf, group, "tolerance_hz", &e);
+            double purity = e ? 0. : g_key_file_get_double(kf, group, "purity", &e);
+            if (e || !source || strlen(source) >= sizeof(tone->source_rig) ||
+                !isfinite(frequency) || frequency < 100. || frequency > 7000. ||
+                !isfinite(threshold) || threshold < -100. || threshold > 0. ||
+                !isfinite(tolerance) || tolerance < 5. || tolerance > 500. ||
+                !isfinite(purity) || purity < 0. || purity > 1.) {
+               ok = false;
+            } else {
+               g_strlcpy(tone->id, group + 5, sizeof(tone->id));
+               g_strlcpy(tone->source_rig, source, sizeof(tone->source_rig));
+               tone->frequency_hz = (float)frequency;
+               tone->threshold_dbfs = (float)threshold;
+               tone->tolerance_hz = (float)tolerance;
+               tone->purity = (float)purity;
+               ok = rr_audio_route_tone_valid(tone);
+               if (ok) {
+                  staged->tone_count++;
+               }
+            }
+            g_free(source);
+            g_clear_error(&e);
             continue;
          }
          if (g_str_has_prefix(group, "trunk-wire.")) {

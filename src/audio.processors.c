@@ -691,10 +691,10 @@ void rr_audio_tone_detector_reset(rr_audio_tone_detector_t *d) {
    d->detected_hz = d->purity = 0.f;
    d->level_dbfs = -120.f;
 }
-bool rr_audio_tone_detector_set(rr_audio_tone_detector_t *d, unsigned rate,
-                                float center_hz, float tolerance_hz,
-                                float minimum_dbfs, float minimum_purity) {
-   if (!d || rate < 8000 || rate > 48000 || !isfinite(center_hz) ||
+static bool tone_window_plan(unsigned rate, float center_hz, float tolerance_hz,
+                             float minimum_dbfs, float minimum_purity,
+                             unsigned *window_out, unsigned *half_out, double *step_out) {
+   if (rate < 8000 || rate > 48000 || !isfinite(center_hz) ||
        !isfinite(tolerance_hz) || tolerance_hz < 5.f || tolerance_hz > 500.f ||
        !isfinite(minimum_dbfs) || minimum_dbfs < -100.f || minimum_dbfs > 0.f ||
        !isfinite(minimum_purity) || minimum_purity < 0.f || minimum_purity > 1.f) {
@@ -706,6 +706,25 @@ bool rr_audio_tone_detector_set(rr_audio_tone_detector_t *d, unsigned rate,
    const unsigned half = (unsigned)ceil(tolerance_hz / step) + 2;
    if (window > RR_AUDIO_TONE_WINDOW_MAX || half > 64 ||
        center_hz - half * step <= 0. || center_hz + half * step >= rate * .5) {
+      return false;
+   }
+   *window_out = window;
+   *half_out = half;
+   *step_out = step;
+   return true;
+}
+bool rr_audio_tone_detector_config_valid(unsigned rate, float center_hz, float tolerance_hz,
+                                         float minimum_dbfs, float minimum_purity) {
+   unsigned window, half;
+   double step;
+   return tone_window_plan(rate, center_hz, tolerance_hz, minimum_dbfs, minimum_purity, &window, &half, &step);
+}
+bool rr_audio_tone_detector_set(rr_audio_tone_detector_t *d, unsigned rate,
+                                float center_hz, float tolerance_hz,
+                                float minimum_dbfs, float minimum_purity) {
+   unsigned window, half;
+   double step;
+   if (!d || !tone_window_plan(rate, center_hz, tolerance_hz, minimum_dbfs, minimum_purity, &window, &half, &step)) {
       return false;
    }
    d->rate = rate;

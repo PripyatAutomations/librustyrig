@@ -185,8 +185,19 @@ typedef struct {
    unsigned circuits;
    rr_audio_route_trunk_circuit_t channel[RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS];
 } rr_audio_route_trunk_t;
+/* Independent named detector instances. The current server executor accepts
+ * an explicit rig RX pre-gain 16 kHz bus binding. Empty source means
+ * disconnected; it is never a wildcard or implicit PTT connection. */
+#define RR_AUDIO_ROUTE_MAX_TONES 16u
+typedef struct {
+   char id[64], source_rig[64];
+   float frequency_hz, threshold_dbfs, tolerance_hz, purity;
+} rr_audio_route_tone_t;
+bool rr_audio_route_tone_valid(const rr_audio_route_tone_t *tone);
 typedef struct {
    rr_audio_route_state_t defaults;
+   unsigned tone_count;
+   rr_audio_route_tone_t tones[RR_AUDIO_ROUTE_MAX_TONES];
    unsigned trunk_count;
    rr_audio_route_trunk_t trunks[RR_AUDIO_ROUTE_MAX_TRUNKS];
    unsigned page_count, next_page_id, page_block_count;
