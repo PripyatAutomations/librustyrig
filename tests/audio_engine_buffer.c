@@ -404,7 +404,7 @@ int main(void) {
 
    /* Keep the other source muted while testing the broadcast stereo path. */
    assert(rr_audio_engine_route(engine, "float-source", 'M'));
-   assert(rr_audio_engine_push_pcm(engine, "float-source", float_frames, 4800));
+   assert(!rr_audio_engine_push_pcm(engine, "float-source", float_frames, 4800));
 
    for (unsigned i = 0; i < 4; i++) {
       tick(engine, wide_stereo, &active);

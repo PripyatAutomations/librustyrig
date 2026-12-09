@@ -64,6 +64,36 @@ int main(void) {
    assert(rr_audio_engine_push_pcm_fanout(remaining, 2, "test.source", block, 320) == 2);
    assert(rr_audio_engine_pending(b, "test.source") > bp);
    assert(rr_audio_engine_pending(c, "test.source") > cp);
+   /* A newly joined sink has not received the leader's FIR history.
+    * It must behave exactly like an independent converter until a shared
+    * discontinuity resets their histories. */
+   rr_audio_engine_t *late = make_sink(48000);
+   rr_audio_engine_t *reference = make_sink(48000);
+   rr_audio_engine_t *late_targets[] = {b, late};
+   assert(rr_audio_engine_push_pcm_fanout(late_targets, 2, "test.source", block, 320) == 2);
+   assert(rr_audio_engine_push_pcm(reference, "test.source", block, 320));
+   assert(rr_audio_engine_pending(late, "test.source") ==
+          rr_audio_engine_pending(reference, "test.source"));
+   rr_audio_engine_stats(late, &b_stats, false);
+   assert(b_stats.shared_fir_reuses == 0);
+   rr_audio_engine_free(late);
+   rr_audio_engine_free(reference);
+
+   /* All subscribers carry real FIR history, even followers. EOF must
+    * flush the same lookahead on each independent queue. */
+   rr_audio_engine_t *eof_a = make_sink(48000);
+   rr_audio_engine_t *eof_b = make_sink(48000);
+   rr_audio_engine_t *eof_targets[] = {eof_a, eof_b};
+   assert(rr_audio_engine_push_pcm_fanout(eof_targets, 2, "test.source", block, 320) == 2);
+   const size_t before_eof = rr_audio_engine_pending(eof_a, "test.source");
+   assert(before_eof == rr_audio_engine_pending(eof_b, "test.source"));
+   rr_audio_engine_finish_stream(eof_a, "test.source");
+   rr_audio_engine_finish_stream(eof_b, "test.source");
+   assert(rr_audio_engine_pending(eof_a, "test.source") > before_eof);
+   assert(rr_audio_engine_pending(eof_a, "test.source") ==
+          rr_audio_engine_pending(eof_b, "test.source"));
+   rr_audio_engine_free(eof_a);
+   rr_audio_engine_free(eof_b);
    rr_audio_engine_free(a);
    rr_audio_engine_free(b);
    rr_audio_engine_free(c);

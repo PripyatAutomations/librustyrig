@@ -98,7 +98,6 @@ typedef struct stream {
     * the engine lock and are never retained between calls. */
    int16_t *fanout_capture;
    size_t fanout_count, fanout_limit;
-   bool externally_resampled;
    size_t head, count;
    bool primed, ever_primed, starved, finishing;
    unsigned fade_in;
@@ -170,7 +169,7 @@ static void tick(rr_audio_engine_t *e, int16_t *stereo, bool *active) {
                   s->starvation_events++;
                }
                s->starved = true;
-            } else {
+            } else if (s->count && !s->finishing) {
                e->stats.startup_blocks++;
             }
             continue;
@@ -701,10 +700,47 @@ static void converter_reset(stream_t *s) {
    s->source_position = 0.;
 }
 
+/* All ingress paths enforce the same discontinuity and queue accounting.
+ * Called with the destination engine locked. */
+static size_t discard_source_burst(rr_audio_engine_t *e, stream_t *s, size_t frames) {
+   const size_t limit = 12u * ((size_t)s->source_format.sample_rate_hz / 50u);
+   if (frames <= limit) {
+      return 0;
+   }
+   const size_t skipped = frames - limit;
+   const uint32_t rate = s->source_format.sample_rate_hz;
+   const uint64_t lost = ((uint64_t)skipped / rate) * e->sample_rate_hz +
+                         (((uint64_t)skipped % rate) * e->sample_rate_hz) / rate;
+   const uint64_t discarded = s->count;
+   e->stats.overflow_samples += lost + discarded;
+   s->dropped_frames += lost + discarded;
+   s->head = s->count = 0;
+   s->primed = s->ever_primed = s->starved = false;
+   s->fade_in = 0;
+   converter_reset(s);
+   return skipped;
+}
+
+static void converter_snapshot(const stream_t *s, pcm_fanout_state_t *state) {
+   if (!state) {
+      return;
+   }
+   state->received = s->received;
+   state->source_position = s->source_position;
+   memcpy(state->history, s->history, sizeof(state->history));
+}
+
+static bool converter_matches(const stream_t *s, const pcm_fanout_state_t *state) {
+   return s->received == state->received &&
+          s->source_position == state->source_position &&
+          !memcmp(s->history, state->history, sizeof(state->history));
+}
+
 static bool rr_audio_engine_push_pcm_capture(rr_audio_engine_t *e, const char *id,
                                              const void *interleaved, size_t frames,
                                              int16_t *capture, size_t capacity, size_t *captured,
-                                             pcm_fanout_state_t *state) {
+                                             pcm_fanout_state_t *initial, pcm_fanout_state_t *state,
+                                             bool native_mono) {
    if (!e || !id || !interleaved || !frames) {
       return false;
    }
@@ -723,11 +759,12 @@ static bool rr_audio_engine_push_pcm_capture(rr_audio_engine_t *e, const char *i
 
       return false;
    }
-   /* Mirrored followers already carry the leader's FIR history and
-    * fractional source position. Promotion should preserve both. */
-   if (s->externally_resampled)
-      s->externally_resampled = false;
    rr_pcm_stream_format_t format = s->source_format;
+   if (native_mono && (format.format != RR_PCM_S16LE || format.channels != 1 || s->fir)) {
+      g_mutex_unlock(&e->lock);
+      return false;
+   }
+   converter_snapshot(s, initial);
    const size_t stride = (size_t)format.channels * (format.format == RR_PCM_S16LE ? sizeof(int16_t) : sizeof(float));
    if (!stride || frames > SIZE_MAX / stride) {
       g_mutex_unlock(&e->lock);
@@ -742,23 +779,9 @@ static bool rr_audio_engine_push_pcm_capture(rr_audio_engine_t *e, const char *i
    /* Converting minutes of PCM under the mixer lock is wasted work: the
     * output queue only retains 240 ms. Skip the oldest producer frames
     * before FIR processing, just as the legacy native PCM push does. */
-   size_t source_limit = 12u * ((size_t)format.sample_rate_hz / 50u);
-   if (frames > source_limit) {
-      size_t skipped = frames - source_limit;
-      uint64_t lost = (uint64_t)skipped / format.sample_rate_hz * e->sample_rate_hz +
-                      ((uint64_t)skipped % format.sample_rate_hz) * e->sample_rate_hz / format.sample_rate_hz;
-      /* Replacing the queue discards both the skipped incoming history
-       * and any frames that were buffered before this burst. Count both. */
-      uint64_t discarded = (uint64_t)s->count;
-      e->stats.overflow_samples += lost + discarded;
-      s->dropped_frames += lost + discarded;
-      s->head = s->count = 0;
-      s->primed = s->ever_primed = s->starved = false;
-      s->fade_in = 0;
-      converter_reset(s);
-      interleaved = (const guint8 *)interleaved + skipped * stride;
-      frames = source_limit;
-   }
+   const size_t skipped = discard_source_burst(e, s, frames);
+   interleaved = (const guint8 *)interleaved + skipped * stride;
+   frames -= skipped;
 
    for (size_t i = 0; i < frames; i++) {
       float l, r;
@@ -782,11 +805,7 @@ static bool rr_audio_engine_push_pcm_capture(rr_audio_engine_t *e, const char *i
 
    if (captured)
       *captured = s->fanout_count;
-   if (state) {
-      state->received = s->received;
-      state->source_position = s->source_position;
-      memcpy(state->history, s->history, sizeof(state->history));
-   }
+   converter_snapshot(s, state);
    s->fanout_capture = NULL;
    s->fanout_count = s->fanout_limit = 0;
    g_mutex_unlock(&e->lock);
@@ -797,7 +816,7 @@ static bool rr_audio_engine_push_pcm_capture(rr_audio_engine_t *e, const char *i
 bool rr_audio_engine_push_pcm(rr_audio_engine_t *e, const char *id,
                               const void *interleaved, size_t frames) {
    return rr_audio_engine_push_pcm_capture(e, id, interleaved, frames,
-                                            NULL, 0, NULL, NULL);
+                                            NULL, 0, NULL, NULL, NULL, false);
 }
 
 /* A single producer batch may have many downstream mixers. Group only
@@ -869,9 +888,9 @@ size_t rr_audio_engine_push_pcm_fanout(rr_audio_engine_t *const *engines,
        * producer calls on this stream. No transient capture pointer
        * escapes the engine mutex. */
       size_t produced = 0;
-      pcm_fanout_state_t state = {0};
+      pcm_fanout_state_t initial = {0}, state = {0};
       bool ok = rr_audio_engine_push_pcm_capture(
-         leader, id, pcm, frames, converted, AUDIO_CAPACITY, &produced, &state);
+         leader, id, pcm, frames, converted, AUDIO_CAPACITY, &produced, &initial, &state, false);
       handled[i] = true;
       if (!ok) continue;
       delivered++;
@@ -887,30 +906,19 @@ size_t rr_audio_engine_push_pcm_fanout(rr_audio_engine_t *const *engines,
          rr_audio_engine_t *target = engines[j];
          g_mutex_lock(&target->lock);
          stream_t *dest = find_stream(target, id);
-         if (dest && dest->route != 'M' && !dest->finishing) {
-            /* A large source burst resets the leader's FIR and queue.
-             * Mirror that discontinuity before copying the new samples;
-             * otherwise siblings could play stale pre-gap audio. */
-            size_t source_limit = 12u * ((size_t)input.sample_rate_hz / 50u);
-            if (frames > source_limit) {
-               size_t skipped = frames - source_limit;
-               uint64_t lost = ((uint64_t)skipped / input.sample_rate_hz) * clock +
-                               (((uint64_t)skipped % input.sample_rate_hz) * clock) / input.sample_rate_hz;
-               uint64_t discarded = dest->count;
-               target->stats.overflow_samples += lost + discarded;
-               dest->dropped_frames += lost + discarded;
-               dest->head = dest->count = 0;
-               dest->primed = dest->ever_primed = dest->starved = false;
-               dest->fade_in = 0;
-               converter_reset(dest);
-            }
+         const bool discontinuity = frames > 12u * ((size_t)input.sample_rate_hz / 50u);
+         /* Matching clocks alone do not imply matching histories. A new
+          * subscriber or one that missed a chunk must convert independently
+          * unless this burst deliberately resets both converters. */
+         if (dest && dest->route != 'M' && !dest->finishing &&
+             (discontinuity || converter_matches(dest, &initial))) {
+            (void)discard_source_burst(target, dest, frames);
             /* Mirror the FIR's phase/history but not its expensive
              * convolution. All destination clocks and input formats in
              * this group are identical. */
             dest->received = state.received;
             dest->source_position = state.source_position;
             memcpy(dest->history, state.history, sizeof(dest->history));
-            dest->externally_resampled = true;
             for (size_t k = 0; k < produced; k++)
                enqueue_stereo(target, dest, converted[2*k], converted[2*k+1]);
             target->stats.push_calls++;
@@ -938,41 +946,8 @@ size_t rr_audio_engine_push_pcm_fanout(rr_audio_engine_t *const *engines,
 }
 
 bool rr_audio_engine_push(rr_audio_engine_t *e, const char *id, const int16_t *pcm, size_t count) {
-   if (!e || !id || !pcm || !count) {
-      return false;
-   }
-   g_mutex_lock(&e->lock);
-   stream_t *s = find_stream(e, id);
-
-   /* An unpatched output is idle, not congested or losing audio. */
-   if (s && s->route == 'M') {
-      g_mutex_unlock(&e->lock);
-      return false;
-   }
-   if (!s || s->source_format.format != RR_PCM_S16LE || s->source_format.channels != 1 || s->fir || s->finishing) {
-      g_mutex_unlock(&e->lock);
-
-      return false;
-   }
-   e->stats.push_calls++;
-   e->stats.pushed_samples += count;
-   e->stats.max_push_samples = MAX(e->stats.max_push_samples, count);
-   /* Skip the part of a burst that cannot survive the queue ceiling. */
-   size_t max = 12u * e->block_frames;
-
-   if (count > max) {
-      e->stats.overflow_samples += count - max;
-      pcm += count - max;
-      count = max;
-   }
-
-   for (size_t i = 0; i < count; i++) {
-      enqueue_stereo(e, s, pcm[i], pcm[i]);
-   }
-
-   g_mutex_unlock(&e->lock);
-
-   return true;
+   return rr_audio_engine_push_pcm_capture(e, id, pcm, count,
+                                          NULL, 0, NULL, NULL, NULL, true);
 }
 
 bool rr_audio_engine_route(rr_audio_engine_t *e, const char *id, char route) {
@@ -1019,7 +994,7 @@ void rr_audio_engine_finish_stream(rr_audio_engine_t *e, const char *id) {
 
    if (s && !s->finishing) {
       /* Drain the FIR's 16-frame lookahead with silence. Preserve finite playback's actual tail instead of losing the final millisecond. */
-      if (s->fir && !s->externally_resampled) {
+      if (s->fir && s->received && s->route != 'M') {
          for (unsigned i = 0; i < 16; i++) {
             converter_feed(e, s, 0.f, 0.f);
          }
