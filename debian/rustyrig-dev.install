@@ -1,0 +1,4 @@
+usr/include/rustyrig/modem-worker.h
+usr/include/rrgpio/*.h
+usr/include/rrbridge/*.h
+usr/share/pkgconfig/rustyrig-worker.pc
