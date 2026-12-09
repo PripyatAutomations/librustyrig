@@ -149,6 +149,9 @@ static void tick(rr_audio_engine_t *e, int16_t *stereo, bool *active) {
       }
       /* Registration alone is not audio activity. In particular, an idle
        * rig with a stream but no PCM must not invoke its encoder sink. */
+      if (s->finishing && !s->count) {
+         continue; /* A completed finite stream is not a starved live source. */
+      }
       if (!s->primed && s->finishing && s->count) {
          s->primed = true; /* EOF must not require another 80 ms of input. */
       }
@@ -951,7 +954,7 @@ bool rr_audio_engine_push(rr_audio_engine_t *e, const char *id, const int16_t *p
 }
 
 bool rr_audio_engine_route(rr_audio_engine_t *e, const char *id, char route) {
-   if (!e || !id || !strchr("LRSM", route)) {
+   if (!e || !id || (!route || !strchr("LRSM", route))) {
       return false;
    }
    g_mutex_lock(&e->lock);
@@ -1045,7 +1048,7 @@ double rr_audio_engine_input_gain_get(rr_audio_engine_t *e, const char *id, unsi
 }
 
 bool rr_audio_engine_route_preserve(rr_audio_engine_t *e, const char *id, char route) {
-   if (!e || !id || !strchr("LRSM", route)) {
+   if (!e || !id || (!route || !strchr("LRSM", route))) {
       return false;
    }
    g_mutex_lock(&e->lock);

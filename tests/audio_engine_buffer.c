@@ -120,6 +120,7 @@ int main(void) {
    assert(unpatched_stats.overflow_samples == 0);
    assert(!rr_audio_engine_add_stream_format(engine, "receiver-a", &wide));
    assert(rr_audio_engine_add_stream_format(engine, "receiver-a", &native));
+   assert(!rr_audio_engine_route(engine, "receiver-a", '\0'));
    assert(rr_audio_engine_route(engine, "receiver-a", 'S'));
    int16_t pcm[3200];
 
@@ -165,8 +166,10 @@ int main(void) {
    rr_audio_engine_stats(engine, &stats, false);
    assert(stats.rebuffer_blocks == 1 && stats.starvation_events == 1);
 
-   /* A 200 ms decoder burst is retained under the new 240 ms ceiling. */
+   /* Start with an empty queue; reapplying the same route is not a reset. */
+   assert(rr_audio_engine_route(engine, "receiver-a", 'M'));
    assert(rr_audio_engine_route(engine, "receiver-a", 'S'));
+   /* A 200 ms decoder burst is retained under the new 240 ms ceiling. */
    assert(rr_audio_engine_push(engine, "receiver-a", pcm, G_N_ELEMENTS(pcm)));
    stream_t *stream = find_stream(engine, "receiver-a");
    assert(stream && stream->count == G_N_ELEMENTS(pcm));
@@ -220,6 +223,12 @@ int main(void) {
    tick(engine, stereo, &active);
    assert(active && stereo[100] == 1000);
    assert(rr_audio_engine_pending(engine, "short-recording") == 0);
+   for (unsigned i = 0; i < 5; i++) {
+      tick(engine, stereo, &active);
+      assert(!active);
+   }
+   rr_audio_engine_stats(engine, &stats, false);
+   assert(stats.underrun_blocks == 0 && stats.starvation_events == 0);
    rr_audio_engine_free(engine);
    /* A graph input's 0 dB trim is unity; L/R are independent. */
    engine = rr_audio_engine_new(NULL, NULL);
@@ -310,7 +319,8 @@ int main(void) {
    tick(engine, wide_stereo, &active);
    assert(!active);
    assert(rr_audio_engine_route(engine, "modem1.tx", 'S'));
-   assert(rr_audio_engine_push(engine, "modem1.tx", pcm, 1600));
+   assert(!rr_audio_engine_push(engine, "modem1.tx", pcm, 1600));
+   assert(rr_audio_engine_push_pcm(engine, "modem1.tx", pcm, 1600));
    gboolean tx_heard = FALSE;
    for (unsigned i = 0; i < 5; i++) {
       tick(engine, wide_stereo, &active);
