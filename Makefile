@@ -10,7 +10,7 @@ LDFLAGS ?=
 LIB := librustyrig.so.1
 
 .PHONY: all clean check test install world deb
-all: $(LIB) libfwdspmgr.so
+all: $(LIB) libfwdspmgr.so fwdsp-worker
 
 build/iq.o: src/iq.c include/librustyrig/iq.h
 	@mkdir -p build
@@ -30,7 +30,7 @@ $(LIB): build/iq.o build/kiss.o build/directory.sources.o
 librustyrig.so: $(LIB)
 	ln -sfn $(LIB) $@
 
-check test: $(LIB) libfwdspmgr.so
+check test: $(LIB) libfwdspmgr.so fwdsp-worker
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-iq tests/iq.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
 	./build/test-iq
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-aprs-kiss tests/aprs_kiss.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
@@ -41,6 +41,7 @@ install: all librustyrig.so
 	install -Dm755 libfwdspmgr.so.0 "$(DESTDIR)$(LIBDIR)/libfwdspmgr.so.0"
 	ln -sfn libfwdspmgr.so.0 "$(DESTDIR)$(LIBDIR)/libfwdspmgr.so"
 	@set -e; for header in libfwdspmgr/*.h fwdsp/default-pipelines.h; do install -Dm644 "$$header" "$(DESTDIR)$(PREFIX)/include/$$header"; done
+	install -Dm755 fwdsp-worker "$(DESTDIR)$(PREFIX)/libexec/rustyrig/fwdsp"
 	install -Dm755 $(LIB) "$(DESTDIR)$(LIBDIR)/$(LIB)"
 	ln -sfn $(LIB) "$(DESTDIR)$(LIBDIR)/librustyrig.so"
 	@set -eu; for h in include/librustyrig/*.h; do \
@@ -60,7 +61,7 @@ install: all librustyrig.so
 	install -Dm755 tools/mapdata-import.py "$(DESTDIR)$(PREFIX)/lib/rustyrig/mapdata-import"
 
 clean:
-	rm -rf build librustyrig.so librustyrig.so.1 libfwdspmgr.so libfwdspmgr.so.0
+	rm -rf build librustyrig.so librustyrig.so.1 libfwdspmgr.so libfwdspmgr.so.0 fwdsp-worker
 
 world: all
 
@@ -81,3 +82,18 @@ libfwdspmgr.so.0: $(DSP_OBJS)
 
 libfwdspmgr.so: libfwdspmgr.so.0
 	ln -sfn libfwdspmgr.so.0 $@
+
+# The FWDSP worker and libfwdspmgr are owned by this shared source package,
+# not the server daemon. The executable retains its existing installation path.
+FWDSP_PKGS := gstreamer-1.0 gstreamer-app-1.0 glib-2.0 librustyaxe librrprotocol
+FWDSP_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(FWDSP_PKGS))
+FWDSP_LIBS := $(shell $(PKG_CONFIG) --libs $(FWDSP_PKGS))
+FWDSP_VERSION := $(shell dpkg-parsechangelog -S Version 2>/dev/null || echo 1.1.2)
+FWDSP_WORKER_OBJS := build/fwdsp/fwdsp.o build/fwdsp/defconfig.o
+
+build/fwdsp/%.o: fwdsp/%.c fwdsp/fwdsp-shared.h fwdsp/quality.h fwdsp/default-pipelines.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -I. -Iinclude $(FWDSP_CFLAGS) -DVERSION='"$(FWDSP_VERSION)"' -c -o $@ $<
+
+fwdsp-worker: $(FWDSP_WORKER_OBJS) libfwdspmgr.so.0
+	$(CC) $(LDFLAGS) -o $@ $(FWDSP_WORKER_OBJS) -L. -Wl,-rpath-link,. -lfwdspmgr $(FWDSP_LIBS) -lm -pthread
