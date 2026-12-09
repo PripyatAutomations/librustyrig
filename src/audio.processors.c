@@ -678,3 +678,125 @@ void rr_audio_autonotch_process(rr_audio_autonotch_t *n,const float *in,float *o
       }
    }
 }
+
+/* Search the local spectrum including guard bins outside the requested
+ * tolerance. Hann weighting and log-power interpolation distinguish an
+ * off-frequency strong carrier from an actual in-band tone. */
+void rr_audio_tone_detector_reset(rr_audio_tone_detector_t *d) {
+   if (!d) {
+      return;
+   }
+   d->filled = d->cursor = d->since_analysis = 0;
+   d->valid = d->detected = false;
+   d->detected_hz = d->purity = 0.f;
+   d->level_dbfs = -120.f;
+}
+bool rr_audio_tone_detector_set(rr_audio_tone_detector_t *d, unsigned rate,
+                                float center_hz, float tolerance_hz,
+                                float minimum_dbfs, float minimum_purity) {
+   if (!d || rate < 8000 || rate > 48000 || !isfinite(center_hz) ||
+       !isfinite(tolerance_hz) || tolerance_hz < 5.f || tolerance_hz > 500.f ||
+       !isfinite(minimum_dbfs) || minimum_dbfs < -100.f || minimum_dbfs > 0.f ||
+       !isfinite(minimum_purity) || minimum_purity < 0.f || minimum_purity > 1.f) {
+      return false;
+   }
+   const double duration = fmin(.12, fmax(.020, 2.0 / tolerance_hz));
+   const unsigned window = (unsigned)ceil(duration * rate);
+   const double step = (double)rate / window;
+   const unsigned half = (unsigned)ceil(tolerance_hz / step) + 2;
+   if (window > RR_AUDIO_TONE_WINDOW_MAX || half > 64 ||
+       center_hz - half * step <= 0. || center_hz + half * step >= rate * .5) {
+      return false;
+   }
+   d->rate = rate;
+   d->window = window;
+   d->hop = window / 2;
+   d->bins = 2 * half + 1;
+   d->center_hz = center_hz;
+   d->tolerance_hz = tolerance_hz;
+   d->minimum_dbfs = minimum_dbfs;
+   d->minimum_purity = minimum_purity;
+   d->bin_step = step;
+   d->weight_sum = 0.;
+   for (unsigned i = 0; i < window; i++) {
+      d->weights[i] = (float)(.5 - .5 * cos(6.283185307179586 * i / (window - 1)));
+      d->weight_sum += d->weights[i];
+   }
+   for (unsigned k = 0; k < d->bins; k++) {
+      const double hz = center_hz + ((int)k - (int)half) * step;
+      d->coefficients[k] = 2. * cos(6.283185307179586 * hz / rate);
+   }
+   rr_audio_tone_detector_reset(d);
+   return true;
+}
+static void tone_analyze(rr_audio_tone_detector_t *d) {
+   double power[129], energy = 0.;
+   float weighted[RR_AUDIO_TONE_WINDOW_MAX];
+   unsigned best = 0;
+   for (unsigned i = 0, at = d->cursor; i < d->window; i++) {
+      const double x = d->samples[at];
+      weighted[i] = (float)(x * d->weights[i]);
+      energy += x * x * d->weights[i];
+      if (++at == d->window) {
+         at = 0;
+      }
+   }
+   for (unsigned k = 0; k < d->bins; k++) {
+      double s1 = 0., s2 = 0.;
+      const double coeff = d->coefficients[k];
+      for (unsigned i = 0; i < d->window; i++) {
+         const double s0 = weighted[i] + coeff * s1 - s2;
+         s2 = s1;
+         s1 = s0;
+      }
+      power[k] = fmax(0., s1*s1 + s2*s2 - coeff*s1*s2);
+      if (power[k] > power[best]) {
+         best = k;
+      }
+   }
+   d->valid = true;
+   d->detected = false;
+   d->detected_hz = d->purity = 0.f;
+   d->level_dbfs = -120.f;
+   if (!best || best + 1 == d->bins || energy <= 1e-20) {
+      return;
+   }
+   const double a = log(fmax(power[best-1], 1e-30));
+   const double b = log(fmax(power[best], 1e-30));
+   const double c = log(fmax(power[best+1], 1e-30));
+   const double denom = a - 2.*b + c;
+   const double delta = denom < -1e-12 ? fmax(-.5, fmin(.5, .5*(a-c)/denom)) : 0.;
+   const double peak = exp(b - .25*(a-c)*delta);
+   const double tone_power = 2.*peak/(d->weight_sum*d->weight_sum);
+   d->detected_hz = (float)(d->center_hz + ((int)best - (int)(d->bins/2) + delta)*d->bin_step);
+   d->level_dbfs = (float)(10.*log10(fmax(tone_power, 1e-12)));
+   d->purity = (float)fmin(1., tone_power/(energy/d->weight_sum));
+   d->detected = fabsf(d->detected_hz - d->center_hz) <= d->tolerance_hz &&
+                 d->level_dbfs >= d->minimum_dbfs && d->purity >= d->minimum_purity;
+}
+bool rr_audio_tone_detector_process(rr_audio_tone_detector_t *d, const float *mono, size_t frames) {
+   if (!d || !d->window || d->window > RR_AUDIO_TONE_WINDOW_MAX || !mono) {
+      rr_audio_tone_detector_reset(d);
+      return false;
+   }
+   for (size_t i = 0; i < frames; i++) {
+      if (!isfinite(mono[i])) {
+         rr_audio_tone_detector_reset(d);
+         continue;
+      }
+      d->samples[d->cursor] = mono[i];
+      if (++d->cursor == d->window) {
+         d->cursor = 0;
+      }
+      if (d->filled < d->window) {
+         if (++d->filled == d->window) {
+            tone_analyze(d);
+            d->since_analysis = 0;
+         }
+      } else if (++d->since_analysis >= d->hop) {
+         tone_analyze(d);
+         d->since_analysis = 0;
+      }
+   }
+   return d->valid && d->detected;
+}

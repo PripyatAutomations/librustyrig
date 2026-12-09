@@ -610,7 +610,39 @@ static void autonotch_test(void) {
    assert(notch.frequency_hz == 0.f || notch.hold_frames == 0);
    for (unsigned i = 0; i < 320; i++) assert(fabsf(out[i] - in[i]) < 1e-5f);
 }
+
+static void tone_detector_test(void) {
+   static rr_audio_tone_detector_t d;
+   float pcm[960];
+   for (unsigned rate_index = 0; rate_index < 3; rate_index++) {
+      const unsigned rate = (unsigned[]){16000, 44100, 48000}[rate_index];
+      assert(rr_audio_tone_detector_set(&d, rate, 2600.f, 50.f, -40.f, .65f));
+      for (unsigned tone = 0; tone < 5; tone++) {
+         const double hz = (double[]){2600., 2560., 2640., 2680., 2300.}[tone];
+         rr_audio_tone_detector_reset(&d);
+         for (unsigned block = 0; block < 12; block++) {
+            for (unsigned i = 0; i < rate/50; i++) {
+               pcm[i] = .2f * sinf((float)(6.283185307179586 * hz * (block*(rate/50)+i)/rate));
+            }
+            rr_audio_tone_detector_process(&d, pcm, rate/50);
+         }
+         assert(d.valid && d.detected == (tone < 3));
+         if (tone < 3) {
+            assert(fabs(d.detected_hz - hz) < 4.);
+         }
+      }
+      memset(pcm, 0, sizeof(pcm));
+      for (unsigned block = 0; block < 8; block++) {
+         rr_audio_tone_detector_process(&d, pcm, rate/50);
+      }
+      assert(d.valid && !d.detected);
+      rr_audio_tone_detector_reset(&d);
+      assert(!d.valid && !d.detected);
+   }
+   assert(!rr_audio_tone_detector_set(&d, 16000, 7900.f, 500.f, -40.f, .65f));
+}
 int main(void) {
+   tone_detector_test();
    gate_test();
    squelch_cos_test();
    switch_test();

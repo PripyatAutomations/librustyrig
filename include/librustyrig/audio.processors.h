@@ -135,4 +135,25 @@ typedef struct {
 void rr_audio_autonotch_init(rr_audio_autonotch_t *notch);
 void rr_audio_autonotch_process(rr_audio_autonotch_t *notch, const float *in, float *out, size_t frames, float reduction_db);
 
+/* Narrow tone detector. Mono normalized PCM; no allocations or I/O.
+ * Window length adapts to tolerance (20..120 ms), with 50% overlap.
+ * A result is valid after one complete window. Reset on discontinuity.
+ * DETECT is scalar Boolean, not a hardware keying authorization. */
+#define RR_AUDIO_TONE_WINDOW_MAX 5760u
+typedef struct {
+   unsigned rate, window, hop, filled, cursor, since_analysis;
+   unsigned bins;
+   float center_hz, tolerance_hz, minimum_dbfs, minimum_purity;
+   float detected_hz, level_dbfs, purity;
+   bool valid, detected;
+   float samples[RR_AUDIO_TONE_WINDOW_MAX];
+   float weights[RR_AUDIO_TONE_WINDOW_MAX];
+   double coefficients[129];
+   double weight_sum, bin_step;
+} rr_audio_tone_detector_t;
+bool rr_audio_tone_detector_set(rr_audio_tone_detector_t *d, unsigned rate,
+                                float center_hz, float tolerance_hz,
+                                float minimum_dbfs, float minimum_purity);
+void rr_audio_tone_detector_reset(rr_audio_tone_detector_t *d);
+bool rr_audio_tone_detector_process(rr_audio_tone_detector_t *d, const float *mono, size_t frames);
 #endif
