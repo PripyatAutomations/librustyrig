@@ -1,0 +1,10 @@
+prefix=/usr
+exec_prefix=${prefix}
+libdir=${exec_prefix}/lib/${DEB_HOST_MULTIARCH}
+includedir=${prefix}/include
+
+Name: librustyrig
+Description: Shared RustyRig native application helpers
+Version: 1.1.0
+Libs: -L${libdir} -lrustyrig
+Cflags: -I${includedir}

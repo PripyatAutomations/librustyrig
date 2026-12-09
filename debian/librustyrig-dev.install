@@ -1,0 +1,3 @@
+usr/include/librustyrig/*.h
+usr/lib/*/librustyrig.so
+usr/lib/*/pkgconfig/librustyrig.pc

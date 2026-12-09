@@ -1,0 +1,11 @@
+/build/
+/librustyrig.so*
+/debian/tmp/
+/debian/.debhelper/
+/debian/*.substvars
+/debian/files
+/debian/librustyrig1/
+/debian/librustyrig-dev/
+*.deb
+*.buildinfo
+*.changes

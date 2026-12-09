@@ -1,0 +1,5 @@
+librustyrig (1.1.0) testing; urgency=medium
+
+  * Initial shared native RustyRig library; split reusable IQ descriptors and utility headers out of firmware monolith.
+
+ -- Pripyat Automations <dangerousdevices@istabpeople.com>  Tue, 08 Dec 2026 23:15:00 -0500
