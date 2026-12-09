@@ -34,6 +34,16 @@ install: all librustyrig.so
 	done
 	@mkdir -p "$(DESTDIR)$(LIBDIR)/pkgconfig"
 	sed -e 's|@MULTIARCH@|$(DEB_HOST_MULTIARCH)|g' librustyrig.pc > "$(DESTDIR)$(LIBDIR)/pkgconfig/librustyrig.pc"
+	@set -eu; for family in rrgpio rrbridge; do \
+		for header in include/$family/*.h; do \
+			install -Dm644 "$header" "$(DESTDIR)$(PREFIX)/include/$family/${header##*/}"; \
+		done; \
+	done
+	install -Dm644 include/librustyrig/modem-worker.h "$(DESTDIR)$(PREFIX)/include/rustyrig/modem-worker.h"
+	install -Dm644 packaging/rustyrig-worker.pc "$(DESTDIR)$(PREFIX)/share/pkgconfig/rustyrig-worker.pc"
+	install -Dm755 packaging/admin-permissions.sh "$(DESTDIR)$(PREFIX)/lib/rustyrig/admin-permissions"
+	install -Dm755 packaging/mapdata-fetch.sh "$(DESTDIR)$(PREFIX)/lib/rustyrig/mapdata-fetch"
+	install -Dm755 tools/mapdata-import.py "$(DESTDIR)$(PREFIX)/lib/rustyrig/mapdata-import"
 
 clean:
 	rm -rf build librustyrig.so librustyrig.so.1
