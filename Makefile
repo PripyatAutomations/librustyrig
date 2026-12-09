@@ -32,7 +32,8 @@ install: all librustyrig.so
 	@set -eu; for h in include/librustyrig/*.h; do \
 		install -Dm644 "$$h" "$(DESTDIR)$(PREFIX)/include/librustyrig/$${h##*/}"; \
 	done
-	install -Dm644 librustyrig.pc "$(DESTDIR)$(LIBDIR)/pkgconfig/librustyrig.pc"
+	@mkdir -p "$(DESTDIR)$(LIBDIR)/pkgconfig"
+	sed -e 's|@MULTIARCH@|$(DEB_HOST_MULTIARCH)|g' librustyrig.pc > "$(DESTDIR)$(LIBDIR)/pkgconfig/librustyrig.pc"
 
 clean:
 	rm -rf build librustyrig.so librustyrig.so.1
