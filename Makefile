@@ -54,6 +54,13 @@ check test: $(LIB) libfwdspmgr.so fwdsp-worker
 	./build/test-script-pcm
 	@set -e; for test in libfwdspmgr/tests/test_*.sh; do bash "$$test"; done
 
+# Extended worker integration needs the application's configured pipelines
+# and codec plugins. Run it from a full rrpk checkout or override the
+# RRCLIENT_TEST_CONFIG/RRSERVER_CONFIG/RRSERVER_PIPELINES_CONFIG variables.
+.PHONY: test-worker
+test-worker: all
+	@set -e; for test in fwdsp/tests/test_*.sh; do bash "$test"; done
+
 install: all librustyrig.so
 	install -Dm755 libfwdspmgr.so.0 "$(DESTDIR)$(LIBDIR)/libfwdspmgr.so.0"
 	ln -sfn libfwdspmgr.so.0 "$(DESTDIR)$(LIBDIR)/libfwdspmgr.so"
