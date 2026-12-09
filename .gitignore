@@ -23,3 +23,7 @@
 /libfwdspmgr.so.*
 __pycache__/
 *.py[cod]
+
+# Shared FWDSP worker and Debhelper staging from rustyrig-fwdsp.
+/fwdsp-worker
+/debian/rustyrig-fwdsp/
