@@ -10,6 +10,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Dependencies
         run: sudo apt-get update && sudo apt-get install -y build-essential debhelper dpkg-dev pkg-config libglib2.0-dev libsqlite3-dev
+      - name: Standalone DSP tests
+        run: |
+          cc -O2 -Wall -Wextra -std=gnu11 -Iinclude src/audio.processors.c tests/audio_processors.c -lm -o /tmp/test-audio-processors
+          /tmp/test-audio-processors
       - name: Local library test
         run: make -j2 test
       - name: Debian package
