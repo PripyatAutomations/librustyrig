@@ -1,3 +1,9 @@
+librustyrig (1.1.1) testing; urgency=medium
+
+  * Import shared DSP manager runtime, development headers and tests.
+
+ -- Pripyat Automations <dangerousdevices@istabpeople.com>  Tue, 08 Dec 2026 23:59:00 -0500
+
 librustyrig (1.1.0) testing; urgency=medium
 
   * Initial shared native RustyRig library; split reusable IQ descriptors and utility headers out of firmware monolith.

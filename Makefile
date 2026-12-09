@@ -10,7 +10,7 @@ LDFLAGS ?=
 LIB := librustyrig.so.1
 
 .PHONY: all clean check test install world deb
-all: $(LIB)
+all: $(LIB) libfwdspmgr.so
 
 build/iq.o: src/iq.c include/librustyrig/iq.h
 	@mkdir -p build
@@ -22,11 +22,15 @@ $(LIB): build/iq.o
 librustyrig.so: $(LIB)
 	ln -sfn $(LIB) $@
 
-check test: $(LIB)
+check test: $(LIB) libfwdspmgr.so
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-iq tests/iq.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
 	./build/test-iq
+	@set -e; for test in libfwdspmgr/tests/test_*.sh; do bash "$test"; done
 
 install: all librustyrig.so
+	install -Dm755 libfwdspmgr.so.0 "$(DESTDIR)$(LIBDIR)/libfwdspmgr.so.0"
+	ln -sfn libfwdspmgr.so.0 "$(DESTDIR)$(LIBDIR)/libfwdspmgr.so"
+	@set -e; for header in libfwdspmgr/*.h fwdsp/default-pipelines.h; do install -Dm644 "$header" "$(DESTDIR)$(PREFIX)/include/$header"; done
 	install -Dm755 $(LIB) "$(DESTDIR)$(LIBDIR)/$(LIB)"
 	ln -sfn $(LIB) "$(DESTDIR)$(LIBDIR)/librustyrig.so"
 	@set -eu; for h in include/librustyrig/*.h; do \
@@ -46,9 +50,24 @@ install: all librustyrig.so
 	install -Dm755 tools/mapdata-import.py "$(DESTDIR)$(PREFIX)/lib/rustyrig/mapdata-import"
 
 clean:
-	rm -rf build librustyrig.so librustyrig.so.1
+	rm -rf build librustyrig.so librustyrig.so.1 libfwdspmgr.so libfwdspmgr.so.0
 
 world: all
 
 deb:
 	dpkg-buildpackage -us -uc -b -j$(or $(DEB_BUILD_JOBS),4)
+
+DSP_PKGS := glib-2.0 librustyaxe librrprotocol
+DSP_OBJS := $(patsubst libfwdspmgr/%.c,build/dsp/%.o,$(wildcard libfwdspmgr/*.c))
+DSP_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(DSP_PKGS) 2>/dev/null)
+DSP_LIBS := $(shell $(PKG_CONFIG) --libs $(DSP_PKGS) 2>/dev/null)
+
+build/dsp/%.o: libfwdspmgr/%.c $(wildcard libfwdspmgr/*.h) fwdsp/default-pipelines.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -fPIC -I. $(DSP_CFLAGS) -DRR_LIBEXECDIR='"/usr/libexec/rustyrig"' -c -o $@ $<
+
+libfwdspmgr.so.0: $(DSP_OBJS)
+	$(CC) -shared -Wl,-soname,libfwdspmgr.so.0 $(LDFLAGS) -o $@ $^ $(DSP_LIBS) -lm
+
+libfwdspmgr.so: libfwdspmgr.so.0
+	ln -sfn libfwdspmgr.so.0 $@

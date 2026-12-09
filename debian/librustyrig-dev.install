@@ -1,3 +1,6 @@
 usr/include/librustyrig/*.h
 usr/lib/*/librustyrig.so
 usr/lib/*/pkgconfig/librustyrig.pc
+usr/lib/*/libfwdspmgr.so
+usr/include/libfwdspmgr/*.h
+usr/include/fwdsp/default-pipelines.h
