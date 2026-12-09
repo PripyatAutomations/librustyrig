@@ -95,5 +95,5 @@ build/fwdsp/%.o: fwdsp/%.c fwdsp/fwdsp-shared.h fwdsp/quality.h fwdsp/default-pi
 	@mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -I. -Iinclude $(FWDSP_CFLAGS) -DVERSION='"$(FWDSP_VERSION)"' -c -o $@ $<
 
-fwdsp-worker: $(FWDSP_WORKER_OBJS) libfwdspmgr.so.0
+fwdsp-worker: $(FWDSP_WORKER_OBJS) libfwdspmgr.so
 	$(CC) $(LDFLAGS) -o $@ $(FWDSP_WORKER_OBJS) -L. -Wl,-rpath-link,. -lfwdspmgr $(FWDSP_LIBS) -lm -pthread
