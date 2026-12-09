@@ -2,7 +2,7 @@ Source: librustyrig
 Section: libs
 Priority: optional
 Maintainer: Pripyat Automations <dangerousdevices@istabpeople.com>
-Build-Depends: debhelper-compat (= 13), make, gcc, pkg-config, libglib2.0-dev, librustyaxe-dev (>= 0.2.7), librrprotocol-dev (>= 0.2.0-1)
+Build-Depends: debhelper-compat (= 13), make, gcc, pkg-config, libglib2.0-dev, librustyaxe-dev (>= 0.2.7), librrprotocol-dev (>= 0.2.0-1), libgstreamer1.0-dev, libgstreamer-plugins-base1.0-dev
 Standards-Version: 4.7.2
 Homepage: https://github.com/PripyatAutomations/librustyrig
 
@@ -38,3 +38,17 @@ Replaces: rustyrig-fwdsp (<< 1.1.0~)
 Description: RustyRig shared integration and plugin development headers
  Stable worker integration metadata, GPIO provider interfaces and
  IQ/spectrum transport headers; native application internals are private.
+
+Package: rustyrig-fwdsp
+Architecture: any
+Pre-Depends: adduser
+Depends: gstreamer1.0-tools, gstreamer1.0-plugins-base,
+ gstreamer1.0-plugins-good,
+ gstreamer1.0-plugins-bad,
+ ${shlibs:Depends}, ${misc:Depends}
+Recommends: gstreamer1.0-pulseaudio, gstreamer1.0-alsa
+Conflicts: libfwdspmgr (<< 1.0.2-4~), libfwdspmgr-dev (<< 1.0.2-4~)
+Replaces: libfwdspmgr (<< 1.0.2-4~), libfwdspmgr-dev (<< 1.0.2-4~)
+Description: RustyRig shared audio processing worker
+ Shared GStreamer FWDSP process used by clients and servers. Built with
+ libfwdspmgr in the common librustyrig source package.
