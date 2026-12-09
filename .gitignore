@@ -9,3 +9,17 @@
 *.deb
 *.buildinfo
 *.changes
+
+# Generated Debian and build output (keep source packaging metadata tracked).
+/debian/debhelper-build-stamp
+/debian/*.log
+/debian/*.debhelper
+/debian/*-dbgsym/
+*.udeb
+*.ddeb
+/debian/rustyrig-common/
+/debian/rustyrig-dev/
+/libfwdspmgr.so
+/libfwdspmgr.so.*
+__pycache__/
+*.py[cod]
