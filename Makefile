@@ -24,8 +24,19 @@ build/directory.sources.o: src/directory.sources.c include/librustyrig/directory
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags glib-2.0) -fPIC -c -o $@ $<
 
-$(LIB): build/iq.o build/kiss.o build/directory.sources.o
-	$(CC) -shared -Wl,-soname,$(LIB) $(LDFLAGS) -o $@ $^ $(shell $(PKG_CONFIG) --libs glib-2.0)
+GRAPH_PKGS := glib-2.0 librustyaxe librustyscript
+GRAPH_OBJS := build/graph/audio.graph.o build/graph/audio.route.model.o build/graph/audio.pulse-profiles.o build/graph/control.graph.codec.o
+GRAPH_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(GRAPH_PKGS))
+GRAPH_LIBS := $(shell $(PKG_CONFIG) --libs $(GRAPH_PKGS))
+
+build/graph/%.o: src/%.c Makefile
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) -fPIC -MMD -MP -c -o $@ $<
+
+-include $(GRAPH_OBJS:.o=.d)
+
+$(LIB): build/iq.o build/kiss.o build/directory.sources.o $(GRAPH_OBJS)
+	$(CC) -shared -Wl,-soname,$(LIB) $(LDFLAGS) -o $@ $^ $(GRAPH_LIBS) -lm
 
 librustyrig.so: $(LIB)
 	ln -sfn $(LIB) $@

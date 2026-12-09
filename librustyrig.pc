@@ -5,7 +5,7 @@ includedir=${prefix}/include
 
 Name: librustyrig
 Description: Shared RustyRig native application helpers
-Version: 1.1.0
+Version: 1.1.3
 Libs: -L${libdir} -lrustyrig
 Requires: glib-2.0 sqlite3 librustyaxe
 Cflags: -I${includedir}
