@@ -16,7 +16,11 @@ build/iq.o: src/iq.c include/librustyrig/iq.h
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -fPIC -c -o $@ $<
 
-$(LIB): build/iq.o
+build/kiss.o: src/kiss.c include/librustyrig/kiss.h
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -fPIC -c -o $@ $<
+
+$(LIB): build/iq.o build/kiss.o
 	$(CC) -shared -Wl,-soname,$(LIB) $(LDFLAGS) -o $@ $^
 
 librustyrig.so: $(LIB)
@@ -25,6 +29,8 @@ librustyrig.so: $(LIB)
 check test: $(LIB) libfwdspmgr.so
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-iq tests/iq.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
 	./build/test-iq
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-aprs-kiss tests/aprs_kiss.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
+	./build/test-aprs-kiss
 	@set -e; for test in libfwdspmgr/tests/test_*.sh; do bash "$$test"; done
 
 install: all librustyrig.so

@@ -1,5 +1,6 @@
-librustyrig (1.1.1) testing; urgency=medium
+librustyrig (1.1.2) testing; urgency=medium
 
+  * Move the shared APRS KISS/AX.25 codec and regression test into the core.
   * Import shared DSP manager runtime, development headers and tests.
 
  -- Pripyat Automations <dangerousdevices@istabpeople.com>  Tue, 08 Dec 2026 23:59:00 -0500
