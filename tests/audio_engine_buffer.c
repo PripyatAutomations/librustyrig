@@ -130,10 +130,12 @@ int main(void) {
    int16_t stereo[AUDIO_BLOCK * 2];
    bool active = false;
 
-   /* One packet does not start playback prematurely or count as lost audio. */
+   /* One packet does not start playback prematurely or count as lost audio.
+    * The mixer is inactive until it actually consumes samples; physical
+    * sinks can independently opt into idle clock output. */
    assert(rr_audio_engine_push(engine, "receiver-a", pcm, 320));
    tick(engine, stereo, &active);
-   assert(active && stereo[0] == 0 && stereo[200] == 0);
+   assert(!active && stereo[0] == 0 && stereo[200] == 0);
    rr_audio_engine_stats_t stats = {0};
    rr_audio_engine_stats(engine, &stats, false);
    assert(stats.startup_blocks == 1 && stats.underrun_blocks == 0);
@@ -156,7 +158,7 @@ int main(void) {
    /* Recovery also requires 80 ms; a single frame must remain buffered. */
    assert(rr_audio_engine_push(engine, "receiver-a", pcm, 320));
    tick(engine, stereo, &active);
-   assert(stereo[0] == 0 && stereo[200] == 0);
+   assert(!active && stereo[0] == 0 && stereo[200] == 0);
    assert(rr_audio_engine_push(engine, "receiver-a", pcm, 960));
    tick(engine, stereo, &active);
    assert(stereo[0] == 0 && stereo[200] == 1000);
@@ -271,7 +273,7 @@ int main(void) {
    int16_t wide_stereo[960 * 2];
    assert(rr_audio_engine_push(engine, "wide", wide_pcm, 960));
    tick(engine, wide_stereo, &active);
-   assert(active && wide_stereo[200] == 0);
+   assert(!active && wide_stereo[200] == 0);
    assert(rr_audio_engine_push(engine, "wide", wide_pcm, 2880));
    tick(engine, wide_stereo, &active);
    assert(active && wide_stereo[200] == 1200 && wide_stereo[201] == 1200);
