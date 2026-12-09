@@ -24,8 +24,19 @@ build/directory.sources.o: src/directory.sources.c include/librustyrig/directory
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags glib-2.0) -fPIC -c -o $@ $<
 
-$(LIB): build/iq.o build/kiss.o build/directory.sources.o
-	$(CC) -shared -Wl,-soname,$(LIB) $(LDFLAGS) -o $@ $^ $(shell $(PKG_CONFIG) --libs glib-2.0)
+GRAPH_PKGS := glib-2.0 gthread-2.0 librustyaxe librustyscript libcurl
+GRAPH_OBJS := build/graph/audio.graph.o build/graph/audio.route.model.o build/graph/audio.pulse-profiles.o build/graph/control.graph.codec.o build/graph/audio.engine.o build/graph/audio.processors.o build/graph/script.host.o build/graph/script.audio.o build/graph/script.sequence.o
+GRAPH_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(GRAPH_PKGS))
+GRAPH_LIBS := $(shell $(PKG_CONFIG) --libs $(GRAPH_PKGS))
+
+build/graph/%.o: src/%.c Makefile
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) -fPIC -MMD -MP -c -o $@ $<
+
+-include $(GRAPH_OBJS:.o=.d)
+
+$(LIB): build/iq.o build/kiss.o build/directory.sources.o $(GRAPH_OBJS)
+	$(CC) -shared -Wl,-soname,$(LIB) -Wl,-z,defs $(LDFLAGS) -o $@ $^ $(GRAPH_LIBS) -lm
 
 librustyrig.so: $(LIB)
 	ln -sfn $(LIB) $@
@@ -35,7 +46,22 @@ check test: $(LIB) libfwdspmgr.so fwdsp-worker
 	./build/test-iq
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-aprs-kiss tests/aprs_kiss.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
 	./build/test-aprs-kiss
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) -o build/test-audio-engine-buffer tests/audio_engine_buffer.c $(GRAPH_LIBS) -lm
+	./build/test-audio-engine-buffer
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) -o build/test-audio-fanout tests/audio_fanout.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
+	./build/test-audio-fanout
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-audio-processors tests/audio_processors.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) -lm
+	./build/test-audio-processors
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) -o build/test-script-pcm tests/script_pcm.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
+	./build/test-script-pcm
 	@set -e; for test in libfwdspmgr/tests/test_*.sh; do bash "$$test"; done
+
+# Extended worker integration needs the application's configured pipelines
+# and codec plugins. Run it from a full rrpk checkout or override the
+# RRCLIENT_TEST_CONFIG/RRSERVER_CONFIG/RRSERVER_PIPELINES_CONFIG variables.
+.PHONY: test-worker
+test-worker: all
+	@set -e; for test in fwdsp/tests/test_*.sh; do bash "$test"; done
 
 install: all librustyrig.so
 	install -Dm755 libfwdspmgr.so.0 "$(DESTDIR)$(LIBDIR)/libfwdspmgr.so.0"

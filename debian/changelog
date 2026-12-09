@@ -1,3 +1,13 @@
+librustyrig (1.1.3) testing; urgency=medium
+
+  * Consolidate shared PCM graph topology, routing documents, profile restore
+    and control graph validation into the native runtime library.
+  * Use the newer fan-out-capable PCM engine as the common implementation.
+  * Share RustyScript host, audio and sequence bindings with an explicit
+    application callback for owner-scoped hotkey cleanup.
+
+ -- Pripyat Automations <dangerousdevices@istabpeople.com>  Wed, 09 Dec 2026 13:00:00 -0500
+
 librustyrig (1.1.2) testing; urgency=medium
 
   * Move the shared APRS KISS/AX.25 codec and regression test into the core.
