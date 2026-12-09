@@ -2,7 +2,7 @@ Source: librustyrig
 Section: libs
 Priority: optional
 Maintainer: Pripyat Automations <dangerousdevices@istabpeople.com>
-Build-Depends: debhelper-compat (= 13), make, gcc, pkg-config, libglib2.0-dev, libsqlite3-dev, librustyaxe-dev (>= 0.2.7)
+Build-Depends: debhelper-compat (= 13), make, gcc, pkg-config
 Standards-Version: 4.7.2
 Homepage: https://github.com/PripyatAutomations/librustyrig
 
@@ -15,6 +15,6 @@ Description: RustyRig shared native application support library
 Package: librustyrig-dev
 Architecture: any
 Section: libdevel
-Depends: librustyrig1 (= ${binary:Version}), ${misc:Depends}
+Depends: librustyrig1 (= ${binary:Version}), libglib2.0-dev, libsqlite3-dev, librustyaxe-dev (>= 0.2.7), ${misc:Depends}
 Description: RustyRig native application development SDK
  Public headers and pkg-config metadata for the common RustyRig library.
