@@ -18,3 +18,21 @@ Section: libdevel
 Depends: librustyrig1 (= ${binary:Version}), libglib2.0-dev, libsqlite3-dev, librustyaxe-dev (>= 0.2.7), ${misc:Depends}
 Description: RustyRig native application development SDK
  Public headers and pkg-config metadata for the common RustyRig library.
+
+Package: rustyrig-common
+Architecture: all
+Depends: adduser, acl, debconf, ${misc:Depends}
+Recommends: curl, gdal-bin, python3, libsqlite3-mod-spatialite
+Replaces: librustyaxe (<< 1.0.3~)
+Description: Shared RustyRig administration and offline-map helpers
+ Shared account/permission helper and opt-in map-data installation.
+
+Package: rustyrig-dev
+Architecture: all
+Section: libdevel
+Depends: librustyrig-dev (= ${binary:Version}), ${misc:Depends}
+Breaks: rustyrig-fwdsp (<< 1.1.0~)
+Replaces: rustyrig-fwdsp (<< 1.1.0~)
+Description: RustyRig shared integration and plugin development headers
+ Stable worker integration metadata, GPIO provider interfaces and
+ IQ/spectrum transport headers; native application internals are private.
