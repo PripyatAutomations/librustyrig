@@ -1,2 +1,3 @@
 # librustyrig
-RustyRig Remote: Shared core stuff for rrclient/rrserver
+
+Shared application-level library for RustyRig server and client. A breaking source migration is in progress; see MIGRATION.md.
