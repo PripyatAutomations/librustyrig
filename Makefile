@@ -20,8 +20,12 @@ build/kiss.o: src/kiss.c include/librustyrig/kiss.h
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -fPIC -c -o $@ $<
 
-$(LIB): build/iq.o build/kiss.o
-	$(CC) -shared -Wl,-soname,$(LIB) $(LDFLAGS) -o $@ $^
+build/directory.sources.o: src/directory.sources.c include/librustyrig/directory.sources.h
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags glib-2.0) -fPIC -c -o $@ $<
+
+$(LIB): build/iq.o build/kiss.o build/directory.sources.o
+	$(CC) -shared -Wl,-soname,$(LIB) $(LDFLAGS) -o $@ $^ $(shell $(PKG_CONFIG) --libs glib-2.0)
 
 librustyrig.so: $(LIB)
 	ln -sfn $(LIB) $@
