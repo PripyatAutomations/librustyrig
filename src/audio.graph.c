@@ -106,10 +106,9 @@ bool rr_audio_graph_port_register_named(rr_audio_graph_t *g, const char *node,
        signal_type > RR_SIGNAL_IQ || g->typed_ports->len >= RR_AUDIO_GRAPH_MAX_TYPED_PORTS ||
        typed_port_lookup(g, (guint)index, socket_id) >= 0 ||
        (rate_hz && (rate_hz < 8000 || rate_hz > 192000)) ||
-       (signal_type != RR_SIGNAL_PCM && rate_hz) ||
-       (output && g_array_index(g->nodes, rr_ag_node_t, (guint)index).type == RR_AG_SINK) ||
-       (!output && g_array_index(g->nodes, rr_ag_node_t, (guint)index).type == RR_AG_SOURCE))
+       (signal_type != RR_SIGNAL_PCM && rate_hz))
       return false;
+   /* Explicit sockets declare their own direction; node presentation does not. */
    guint per_node = 0;
    for (guint i = 0; i < g->typed_ports->len; i++)
       if (g_array_index(g->typed_ports, rr_ag_view_port_t, i).node == (guint)index)
