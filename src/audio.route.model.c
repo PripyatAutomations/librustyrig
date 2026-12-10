@@ -128,10 +128,10 @@ bool rr_audio_route_device_port_at(const char *block_id, bool capture, unsigned 
    return true;
 }
 unsigned rr_audio_route_rig_control_port_count(void) {
-   return 6u;
+   return 7u;
 }
 unsigned rr_audio_route_rig_port_count(bool has_rx, bool has_tx) {
-   return 6u + (has_rx ? 2u : 0u) + (has_tx ? 2u : 0u);
+   return 7u + (has_rx ? 2u : 0u) + (has_tx ? 2u : 0u);
 }
 bool rr_audio_route_rig_port_at_rate(const char *rig_id, unsigned index, bool has_rx, bool has_tx, unsigned hq_rate, rr_audio_route_port_descriptor_t *out) {
    if (!rig_id || !*rig_id || !out) {
@@ -148,16 +148,17 @@ bool rr_audio_route_rig_port_at_rate(const char *rig_id, unsigned index, bool ha
       {NULL, "rig", "VFO_OUT", "Hz", RR_AUDIO_ROUTE_PORT_NUMBER, true, 1, 0, true, 0, 6000000000., 0, false},
       /* Read-only mode observation. It cannot write to the source rig. */
       {NULL, "rig", "MODE_OUT", "mode", RR_AUDIO_ROUTE_PORT_NUMBER, true, 1, 0, false, 0, 0, 0, false},
+      {NULL, "rig", "KEY", "bool", RR_AUDIO_ROUTE_PORT_BOOLEAN, false, 1, 0, true, 0, 1, 0, false},
       {NULL, "rig", "RX_PCM", "PCM", RR_AUDIO_ROUTE_PORT_PCM, true, 1, 16000, false, 0, 0, 0, false},
       {NULL, "rig", "RX_HQ", "PCM", RR_AUDIO_ROUTE_PORT_PCM, true, 1, 0, false, 0, 0, 0, false},
       {NULL, "rig", "TX_PCM", "PCM", RR_AUDIO_ROUTE_PORT_PCM, false, 1, 16000, false, 0, 0, 0, false},
       {NULL, "rig", "TX_HQ", "PCM", RR_AUDIO_ROUTE_PORT_PCM, false, 1, 0, false, 0, 0, 0, false}};
    unsigned pick = index;
-   if (index >= 6) {
-      if (has_rx && index < 8) {
+   if (index >= 7) {
+      if (has_rx && index < 9) {
          pick = index;
-      } else if (has_tx && index >= 6 + (has_rx ? 2u : 0u) && index < 8 + (has_rx ? 2u : 0u)) {
-         pick = 8 + index - (6 + (has_rx ? 2u : 0u));
+      } else if (has_tx && index >= 7 + (has_rx ? 2u : 0u) && index < 9 + (has_rx ? 2u : 0u)) {
+         pick = 9 + index - (7 + (has_rx ? 2u : 0u));
       } else {
          return false;
       }
@@ -166,7 +167,7 @@ bool rr_audio_route_rig_port_at_rate(const char *rig_id, unsigned index, bool ha
       return false;
    }
    *out = capability[pick];
-   if (pick == 7 || pick == 9) {
+   if (pick == 8 || pick == 10) {
       if (hq_rate && hq_rate != 44100 && hq_rate != 48000) {
          return false;
       }
@@ -519,12 +520,34 @@ bool rr_audio_tone_bus_parse(const char *name, rr_audio_tone_bus_t *bus) {
    }
    return false;
 }
+bool rr_audio_route_key_source_valid(const rr_audio_route_document_t *doc, const char *source) {
+   if (!doc || !source || doc->tone_count > RR_AUDIO_ROUTE_MAX_TONES) {
+      return false;
+   }
+   if (!*source) {
+      return true;
+   }
+   if (!g_str_has_prefix(source, "tone.")) {
+      return false;
+   }
+   for (unsigned i = 0; i < doc->tone_count; i++) {
+      if (!strcmp(source + 5, doc->tones[i].id)) {
+         return true;
+      }
+   }
+   return false;
+}
 bool rr_audio_route_tone_remove(rr_audio_route_document_t *doc, unsigned index) {
    if (!doc || index >= doc->tone_count || doc->tone_count > RR_AUDIO_ROUTE_MAX_TONES) {
       return false;
    }
    char id[80];
    g_snprintf(id, sizeof(id), "tone.%s", doc->tones[index].id);
+   for (unsigned i = 0; i < doc->rig_count; i++) {
+      if (!strcmp(doc->rigs[i].key_source, id)) {
+         doc->rigs[i].key_source[0] = 0;
+      }
+   }
    for (unsigned i = 0; i < doc->page_block_count; i++) {
       if (!strcmp(doc->page_blocks[i].block_id, id)) {
          memmove(&doc->page_blocks[i], &doc->page_blocks[i + 1],
@@ -1346,7 +1369,7 @@ static bool document_keys_valid(GKeyFile *kf, const char *group, bool root) {
                                    "source_endpoint", "sink_endpoint",
                                    "modem_input_enabled",  "ptt_control_enabled", "playback_channels", "playback_left_channel", "playback_right_channel",
                                    "talkback_to_codec",    "talkback_to_serial",  "capture_monitor",   "aux_to_transport",      "aux_to_playback",
-                                   "frequency_source_rig", "mode_source_rig"};
+                                   "frequency_source_rig", "mode_source_rig", "key_source"};
    GError *error = NULL;
    gsize count = 0;
    gchar **keys = g_key_file_get_keys(kf, group, &count, &error);
@@ -1651,6 +1674,14 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
             break;
          }
          g_key_file_set_string(kf, group, "mode_source_rig", rig->mode_source_rig);
+      }
+      if (!memchr(rig->key_source, 0, sizeof(rig->key_source)) ||
+          !rr_audio_route_key_source_valid(doc, rig->key_source)) {
+         valid = false;
+         break;
+      }
+      if (rig->key_source[0]) {
+         g_key_file_set_string(kf, group, "key_source", rig->key_source);
       }
       if (rig->playback_channels) {
          g_key_file_set_integer(kf, group, "playback_channels", (int)rig->playback_channels);
@@ -2529,6 +2560,19 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
                break;
             }
          }
+         if (g_key_file_has_key(kf, group, "key_source", NULL)) {
+            gchar *source = g_key_file_get_string(kf, group, "key_source", &e);
+            if (e || !source || strlen(source) >= sizeof(rig->key_source)) {
+               ok = false;
+            } else {
+               g_strlcpy(rig->key_source, source, sizeof(rig->key_source));
+            }
+            g_free(source);
+            g_clear_error(&e);
+            if (!ok) {
+               break;
+            }
+         }
          if (g_key_file_has_key(kf, group, "capture_channel", NULL)) {
             gint side = g_key_file_get_integer(kf, group, "capture_channel", &e);
             if (e || side < 0 || side > 1) {
@@ -2775,6 +2819,9 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
    }
    if (ok && !document_vfo_controls_acyclic(staged)) {
       ok = false;
+   }
+   for (unsigned i = 0; ok && i < staged->rig_count; i++) {
+      ok = rr_audio_route_key_source_valid(staged, staged->rigs[i].key_source);
    }
    if (ok) {
       *out = *staged;

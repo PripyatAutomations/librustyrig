@@ -78,6 +78,7 @@ typedef struct {
    /* Explicit read-only VFO observations feeding this backend's inputs.
     * No implicit TX/PTT wiring or control permissions are inferred. */
    char frequency_source_rig[64], mode_source_rig[64];
+   char key_source[80]; /* Logical Boolean KEY, never PTT authority. */
 } rr_audio_route_rig_t;
 /* Common client/server device selection model. Lists are semicolon-delimited,
  * owned by the caller and may have any number of unique endpoints. The
@@ -241,6 +242,7 @@ void rr_audio_route_document_modem_state(const rr_audio_route_document_t *doc, c
 bool rr_audio_route_document_modem_hq_input(const rr_audio_route_document_t *doc, const char *rig_uuid, const char *name);
 void rr_audio_route_document_init(rr_audio_route_document_t *doc);
 bool rr_audio_route_tone_remove(rr_audio_route_document_t *doc, unsigned index);
+bool rr_audio_route_key_source_valid(const rr_audio_route_document_t *doc, const char *source);
 /* Server page IDs survive save/reload. Legacy nodes are on Page 1. */
 bool rr_audio_route_page_add(rr_audio_route_document_t *doc, const char *title, const char *description, unsigned *id);
 /* Delete a non-default page only when empty, unless explicitly allowed
@@ -298,6 +300,7 @@ bool rr_audio_route_port_at(unsigned index, const rr_audio_route_state_t *state,
 /* The rig patchbay block itself is control-only. PCM lives on codec,
  * mixer and generic device blocks. Keep the legacy capability inventory
  * below for wire-protocol compatibility with existing administrators. */
+#define RR_AUDIO_ROUTE_RIG_KEY_PORT 6u
 unsigned rr_audio_route_rig_control_port_count(void);
 unsigned rr_audio_route_rig_port_count(bool has_rx, bool has_tx);
 bool rr_audio_route_rig_port_at(const char *rig_id, unsigned index, bool has_rx, bool has_tx, rr_audio_route_port_descriptor_t *out);
