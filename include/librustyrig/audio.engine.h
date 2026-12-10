@@ -19,6 +19,17 @@ typedef struct {
 } rr_pcm_stream_format_t;
 bool rr_pcm_stream_format_valid(const rr_pcm_stream_format_t *format);
 typedef struct rr_audio_engine rr_audio_engine_t;
+/* Worker-owned synchronous stereo S16 converter. Uses the same bandlimited
+ * FIR as the mixer, without a playback thread or an audio queue.
+ * Output is interleaved stereo. The caller provides enough capacity using
+ * output_bound; finish drains the finite stream's filter lookahead. */
+typedef struct rr_pcm_resampler rr_pcm_resampler_t;
+rr_pcm_resampler_t *rr_pcm_resampler_new(unsigned source_rate, unsigned destination_rate);
+void rr_pcm_resampler_free(rr_pcm_resampler_t *resampler);
+size_t rr_pcm_resampler_output_bound(const rr_pcm_resampler_t *resampler, size_t source_frames);
+bool rr_pcm_resampler_process(rr_pcm_resampler_t *resampler, const int16_t *input, size_t frames,
+                              int16_t *output, size_t capacity, size_t *produced);
+bool rr_pcm_resampler_finish(rr_pcm_resampler_t *resampler, int16_t *output, size_t capacity, size_t *produced);
 /* Native pull-based I/Q oscillator, not implicitly connected to a sink.
  * I=sin(phase), Q=cos(phase), sharing a continuous phase accumulator.
  * Waveform: 0 sine, 1 square, 2 triangle, 3 saw.

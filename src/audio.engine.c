@@ -516,6 +516,42 @@ bool rr_pcm_stream_format_valid(const rr_pcm_stream_format_t *format) {
           (format->format == RR_PCM_S16LE || format->format == RR_PCM_F32LE);
 }
 
+static float *converter_coefficients(unsigned source_rate, unsigned destination_rate) {
+   float *fir = g_new(float, PCM_FIR_PHASES * PCM_FIR_TAPS);
+   /* Hann-windowed 32-tap bandlimited converter; for downsampling lower the cutoff before decimation to prevent aliases. The coefficients are calculated
+    * ONCE per source, not by the mixer. */
+   const double pi = G_PI;
+   const double ratio = (double)destination_rate / source_rate;
+   const double cutoff = 0.47 * MIN(1., ratio);
+
+   for (unsigned phase = 0; phase < PCM_FIR_PHASES; phase++) {
+      double fraction = (double)phase / PCM_FIR_PHASES;
+      double total = 0.;
+
+      for (unsigned tap = 0; tap < PCM_FIR_TAPS; tap++) {
+         double x = (double)tap - 15. - fraction;
+         double window = 0.5 + 0.5 * cos(pi * x / 16.);
+
+         if (fabs(x) > 16.) {
+            window = 0.;
+         }
+         double sinc = fabs(x) < 1e-10 ? 2. * cutoff : sin(2. * pi * cutoff * x) / (pi * x);
+         double value = sinc * window;
+         fir[phase * PCM_FIR_TAPS + tap] = (float)value;
+         total += value;
+      }
+
+      if (fabs(total) < 1e-10) {
+         total = 1.;
+      }
+
+      for (unsigned tap = 0; tap < PCM_FIR_TAPS; tap++) {
+         fir[phase * PCM_FIR_TAPS + tap] /= (float)total;
+      }
+   }
+   return fir;
+}
+
 bool rr_audio_engine_add_stream_format(rr_audio_engine_t *e, const char *id, const rr_pcm_stream_format_t *format) {
    if (!e || !id || !*id || !rr_pcm_stream_format_valid(format)) {
       return false;
@@ -537,38 +573,7 @@ bool rr_audio_engine_add_stream_format(rr_audio_engine_t *e, const char *id, con
       s->source_format = *format;
 
       if (format->sample_rate_hz != e->sample_rate_hz) {
-         s->fir = g_new(float, PCM_FIR_PHASES *PCM_FIR_TAPS);
-         /* Hann-windowed 32-tap bandlimited converter; for downsampling lower the cutoff before decimation to prevent aliases. The coefficients are calculated
-          * ONCE per source, not by the mixer. */
-         const double pi = G_PI;
-         const double ratio = (double)e->sample_rate_hz / format->sample_rate_hz;
-         const double cutoff = 0.47 * MIN(1., ratio);
-
-         for (unsigned phase = 0; phase < PCM_FIR_PHASES; phase++) {
-            double fraction = (double)phase / PCM_FIR_PHASES;
-            double total = 0.;
-
-            for (unsigned tap = 0; tap < PCM_FIR_TAPS; tap++) {
-               double x = (double)tap - 15. - fraction;
-               double window = 0.5 + 0.5 * cos(pi * x / 16.);
-
-               if (fabs(x) > 16.) {
-                  window = 0.;
-               }
-               double sinc = fabs(x) < 1e-10 ? 2. * cutoff : sin(2. * pi * cutoff * x) / (pi * x);
-               double value = sinc * window;
-               s->fir[phase * PCM_FIR_TAPS + tap] = (float)value;
-               total += value;
-            }
-
-            if (fabs(total) < 1e-10) {
-               total = 1.;
-            }
-
-            for (unsigned tap = 0; tap < PCM_FIR_TAPS; tap++) {
-               s->fir[phase * PCM_FIR_TAPS + tap] /= (float)total;
-            }
-         }
+         s->fir = converter_coefficients(format->sample_rate_hz, e->sample_rate_hz);
       }
       s->route = 'S';
       s->input_gain[0] = s->input_gain[1] = 1.0;
@@ -667,34 +672,145 @@ static void enqueue_stereo(rr_audio_engine_t *e, stream_t *s, float l, float r) 
    e->stats.max_queued_samples = MAX(e->stats.max_queued_samples, s->count);
 }
 
-static void converter_feed(rr_audio_engine_t *e, stream_t *s, float l, float r) {
-   uint64_t n = s->received++;
+typedef void (*converter_output_fn)(void *user, float l, float r);
+/* Shared FIR kernel: worker-local state, output dispatch independent of
+ * the mixer. No queue, device, graph or GTK assumptions here. */
+static void converter_sample(float *history, uint64_t *received, double *position,
+                             const float *fir, double step, double limit,
+                             float l, float r, converter_output_fn output, void *user) {
+   uint64_t n = (*received)++;
    size_t h = 2 * (n % PCM_HISTORY);
-   s->history[h] = l;
-   s->history[h + 1] = r;
-   double step = (double)s->source_format.sample_rate_hz / e->sample_rate_hz;
-   /* 16 source frames of lookahead for the symmetric FIR. */
-   while (s->source_position + 16. <= (double)n + 1e-9) {
-      uint64_t center = (uint64_t)s->source_position;
-      double fraction = s->source_position - (double)center;
+   history[h] = l;
+   history[h + 1] = r;
+   while (*position + 16. <= (double)n + 1e-9 && *position < limit) {
+      uint64_t center = (uint64_t)*position;
+      double fraction = *position - (double)center;
       unsigned phase = MIN(PCM_FIR_PHASES - 1, (unsigned)(fraction * PCM_FIR_PHASES + .5));
-      const float *weights = s->fir + phase * PCM_FIR_TAPS;
+      const float *weights = fir + phase * PCM_FIR_TAPS;
       double mixed_l = 0., mixed_r = 0.;
-
       for (unsigned tap = 0; tap < PCM_FIR_TAPS; tap++) {
          int64_t at = (int64_t)center + (int64_t)tap - 15;
-
-         if (at < 0 || (uint64_t)at >= s->received) {
+         if (at < 0 || (uint64_t)at >= *received) {
             continue;
          }
          size_t pos = 2 * ((uint64_t)at % PCM_HISTORY);
-         mixed_l += weights[tap] * s->history[pos];
-         mixed_r += weights[tap] * s->history[pos + 1];
+         mixed_l += weights[tap] * history[pos];
+         mixed_r += weights[tap] * history[pos + 1];
       }
-
-      enqueue_stereo(e, s, (float)mixed_l, (float)mixed_r);
-      s->source_position += step;
+      output(user, (float)mixed_l, (float)mixed_r);
+      *position += step;
    }
+}
+typedef struct {
+   rr_audio_engine_t *engine;
+   stream_t *stream;
+} converter_mixer_output_t;
+static void converter_mixer_enqueue(void *user, float l, float r) {
+   converter_mixer_output_t *target = user;
+   enqueue_stereo(target->engine, target->stream, l, r);
+}
+static void converter_feed(rr_audio_engine_t *e, stream_t *s, float l, float r) {
+   converter_mixer_output_t target = {e, s};
+   converter_sample(s->history, &s->received, &s->source_position, s->fir,
+                    (double)s->source_format.sample_rate_hz / e->sample_rate_hz,
+                    INFINITY, l, r, converter_mixer_enqueue, &target);
+}
+
+struct rr_pcm_resampler {
+   unsigned source_rate, destination_rate;
+   float *fir;
+   pcm_fanout_state_t state;
+   bool finished;
+};
+rr_pcm_resampler_t *rr_pcm_resampler_new(unsigned source_rate, unsigned destination_rate) {
+   if (source_rate < 8000 || source_rate > 192000 || destination_rate < 8000 || destination_rate > 192000) {
+      return NULL;
+   }
+   rr_pcm_resampler_t *r = g_new0(rr_pcm_resampler_t, 1);
+   r->source_rate = source_rate;
+   r->destination_rate = destination_rate;
+   if (source_rate != destination_rate) {
+      r->fir = converter_coefficients(source_rate, destination_rate);
+   }
+   return r;
+}
+void rr_pcm_resampler_free(rr_pcm_resampler_t *r) {
+   if (r) {
+      g_free(r->fir);
+      g_free(r);
+   }
+}
+size_t rr_pcm_resampler_output_bound(const rr_pcm_resampler_t *r, size_t frames) {
+   if (!r || frames > (SIZE_MAX - r->source_rate) / r->destination_rate) {
+      return 0;
+   }
+   if (!r->fir) {
+      return frames;
+   }
+   size_t n = (frames * r->destination_rate + r->source_rate - 1) / r->source_rate;
+   return n <= SIZE_MAX - 2 ? n + 2 : 0;
+}
+typedef struct {
+   int16_t *pcm;
+   size_t produced;
+} converter_buffer_t;
+static void converter_buffer_append(void *user, float l, float r) {
+   converter_buffer_t *b = user;
+   b->pcm[2 * b->produced] = (int16_t)CLAMP(l, (float)INT16_MIN, (float)INT16_MAX);
+   b->pcm[2 * b->produced + 1] = (int16_t)CLAMP(r, (float)INT16_MIN, (float)INT16_MAX);
+   b->produced++;
+}
+bool rr_pcm_resampler_process(rr_pcm_resampler_t *r, const int16_t *input, size_t frames,
+                              int16_t *output, size_t capacity, size_t *produced) {
+   if (produced) {
+      *produced = 0;
+   }
+   size_t bound = rr_pcm_resampler_output_bound(r, frames);
+   if (!r || r->finished || !input || !output || !produced || !frames ||
+       !bound || capacity < bound || capacity > SIZE_MAX / (2 * sizeof(int16_t)) ||
+       frames > SIZE_MAX / (2 * sizeof(int16_t))) {
+      return false;
+   }
+   if (!r->fir) {
+      memmove(output, input, frames * 2 * sizeof(int16_t));
+      *produced = frames;
+      return true;
+   }
+   if (output == input) {
+      return false;
+   }
+   converter_buffer_t target = {output, 0};
+   pcm_fanout_state_t *state = &r->state;
+   for (size_t i = 0; i < frames; i++) {
+      converter_sample(state->history, &state->received, &state->source_position, r->fir,
+                       (double)r->source_rate / r->destination_rate, INFINITY,
+                       input[2 * i], input[2 * i + 1], converter_buffer_append, &target);
+   }
+   *produced = target.produced;
+   return true;
+}
+bool rr_pcm_resampler_finish(rr_pcm_resampler_t *r, int16_t *output, size_t capacity, size_t *produced) {
+   if (produced) {
+      *produced = 0;
+   }
+   if (!r || r->finished || !output || !produced ||
+       (r->fir && capacity < rr_pcm_resampler_output_bound(r, 17))) {
+      return false;
+   }
+   r->finished = true;
+   if (!r->fir) {
+      return true;
+   }
+   converter_buffer_t target = {output, 0};
+   pcm_fanout_state_t *state = &r->state;
+   double limit = (double)state->received - 1e-9;
+   for (unsigned i = 0; i < 17; i++) {
+      converter_sample(state->history, &state->received, &state->source_position, r->fir,
+                       (double)r->source_rate / r->destination_rate, limit,
+                       0.f, 0.f, converter_buffer_append, &target);
+   }
+   *produced = target.produced;
+   return true;
 }
 
 static void converter_reset(stream_t *s) {
