@@ -17,14 +17,14 @@ jobs:
   dsp:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Standalone DSP tests
         run: |
           cc -O2 -Wall -Wextra -std=gnu11 -Iinclude src/audio.processors.c tests/audio_processors.c -lm -o /tmp/test-audio-processors
           /tmp/test-audio-processors
   shared:
     runs-on: ubuntu-latest
-    container: debian:testing
+    container: debian:trixie
     env:
       DEBIAN_FRONTEND: noninteractive
       DEB_BUILD_OPTIONS: parallel=2
@@ -37,7 +37,7 @@ jobs:
           apt-get install -y --no-install-recommends ca-certificates git bash make coreutils udev
           printf 'APT::Get::Assume-Yes "true";\nAPT::Get::AllowUnauthenticated "false";\n' > /etc/apt/apt.conf.d/99rrpk-ci
       - name: Check out exact shared library revision
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           path: library-under-test
           persist-credentials: false
@@ -45,12 +45,14 @@ jobs:
         run: |
           git clone --depth 1 --branch master https://github.com/PripyatAutomations/rrpk.git rrpk
           cd rrpk
-          ./tools/update-all.sh --with-server -j2
+          ./tools/fetch-all.sh --with-server -j2
           rm -rf src/librustyrig
           cp -a ../library-under-test src/librustyrig
           git -C src/librustyrig rev-parse HEAD
       - name: Install native server dependencies
         run: cd rrpk && ./install-deps.sh --with-server -j2
+      - name: Prepare disposable server installation
+        run: cd rrpk && RRPK_CI_EPHEMERAL=1 bash tools/ci-debian-install-env.sh
       - name: Build server and shared Debian packages
         run: cd rrpk && ./packaging/build-debs.sh --with-server -j2
       - name: Verify shared library packages
