@@ -642,7 +642,45 @@ static void tone_detector_test(void) {
    }
    assert(!rr_audio_tone_detector_set(&d, 16000, 7900.f, 500.f, -40.f, .65f));
 }
+static double filter_response(rr_audio_filter_kind_t kind, unsigned rate, double frequency) {
+   rr_audio_filter_t f = {0};
+   assert(rr_audio_filter_set(&f, kind, rate, 2, 1000., .7071067811865476));
+   double energy = 0.;
+   float pcm[2 * 320];
+   for (unsigned block = 0; block < 100; block++) {
+      for (unsigned i = 0; i < 320; i++) {
+         pcm[2*i] = (float)sin(6.283185307179586 * frequency * (block * 320 + i) / rate);
+         pcm[2*i+1] = 0.f;
+      }
+      assert(rr_audio_filter_process(&f, pcm, pcm, 320));
+      for (unsigned i = 0; i < 320; i++) {
+         assert(pcm[2*i+1] == 0.f);
+         if (block >= 50) {
+            energy += pcm[2*i] * pcm[2*i];
+         }
+      }
+   }
+   assert(!rr_audio_filter_set(&f, kind, rate, 2, rate / 2., .707));
+   assert(f.frequency_hz == 1000.);
+   rr_audio_filter_reset(&f);
+   assert(f.z1[0] == 0. && f.z2[0] == 0.);
+   return sqrt(2. * energy / 16000.);
+}
+static void test_native_filters(void) {
+   const unsigned rates[] = {16000, 44100, 48000};
+   for (unsigned i = 0; i < sizeof(rates)/sizeof(rates[0]); i++) {
+      unsigned rate = rates[i];
+      assert(filter_response(RR_AUDIO_FILTER_LOW_PASS, rate, 100.) > .95);
+      assert(filter_response(RR_AUDIO_FILTER_LOW_PASS, rate, 5000.) < .06);
+      assert(filter_response(RR_AUDIO_FILTER_HIGH_PASS, rate, 100.) < .02);
+      assert(filter_response(RR_AUDIO_FILTER_HIGH_PASS, rate, 5000.) > .95);
+      assert(filter_response(RR_AUDIO_FILTER_BAND_PASS, rate, 1000.) > .98);
+      assert(filter_response(RR_AUDIO_FILTER_BAND_PASS, rate, 100.) < .16);
+      assert(filter_response(RR_AUDIO_FILTER_BAND_PASS, rate, 5000.) < .3);
+   }
+}
 int main(void) {
+   test_native_filters();
    tone_detector_test();
    gate_test();
    squelch_cos_test();

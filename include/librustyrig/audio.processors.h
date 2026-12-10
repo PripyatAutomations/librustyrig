@@ -158,4 +158,22 @@ bool rr_audio_tone_detector_set(rr_audio_tone_detector_t *d, unsigned rate,
                                 float minimum_dbfs, float minimum_purity);
 void rr_audio_tone_detector_reset(rr_audio_tone_detector_t *d);
 bool rr_audio_tone_detector_process(rr_audio_tone_detector_t *d, const float *mono, size_t frames);
+/* Native second-order resonant filters, mono or independently interleaved
+ * channels. Configuration is transactional; processing uses no allocation.
+ * Bandpass has unity peak gain, Q = center frequency / bandwidth. */
+typedef enum {
+   RR_AUDIO_FILTER_LOW_PASS, RR_AUDIO_FILTER_BAND_PASS, RR_AUDIO_FILTER_HIGH_PASS
+} rr_audio_filter_kind_t;
+#define RR_AUDIO_FILTER_MAX_CHANNELS 8u
+typedef struct {
+   rr_audio_filter_kind_t kind;
+   unsigned rate, channels;
+   double frequency_hz, q;
+   double b0, b1, b2, a1, a2;
+   double z1[RR_AUDIO_FILTER_MAX_CHANNELS], z2[RR_AUDIO_FILTER_MAX_CHANNELS];
+} rr_audio_filter_t;
+bool rr_audio_filter_set(rr_audio_filter_t *filter, rr_audio_filter_kind_t kind,
+   unsigned rate, unsigned channels, double frequency_hz, double q);
+void rr_audio_filter_reset(rr_audio_filter_t *filter);
+bool rr_audio_filter_process(rr_audio_filter_t *filter, const float *input, float *output, size_t frames);
 #endif

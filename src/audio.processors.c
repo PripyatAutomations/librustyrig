@@ -819,3 +819,86 @@ bool rr_audio_tone_detector_process(rr_audio_tone_detector_t *d, const float *mo
    }
    return d->valid && d->detected;
 }
+
+void rr_audio_filter_reset(rr_audio_filter_t *f) {
+   if (f) {
+      for (unsigned i = 0; i < RR_AUDIO_FILTER_MAX_CHANNELS; i++) {
+         f->z1[i] = f->z2[i] = 0.;
+      }
+   }
+}
+bool rr_audio_filter_set(rr_audio_filter_t *f, rr_audio_filter_kind_t kind,
+   unsigned rate, unsigned channels, double hz, double q) {
+   if (!f || (unsigned)kind > RR_AUDIO_FILTER_HIGH_PASS || rate < 8000 || rate > 192000 ||
+       !channels || channels > RR_AUDIO_FILTER_MAX_CHANNELS || !isfinite(hz) ||
+       hz < 10. || hz > .475 * rate || !isfinite(q) || q < .1 || q > 30.) {
+      return false;
+   }
+   if (f->rate == rate && f->channels == channels && f->kind == kind &&
+       f->frequency_hz == hz && f->q == q) {
+      return true;
+   }
+   const double w = 6.2831853071795864769 * hz / rate;
+   const double co = cos(w), alpha = sin(w) / (2. * q), a0 = 1. + alpha;
+   double b0, b1, b2;
+   switch (kind) {
+      case RR_AUDIO_FILTER_LOW_PASS:
+         b0 = b2 = (1. - co) * .5;
+         b1 = 1. - co;
+         break;
+      case RR_AUDIO_FILTER_HIGH_PASS:
+         b0 = b2 = (1. + co) * .5;
+         b1 = -(1. + co);
+         break;
+      default:
+         b0 = alpha;
+         b1 = 0.;
+         b2 = -alpha;
+         break;
+   }
+   if (f->rate != rate || f->channels != channels || f->kind != kind) {
+      rr_audio_filter_reset(f);
+   }
+   f->kind = kind;
+   f->rate = rate;
+   f->channels = channels;
+   f->frequency_hz = hz;
+   f->q = q;
+   f->b0 = b0 / a0;
+   f->b1 = b1 / a0;
+   f->b2 = b2 / a0;
+   f->a1 = -2. * co / a0;
+   f->a2 = (1. - alpha) / a0;
+   return true;
+}
+bool rr_audio_filter_process(rr_audio_filter_t *f, const float *in, float *out, size_t frames) {
+   if (!f || !out || !f->rate || !f->channels || f->channels > RR_AUDIO_FILTER_MAX_CHANNELS ||
+       frames > SIZE_MAX / sizeof(float) / f->channels) {
+      return false;
+   }
+   if (!in) {
+      rr_audio_filter_reset(f);
+      for (size_t i = 0; i < frames * f->channels; i++) {
+         out[i] = 0.f;
+      }
+      return false;
+   }
+   for (size_t i = 0; i < frames; i++) {
+      for (unsigned ch = 0; ch < f->channels; ch++) {
+         size_t at = i * f->channels + ch;
+         const double x = in[at];
+         const double y = f->b0 * x + f->z1[ch];
+         const double z1 = f->b1 * x - f->a1 * y + f->z2[ch];
+         const double z2 = f->b2 * x - f->a2 * y;
+         if (!isfinite(x) || !isfinite(y) || fabs(y) > 1e20 || !isfinite(z1) || !isfinite(z2)) {
+            f->z1[ch] = f->z2[ch] = 0.;
+            out[at] = 0.f;
+         } else {
+            f->z1[ch] = fabs(z1) < 1e-30 ? 0. : z1;
+            f->z2[ch] = fabs(z2) < 1e-30 ? 0. : z2;
+            out[at] = (float)y;
+         }
+      }
+   }
+   return true;
+}
