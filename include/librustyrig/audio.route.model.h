@@ -189,9 +189,23 @@ typedef struct {
  * an explicit rig RX pre-gain 16 kHz bus binding. Empty source means
  * disconnected; it is never a wildcard or implicit PTT connection. */
 #define RR_AUDIO_ROUTE_MAX_TONES 16u
+/* Stable executable bus identifiers; zero retains the original RX tap.
+ * These are producer endpoints, not a UI slot index or a pin caption. */
+typedef enum {
+   RR_AUDIO_TONE_RX_16 = 0,
+   RR_AUDIO_TONE_RX_HQ,
+   RR_AUDIO_TONE_NETWORK_16,
+   RR_AUDIO_TONE_AUX_16,
+   RR_AUDIO_TONE_TX_HQ,
+   RR_AUDIO_TONE_BUS_COUNT
+} rr_audio_tone_bus_t;
+const char *rr_audio_tone_bus_name(rr_audio_tone_bus_t bus);
+bool rr_audio_tone_bus_parse(const char *name, rr_audio_tone_bus_t *bus);
 typedef struct {
    char id[64], source_rig[64];
    float frequency_hz, threshold_dbfs, tolerance_hz, purity;
+   rr_audio_tone_bus_t source_bus;
+   double x, y;
 } rr_audio_route_tone_t;
 bool rr_audio_route_tone_valid(const rr_audio_route_tone_t *tone);
 typedef struct {
@@ -226,6 +240,7 @@ rr_audio_route_modem_t *rr_audio_route_document_modem(rr_audio_route_document_t 
 void rr_audio_route_document_modem_state(const rr_audio_route_document_t *doc, const char *rig_uuid, const char *name, bool *network, bool *playback);
 bool rr_audio_route_document_modem_hq_input(const rr_audio_route_document_t *doc, const char *rig_uuid, const char *name);
 void rr_audio_route_document_init(rr_audio_route_document_t *doc);
+bool rr_audio_route_tone_remove(rr_audio_route_document_t *doc, unsigned index);
 /* Server page IDs survive save/reload. Legacy nodes are on Page 1. */
 bool rr_audio_route_page_add(rr_audio_route_document_t *doc, const char *title, const char *description, unsigned *id);
 /* Delete a non-default page only when empty, unless explicitly allowed
