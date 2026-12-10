@@ -254,6 +254,7 @@ bool rr_audio_route_page_update(rr_audio_route_document_t *doc, unsigned id, con
 unsigned rr_audio_route_page_of(const rr_audio_route_document_t *doc, const char *block_id);
 bool rr_audio_route_page_move(rr_audio_route_document_t *doc, const char *block_id, unsigned page_id);
 bool rr_audio_route_page_valid(const rr_audio_route_document_t *doc, unsigned page_id);
+bool rr_audio_route_pages_reorder(rr_audio_route_document_t *doc, const unsigned *ids, size_t count);
 /* Trunks are created A+B on the same page. Moving either end does not
  * move the peer. Pin P(n+1) is always an unbound spare, capped at 31 active. */
 bool rr_audio_route_trunk_add(rr_audio_route_document_t *doc, unsigned page, double x, double y, unsigned *index);

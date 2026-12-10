@@ -608,6 +608,26 @@ static bool document_page_text_valid(const char *s, size_t capacity) {
    }
    return true;
 }
+bool rr_audio_route_pages_reorder(rr_audio_route_document_t *doc, const unsigned *ids, size_t count) {
+   if (!doc || !ids || count != doc->page_count || count > RR_AUDIO_ROUTE_MAX_PAGES) {
+      return false;
+   }
+   rr_audio_route_page_t ordered[RR_AUDIO_ROUTE_MAX_PAGES];
+   bool seen[RR_AUDIO_ROUTE_MAX_PAGES] = {false};
+   for (size_t i = 0; i < count; i++) {
+      unsigned j = 0;
+      while (j < count && doc->pages[j].id != ids[i]) {
+         j++;
+      }
+      if (j == count || seen[j]) {
+         return false;
+      }
+      seen[j] = true;
+      ordered[i] = doc->pages[j];
+   }
+   memcpy(doc->pages, ordered, count * sizeof(ordered[0]));
+   return true;
+}
 bool rr_audio_route_page_valid(const rr_audio_route_document_t *doc, unsigned id) {
    if (!doc || !id) {
       return false;
@@ -1077,7 +1097,7 @@ bool rr_audio_route_document_provision_rig(rr_audio_route_document_t *doc, const
     * existing default page and let the operator move its connected chain
     * to another page later if desired. Offset each new chain vertically
     * so it doesn't obscure any existing rig. */
-   const unsigned page = candidate->pages[0].id;
+   const unsigned page = 1; /* default page identity, not display order */
    const double offset_y = 850. * candidate->rig_count;
    bool ok = true;
    rr_audio_route_rig_t *rig = rr_audio_route_document_ensure(candidate, rig_uuid);
@@ -2138,7 +2158,7 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
          }
          if (g_str_has_prefix(group, "page.")) {
             unsigned id = 0;
-            if (!document_group_index(group, "page.", UINT_MAX, &id) || !id || staged->page_count >= RR_AUDIO_ROUTE_MAX_PAGES) {
+            if (!document_group_index(group, "page.", UINT_MAX, &id) || !id || (id != 1 && staged->page_count >= RR_AUDIO_ROUTE_MAX_PAGES)) {
                ok = false;
                break;
             }
@@ -2622,6 +2642,26 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
             staged->next_page_id = (unsigned)next;
          }
          g_clear_error(&e);
+      }
+      /* Group order is display order; page 1 remains the default ID even
+       * when it is not first. Old documents without page groups still work. */
+      unsigned order[RR_AUDIO_ROUTE_MAX_PAGES];
+      size_t order_count = 0, group_count = 0;
+      gchar **page_groups = g_key_file_get_groups(kf, &group_count);
+      for (size_t i = 0; ok && i < group_count; i++) {
+         unsigned id = 0;
+         if (g_str_has_prefix(page_groups[i], "page.") &&
+             document_group_index(page_groups[i], "page.", UINT_MAX, &id)) {
+            if (order_count >= RR_AUDIO_ROUTE_MAX_PAGES) {
+               ok = false;
+               break;
+            }
+            order[order_count++] = id;
+         }
+      }
+      g_strfreev(page_groups);
+      if (ok && order_count == staged->page_count) {
+         ok = rr_audio_route_pages_reorder(staged, order, order_count);
       }
       for (unsigned i = 0; ok && i < staged->page_count; i++) {
          if (!staged->pages[i].id) {
