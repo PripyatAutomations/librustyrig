@@ -460,7 +460,11 @@ static bool recorder_start(unsigned sample_rate, unsigned channels, unsigned bit
    const char *record_dir = recording_dir;
 
    time_t record_now = time(NULL);
+#ifdef _WIN32
+   localtime_s(&tm_now, &record_now);
+#else
    localtime_r(&record_now, &tm_now);
+#endif
    strftime(stamp, sizeof(stamp), "%Y%m%d.%H%M%S", &tm_now);
    char safe_user[FWDSP_RECORD_USER_LEN];
    snprintf(safe_user, sizeof(safe_user), "%s", record_user);
@@ -1718,6 +1722,7 @@ int main(int argc, char *argv[]) {
    host_init();
    log_stdout = false;
 
+#ifndef _WIN32
 #ifdef USE_COREDUMPS_FWDSP
    struct rlimit rl = {.rlim_cur = RLIM_INFINITY, .rlim_max = RLIM_INFINITY};
    setrlimit(RLIMIT_CORE, &rl);
@@ -1725,6 +1730,7 @@ int main(int argc, char *argv[]) {
    struct rlimit rl = {0, 0};
    setrlimit(RLIMIT_CORE, &rl);
 #endif // USE_COREDUMPS_FWDSP
+#endif // !_WIN32
 
    // Logging MUST go to stderr!
    logfp = stderr;
@@ -1955,8 +1961,8 @@ int main(int argc, char *argv[]) {
    /* Respect an explicitly configured GStreamer dump directory instead of enabling DOT file output in every fwdsp subprocess by default. */
    const char *cfg_log_audio = cfg_get("fwdsp:log.audio");
 
-   if (cfg_log_audio) {
-      setenv("GST_DEBUG", cfg_log_audio, 0);
+   if (cfg_log_audio && !g_getenv("GST_DEBUG")) {
+      g_setenv("GST_DEBUG", cfg_log_audio, FALSE);
    }
    // codec_mapping_t *au_codec_find_by_magic(magic);
 
