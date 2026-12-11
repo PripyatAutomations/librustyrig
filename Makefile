@@ -88,7 +88,7 @@ else
 install: all librustyrig.so
 	install -Dm755 libfwdspmgr.so.0 "$(DESTDIR)$(LIBDIR)/libfwdspmgr.so.0"
 	ln -sfn libfwdspmgr.so.0 "$(DESTDIR)$(LIBDIR)/libfwdspmgr.so"
-	@set -e; for header in libfwdspmgr/*.h fwdsp/default-pipelines.h; do install -Dm644 "$header" "$(DESTDIR)$(PREFIX)/include/$header"; done
+	@set -e; for header in libfwdspmgr/*.h fwdsp/default-pipelines.h; do install -Dm644 "$$header" "$(DESTDIR)$(PREFIX)/include/$$header"; done
 	install -Dm755 fwdsp-worker "$(DESTDIR)$(PREFIX)/libexec/rustyrig/fwdsp"
 	install -Dm755 $(LIB) "$(DESTDIR)$(LIBDIR)/$(LIB)"
 	ln -sfn $(LIB) "$(DESTDIR)$(LIBDIR)/librustyrig.so"
