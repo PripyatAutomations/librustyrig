@@ -90,7 +90,11 @@ defconfig_t defcfg_fwdsp[] = {{"codecs.allowed", FWDSP_DEFAULT_CODECS, "Preferre
 #ifdef _WIN32
                               {"fwdsp:path", "bin/fwdsp.exe", "Path to fwdsp binary"},
 #endif
+#ifdef _WIN32
+                              {"fwdsp:recording.path", "%LOCALAPPDATA%/RustyRig/recordings", "Path to audio recordings"},
+#else
                               {"fwdsp:recording.path", "$HOME/recordings", "Path to audio recordings"},
+#endif
                               {"recording.codec", "ogg", "Recording container/codec: flac or ogg"},
                               {"recording.codec.modem", "flac", "Recording codec for modem recordings: flac or ogg"},
                               {"fwdsp:recording.rx", "false", "Record received audio"},
