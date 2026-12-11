@@ -1968,8 +1968,14 @@ int main(int argc, char *argv[]) {
 
    struct audio_config au_cfg = {.pipeline = NULL, .sample_rate = 16000, .format = 0, .tx_mode = codec_tx_mode, .channel_id = -1};
 
-   // Default audio sockets live in the current account's HOME/dev, not cwd.
+   // Default audio sockets live under the account's home directory.
+   // Native Windows applications launched from Explorer do not necessarily
+   // have HOME set; GLib resolves the Windows user profile safely.
+#ifdef _WIN32
+   const char *home = g_get_home_dir();
+#else
    const char *home = getenv("HOME");
+#endif
 
    if (!home || !*home) {
       fprintf(stderr, "fwdsp: HOME is unset; cannot determine audio socket directory\n");
