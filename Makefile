@@ -77,7 +77,7 @@ check test: $(LIB) libfwdspmgr.so fwdsp-worker
 # RRCLIENT_TEST_CONFIG/RRSERVER_CONFIG/RRSERVER_PIPELINES_CONFIG variables.
 .PHONY: test-worker
 test-worker: all
-	@set -e; for test in fwdsp/tests/test_*.sh; do bash "$test"; done
+	@set -e; for test in fwdsp/tests/test_*.sh; do bash "$$test"; done
 
 ifeq ($(MSYSTEM),UCRT64)
 install: all
