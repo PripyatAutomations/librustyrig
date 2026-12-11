@@ -29,8 +29,67 @@
 #include <string.h>
 #include <errno.h>
 #include <fcntl.h>
+#ifndef _WIN32
 #include <poll.h>
+#else
+#include <windows.h>
+#include <io.h>
+/* Win32 CRT pipe fds are not Winsock sockets. */
+struct pollfd {
+   int fd;
+   short events, revents;
+};
+#define POLLIN  0x0001
+#define POLLOUT 0x0004
+#define POLLERR 0x0008
+#define POLLHUP 0x0010
+#define POLLNVAL 0x0020
+static int rr_fwdsp_win_poll(struct pollfd *fds, size_t count, int timeout_ms) {
+   DWORD start = GetTickCount();
+   for (;;) {
+      int ready = 0;
+      for (size_t i = 0; i < count; i++) {
+         fds[i].revents = 0;
+         if (fds[i].fd < 0) {
+            continue;
+         }
+         intptr_t native = _get_osfhandle(fds[i].fd);
+         if (native == -1) {
+            fds[i].revents = POLLNVAL;
+         } else {
+            if (fds[i].events & POLLIN) {
+               DWORD available = 0;
+               if (!PeekNamedPipe((HANDLE)native, NULL, 0, NULL, &available, NULL)) {
+                  DWORD error = GetLastError();
+                  fds[i].revents |= error == ERROR_BROKEN_PIPE || error == ERROR_PIPE_NOT_CONNECTED
+                                         ? POLLHUP : POLLERR;
+               } else if (available) {
+                  fds[i].revents |= POLLIN;
+               }
+            }
+            /* Only best-effort stderr diagnostics ask for POLLOUT here.
+             * Actual audio writes remain under the manager's bounded
+             * backlog/restart controls. */
+            if (fds[i].events & POLLOUT) {
+               fds[i].revents |= POLLOUT;
+            }
+         }
+         ready += fds[i].revents != 0;
+      }
+      if (ready || timeout_ms == 0 ||
+          (timeout_ms > 0 && (DWORD)(GetTickCount() - start) >= (DWORD)timeout_ms)) {
+         return ready;
+      }
+      Sleep(2);
+   }
+}
+#endif
 #include <signal.h>
+#ifdef _WIN32
+#define rr_fwdsp_poll rr_fwdsp_win_poll
+#else
+#define rr_fwdsp_poll poll
+#endif
 #include <stdbool.h>
 #include <math.h>
 #include <sys/stat.h>
@@ -96,7 +155,7 @@ static void metrics_publish(void) {
    }
    struct pollfd fd = {.fd = STDERR_FILENO, .events = POLLOUT};
 
-   if (poll(&fd, 1, 0) > 0 && (fd.revents & POLLOUT)) {
+   if (rr_fwdsp_poll(&fd, 1, 0) > 0 && (fd.revents & POLLOUT)) {
       (void)write(STDERR_FILENO, line, (size_t)length);
    }
 }
@@ -1449,7 +1508,7 @@ static void run_loop(struct audio_config *cfg) {
          if (appsrc && !input_eos) {
             struct pollfd input_poll = {.fd = STDIN_FD, .events = POLLIN};
 
-            if (poll(&input_poll, 1, 0) > 0 && (input_poll.revents & (POLLIN | POLLHUP))) {
+            if (rr_fwdsp_poll(&input_poll, 1, 0) > 0 && (input_poll.revents & (POLLIN | POLLHUP))) {
                uint8_t input[4096];
                ssize_t bytes = read(STDIN_FD, input, sizeof(input));
 
@@ -1472,7 +1531,7 @@ static void run_loop(struct audio_config *cfg) {
          if (control_fd >= 0) {
             struct pollfd control_poll = {.fd = control_fd, .events = POLLIN};
 
-            if (poll(&control_poll, 1, 0) > 0) {
+            if (rr_fwdsp_poll(&control_poll, 1, 0) > 0) {
                ssize_t got = read(control_fd, (uint8_t *)&control + control_used, sizeof(control) - control_used);
 
                if (got > 0) {
@@ -1591,7 +1650,7 @@ static void run_loop(struct audio_config *cfg) {
          // Encoders may produce several packets from one capture buffer.
          struct pollfd pending[2] = {{.fd = appsrc ? STDIN_FD : -1, .events = POLLIN}, {.fd = control_fd, .events = POLLIN}};
          int wait_ms = pipeline_paused ? 100 : 2;
-         int poll_rc = poll(pending, 2, wait_ms);
+         int poll_rc = rr_fwdsp_poll(pending, 2, wait_ms);
 
          if (poll_rc > 0 && pending[1].revents & (POLLHUP | POLLERR | POLLNVAL)) {
             dying = true;
@@ -1640,7 +1699,13 @@ static void gst_log_handler(GstDebugCategory *category, GstDebugLevel level, con
 
 int main(int argc, char *argv[]) {
    int saved_stdout = dup(STDOUT_FD);
-   int null_stdout = open("/dev/null", O_WRONLY);
+   int null_stdout = open(
+#ifdef _WIN32
+      "NUL",
+#else
+      "/dev/null",
+#endif
+      O_WRONLY);
 
    if (saved_stdout >= 0 && null_stdout >= 0) {
       dup2(null_stdout, STDOUT_FD);
@@ -1965,7 +2030,13 @@ int main(int argc, char *argv[]) {
       fprintf(stderr, "Run took %li sec\n", (now - last_run));
       last_run = now;
    } while (au_cfg.persistent);
-   null_stdout = open("/dev/null", O_WRONLY);
+   null_stdout = open(
+#ifdef _WIN32
+      "NUL",
+#else
+      "/dev/null",
+#endif
+      O_WRONLY);
 
    if (null_stdout >= 0) {
       dup2(null_stdout, STDOUT_FD);
