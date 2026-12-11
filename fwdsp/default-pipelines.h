@@ -9,7 +9,19 @@
 
 /* pulsesrc is the desktop default-source API and is provided by PipeWire's PulseAudio compatibility server on PipeWire systems. Deployments that do not provide
  * that compatibility layer can override the TX pipeline with a pipewiresrc-based definition in their config. */
+#ifdef _WIN32
+/* GStreamer chooses an available Windows WASAPI / DirectSound device.
+ * Neither PulseAudio nor PipeWire are assumed to exist on Win64. */
+#define FWDSP_CAPTURE_SOURCE "autoaudiosrc name=tx-source ! audioconvert ! audioresample"
+#define FWDSP_HOST_MIC_SOURCE "autoaudiosrc name=processor-mic"
+#define FWDSP_HOST_SPEAKER_SINK "autoaudiosink name=processor-speaker sync=false"
+#define FWDSP_CLIENT_SPEAKER_SINK "autoaudiosink name=processor-speaker sync=false"
+#else
 #define FWDSP_CAPTURE_SOURCE "pulsesrc name=tx-source client-name=fwdsp-tx do-timestamp=true ! audioconvert ! audioresample"
+#define FWDSP_HOST_MIC_SOURCE "pulsesrc name=processor-mic client-name=fwdsp-mic do-timestamp=true"
+#define FWDSP_HOST_SPEAKER_SINK FWDSP_HOST_SPEAKER_SINK
+#define FWDSP_CLIENT_SPEAKER_SINK FWDSP_CLIENT_SPEAKER_SINK
+#endif
 #define FWDSP_NOISE_SOURCE "audiotestsrc is-live=true wave=pink-noise volume=0.15 samplesperbuffer=320 do-timestamp=true"
 
 #define FWDSP_RIG_PCM_SOURCE                                                                                                                                   \
@@ -17,7 +29,7 @@
    "caps=audio/x-raw,format=S16LE,rate=16000,channels=1,layout=interleaved"
 
 #define FWDSP_PCM_HOST_MIC                                                                                                                                     \
-   "pulsesrc name=processor-mic client-name=fwdsp-mic do-timestamp=true ! "                                                                                    \
+   FWDSP_HOST_MIC_SOURCE " ! "                                                                                    \
    "audioconvert ! capsfilter name=processor-device-caps caps=audio/x-raw ! audioresample ! "                                                                  \
    "audio/x-raw,format=S16LE,rate=16000,channels=1,layout=interleaved ! "                                                                                      \
    "queue max-size-buffers=8 max-size-time=100000000 leaky=downstream ! "                                                                                      \
@@ -28,14 +40,14 @@
    "caps=audio/x-raw,format=S16LE,rate=16000,channels=1,layout=interleaved ! "                                                                                 \
    "queue max-size-buffers=8 max-size-time=100000000 leaky=downstream ! "                                                                                      \
    "audioconvert ! audioresample ! "                                                                                                                           \
-   "pulsesink device=default name=processor-speaker client-name=fwdsp-speaker sync=false"
+   FWDSP_HOST_SPEAKER_SINK
 
 #define FWDSP_PCM_CLIENT_SPEAKER                                                                                                                               \
    "appsrc name=processor-src is-live=true format=time do-timestamp=true "                                                                                     \
    "caps=audio/x-raw,format=S16LE,rate=16000,channels=1,layout=interleaved ! "                                                                                 \
    "queue max-size-buffers=8 max-size-time=100000000 leaky=downstream ! "                                                                                      \
    "volume name=processor-vol ! audioconvert ! audioresample ! "                                                                                               \
-   "pulsesink device=default name=processor-speaker client-name=rrclient-speaker sync=false"
+   FWDSP_CLIENT_SPEAKER_SINK
 
 // Dedicated stereo mix input; the original mono endpoint remains usable by DCC.
 #define FWDSP_PCM_CLIENT_MIX                                                                                                                                   \
@@ -43,7 +55,7 @@
    "caps=audio/x-raw,format=S16LE,rate=48000,channels=2,layout=interleaved ! "                                                                                 \
    "queue max-size-buffers=8 max-size-time=100000000 leaky=downstream ! "                                                                                      \
    "volume name=processor-vol ! audioconvert ! audioresample ! capsfilter name=processor-device-caps caps=audio/x-raw,rate=48000 ! "                           \
-   "pulsesink device=default name=processor-speaker client-name=rrclient-speaker sync=false"
+   FWDSP_CLIENT_SPEAKER_SINK
 
 // Temporary PCM hub endpoints used by rrserver while rig audio hardware is
 // not yet connected. Keep these separate from codec TX/RX pipelines so the
