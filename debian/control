@@ -24,7 +24,7 @@ Description: RustyRig native application development SDK
 Package: rustyrig-common
 Architecture: all
 Depends: adduser, acl, debconf, ${misc:Depends}
-Recommends: curl, gdal-bin, python3, libsqlite3-mod-spatialite
+Suggests: curl, gdal-bin, python3, libsqlite3-mod-spatialite
 Replaces: librustyaxe (<< 1.0.3~)
 Description: Shared RustyRig administration and offline-map helpers
  Shared account/permission helper and opt-in map-data installation.
@@ -43,10 +43,8 @@ Package: rustyrig-fwdsp
 Architecture: any
 Pre-Depends: adduser
 Depends: gstreamer1.0-tools, gstreamer1.0-plugins-base,
- gstreamer1.0-plugins-good,
- gstreamer1.0-plugins-bad,
  ${shlibs:Depends}, ${misc:Depends}
-Recommends: gstreamer1.0-pulseaudio, gstreamer1.0-alsa
+Suggests: gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-pulseaudio, gstreamer1.0-alsa
 Conflicts: libfwdspmgr (<< 1.0.2-4~), libfwdspmgr-dev (<< 1.0.2-4~)
 Replaces: libfwdspmgr (<< 1.0.2-4~), libfwdspmgr-dev (<< 1.0.2-4~)
 Description: RustyRig shared audio processing worker
