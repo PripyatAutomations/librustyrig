@@ -17,11 +17,14 @@
 #include <string.h>
 #include <errno.h>
 #include <signal.h>
-#include <sys/wait.h>
 #ifndef _WIN32
+#include <sys/wait.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
+#else
+#include <fcntl.h>
+#include <io.h>
 #endif
 #include <librustyaxe/core.h>
 #include <librustyaxe/scheduler.h>
@@ -51,8 +54,13 @@
 #pragma weak media_channels
 #endif
 static bool fwdsp_has_server_media(void) {
+#ifdef _WIN32
+   /* Client-only native Windows builds have no server media registry. */
+   return false;
+#else
    return media_chan_find_uuid && media_chan_find && ws_media_send_setup_frame && ws_media_broadcast_subscribed && ws_media_channel_has_subscribers &&
           chan_id_in_array && (void *)&http_client_list != NULL && (void *)&media_channels != NULL;
+#endif
 }
 
 #define FWDSP_MAX_SUBPROCS 100
@@ -238,6 +246,7 @@ static void fwdsp_set_exit_cb(fwdsp_exit_cb_t cb) {
    on_fwdsp_exit = cb;
 }
 
+#ifndef _WIN32
 static volatile sig_atomic_t fwdsp_sigchld_pending = 0;
 
 static void fwdsp_sigchld(int sig) {
@@ -245,6 +254,7 @@ static void fwdsp_sigchld(int sig) {
    // subprocs array happen in fwdsp_reap_children() on the main loop.
    fwdsp_sigchld_pending = 1;
 }
+#endif
 
 #define FWDSP_FRAME_HEADER_SIZE 4
 #define FWDSP_MAX_FRAME_SIZE (64U * 1024U * 1024U)
@@ -346,11 +356,15 @@ static size_t newer_pcm_bytes(const uint8_t *data, size_t size, size_t position)
 
 // Called from the main event loop; reaps dead fwdsp children safely.
 void fwdsp_reap_children(void) {
+#ifndef _WIN32
    if (!fwdsp_sigchld_pending) {
       return;
    }
    fwdsp_sigchld_pending = 0;
-
+#endif
+   if (!fwdsp_subprocs) {
+      return;
+   }
    for (int i = 0; i < max_subprocs; i++) {
       struct fwdsp_subproc *sp = &fwdsp_subprocs[i];
       int status;
@@ -365,13 +379,18 @@ void fwdsp_reap_children(void) {
                snprintf(name, sizeof(name), "%.4s.%s", sp->pl_id, sp->is_tx ? "tx" : "rx");
             }
 
+#ifdef _WIN32
+            unsigned code = ((unsigned)status >> 8) & 255u;
+            Log(code ? LOG_WARN : LOG_INFO, "fwdsp", "Pipeline %s exited (Windows exit code %u)", name, code);
+#else
             if (WIFSIGNALED(status)) {
-               Log(LOG_WARN, "fwdsp", "Pipeline %s pid=%ld terminated by signal %d", name, (long)sp->process.pid, WTERMSIG(status));
+               Log(LOG_WARN, "fwdsp", "Pipeline %s terminated by signal %d", name, WTERMSIG(status));
             } else if (WIFEXITED(status) && WEXITSTATUS(status)) {
-               Log(LOG_WARN, "fwdsp", "Pipeline %s pid=%ld exited with failure status %d", name, (long)sp->process.pid, WEXITSTATUS(status));
+               Log(LOG_WARN, "fwdsp", "Pipeline %s exited with failure status %d", name, WEXITSTATUS(status));
             } else {
-               Log(LOG_INFO, "fwdsp", "Pipeline %s pid=%ld exited", name, (long)sp->process.pid);
+               Log(LOG_INFO, "fwdsp", "Pipeline %s exited", name);
             }
+#endif
          }
 
          if (on_fwdsp_exit) {
@@ -776,11 +795,14 @@ static struct fwdsp_io_conn *fwdsp_reader_attach(struct fwdsp_subproc *sp, int f
    ctx->fd = fd;
    ctx->is_stderr = stderr_stream;
    ctx->recv = g_byte_array_new();
+#ifndef _WIN32
    int flags = fcntl(fd, F_GETFL, 0);
 
    if (flags >= 0) {
       fcntl(fd, F_SETFL, flags | O_NONBLOCK);
    }
+#endif
+   /* Windows' CRT pipe reactor checks PeekNamedPipe before reading. */
    ctx->watch = rr_reactor_watch_fd(fwdsp_reactor_context, fd, G_IO_IN, fwdsp_fd_ready, ctx);
 
    if (!ctx->watch) {
@@ -865,6 +887,7 @@ bool fwdsp_init(void) {
    // here; the actual waitpid()/cleanup runs in fwdsp_reap_children() from the
    // main event loop. Doing waitpid/Log/memset inside the handler is not
    // async-signal-safe and corrupted the heap when clients connected.
+#ifndef _WIN32
    struct sigaction sa = {.sa_handler = fwdsp_sigchld, .sa_flags = SA_RESTART | SA_NOCLDSTOP};
    sigemptyset(&sa.sa_mask);
    sigaction(SIGCHLD, &sa, NULL);
@@ -873,6 +896,8 @@ bool fwdsp_init(void) {
     * manager reports the failed write and reaps the child instead of terminating the host process.
     */
    signal(SIGPIPE, SIG_IGN);
+#endif
+   /* Win32 polls owned process HANDLEs from fwdsp_reap_children(). */
    fwdsp_set_exit_cb(fwdsp_subproc_exit_cb);
 
    // Find the fwdsp path
@@ -1499,7 +1524,11 @@ bool fwdsp_spawn(struct fwdsp_subproc *sp) {
           socketpair(AF_UNIX, SOCK_SEQPACKET, 0, control_pipe)) {
 #else
 
-      if (pipe(in_pipe) || pipe(out_pipe) || pipe(err_pipe) || pipe(control_pipe)) {
+      /* Binary UCRT pipes are essential for PCM/Opus framing. */
+      if (_pipe(in_pipe, 65536, _O_BINARY | _O_NOINHERIT) ||
+          _pipe(out_pipe, 65536, _O_BINARY | _O_NOINHERIT) ||
+          _pipe(err_pipe, 65536, _O_BINARY | _O_NOINHERIT) ||
+          _pipe(control_pipe, 4096, _O_BINARY | _O_NOINHERIT)) {
 #endif
          Log(LOG_WARN, "fwdsp", "Unable to create worker sockets: %s", strerror(errno));
 
@@ -1576,12 +1605,14 @@ bool fwdsp_spawn(struct fwdsp_subproc *sp) {
    subproc_fd_t mappings[] = {{in_pipe[0], 0}, {out_pipe[1], 1}, {err_pipe[1], 2}, {control_pipe[0], 3}};
    int close_fds[] = {in_pipe[0], in_pipe[1], out_pipe[0], out_pipe[1], err_pipe[0], err_pipe[1], control_pipe[0], control_pipe[1]};
 
+#ifndef _WIN32
    for (size_t i = 0; i < 8; i++) {
       if (close_fds[i] >= 0 && fcntl(close_fds[i], F_SETFD, FD_CLOEXEC) < 0) {
          free(fwdsp_path);
          goto failed;
       }
    }
+#endif
 
    const char *profile_key =
       sp->role == FWDSP_ROLE_PROCESSOR
