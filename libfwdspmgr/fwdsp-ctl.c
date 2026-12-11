@@ -14,14 +14,29 @@
 #include <unistd.h>
 #include <string.h>
 #include <errno.h>
-#include <sys/wait.h>
 #ifndef _WIN32
+#include <sys/wait.h>
 #include <sys/socket.h>
 #endif
 #include <librustyaxe/core.h>
 #include <librrprotocol/rrprotocol.h>
 #include <libfwdspmgr/fwdsp-mgr.h>
 #include <libfwdspmgr/fwdsp-ctl.h>
+
+/* Control channel is AF_UNIX on POSIX and a binary UCRT pipe on Windows.
+ * A quality hint is best-effort; never block the event loop waiting to
+ * enqueue one on a Windows pipe without overlapped-write support. */
+static ssize_t fwdsp_control_send(int fd, const void *data, size_t bytes, bool no_wait) {
+#ifdef _WIN32
+   if (no_wait) {
+      errno = EAGAIN;
+      return -1;
+   }
+   return write(fd, data, bytes);
+#else
+   return send(fd, data, bytes, MSG_NOSIGNAL | (no_wait ? MSG_DONTWAIT : 0));
+#endif
+}
 
 bool fwdsp_cmd_setvol(const char codec_id[5], bool is_tx, int percent) {
    struct fwdsp_subproc *sp = fwdsp_find_instance(codec_id, is_tx);
@@ -35,7 +50,7 @@ bool fwdsp_cmd_setvol(const char codec_id[5], bool is_tx, int percent) {
       return true;
    }
 
-   return send(sp->fw_control, &msg, sizeof(msg), MSG_NOSIGNAL) == (ssize_t)sizeof(msg) ? false : true;
+   return fwdsp_control_send(sp->fw_control, &msg, sizeof(msg), false) == (ssize_t)sizeof(msg) ? false : true;
 }
 
 bool fwdsp_cmd_shutdown(const char codec_id[5], bool is_tx, int unused1) {
@@ -46,7 +61,7 @@ bool fwdsp_cmd_shutdown(const char codec_id[5], bool is_tx, int unused1) {
       return true;
    }
 
-   return send(sp->fw_control, &msg, sizeof(msg), MSG_NOSIGNAL) == (ssize_t)sizeof(msg) ? false : true;
+   return fwdsp_control_send(sp->fw_control, &msg, sizeof(msg), false) == (ssize_t)sizeof(msg) ? false : true;
 }
 
 static bool fwdsp_cmd_record(const char codec_id[5], bool is_tx, const char *channel_uuid, bool start) {
@@ -68,7 +83,7 @@ static bool fwdsp_cmd_record(const char codec_id[5], bool is_tx, const char *cha
       return false;
    }
 
-   bool failed = send(sp->fw_control, &msg, sizeof(msg), MSG_NOSIGNAL) != (ssize_t)sizeof(msg);
+   bool failed = fwdsp_control_send(sp->fw_control, &msg, sizeof(msg), false) != (ssize_t)sizeof(msg);
 
    if (!failed) {
       sp->recording_active = start;
@@ -112,7 +127,7 @@ bool fwdsp_cmd_start_record_named_file(const char codec_id[5], bool is_tx, const
    if (record_file) {
       snprintf(msg.record_file, sizeof(msg.record_file), "%s", record_file);
    }
-   bool failed = send(sp->fw_control, &msg, sizeof(msg), MSG_NOSIGNAL) != (ssize_t)sizeof(msg);
+   bool failed = fwdsp_control_send(sp->fw_control, &msg, sizeof(msg), false) != (ssize_t)sizeof(msg);
 
    if (!failed) {
       sp->recording_active = true;
@@ -148,7 +163,7 @@ bool fwdsp_set_quality_hint(struct fwdsp_subproc *sp, unsigned percent) {
    }
    struct fwdsp_control_msg message = {.magic = FWDSP_CTRL_MAGIC, .type = FWDSP_CTRL_SET_QUALITY, .value = (uint8_t)percent};
 
-   if (send(sp->fw_control, &message, sizeof(message), MSG_NOSIGNAL | MSG_DONTWAIT) != (ssize_t)sizeof(message)) {
+   if (fwdsp_control_send(sp->fw_control, &message, sizeof(message), true) != (ssize_t)sizeof(message)) {
       return true;
    }
    sp->quality_hint = percent;
