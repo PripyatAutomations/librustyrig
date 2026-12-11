@@ -16,8 +16,8 @@ endif
 
 .PHONY: all clean check test install world deb
 ifeq ($(MSYSTEM),UCRT64)
-# Client-only native DLL: no Linux FWDSP worker, daemon or server DSP module.
-all: $(LIB)
+# Native client runtime includes a real audio codec/DSP helper process.
+all: $(LIB) libfwdspmgr.dll fwdsp.exe
 else
 all: $(LIB) libfwdspmgr.so fwdsp-worker
 endif
@@ -83,6 +83,9 @@ ifeq ($(MSYSTEM),UCRT64)
 install: all
 	install -Dm755 $(LIB) "$(DESTDIR)$(PREFIX)/bin/$(LIB)"
 	install -Dm644 $(LIB_IMPORT) "$(DESTDIR)$(LIBDIR)/$(LIB_IMPORT)"
+	install -Dm755 libfwdspmgr.dll "$(DESTDIR)$(PREFIX)/bin/libfwdspmgr.dll"
+	install -Dm644 libfwdspmgr.dll.a "$(DESTDIR)$(LIBDIR)/libfwdspmgr.dll.a"
+	install -Dm755 fwdsp.exe "$(DESTDIR)$(PREFIX)/bin/fwdsp.exe"
 	install -Dm644 fwdsp/default-pipelines.h "$(DESTDIR)$(PREFIX)/include/fwdsp/default-pipelines.h"
 	@set -e; for header in libfwdspmgr/*.h; do install -Dm644 "$$header" "$(DESTDIR)$(PREFIX)/include/$$header"; done
 else
@@ -115,7 +118,7 @@ endif
 	install -Dm755 tools/mapdata-import.py "$(DESTDIR)$(PREFIX)/lib/rustyrig/mapdata-import"
 
 clean:
-	rm -rf build librustyrig.so librustyrig.so.1 libfwdspmgr.so libfwdspmgr.so.0 fwdsp-worker
+	rm -rf build librustyrig.so librustyrig.so.1 libfwdspmgr.so libfwdspmgr.so.0 fwdsp-worker librustyrig.dll librustyrig.dll.a libfwdspmgr.dll libfwdspmgr.dll.a fwdsp.exe
 
 world: all
 
@@ -123,7 +126,13 @@ deb:
 	dpkg-buildpackage -us -uc -b -j$(or $(DEB_BUILD_JOBS),4)
 
 DSP_PKGS := glib-2.0 librustyaxe librrprotocol
-DSP_OBJS := $(patsubst libfwdspmgr/%.c,build/dsp/%.o,$(wildcard libfwdspmgr/*.c))
+DSP_SOURCES := $(wildcard libfwdspmgr/*.c)
+ifeq ($(MSYSTEM),UCRT64)
+DSP_SOURCES := $(filter-out libfwdspmgr/dsp-worker.c,$(DSP_SOURCES))
+else
+DSP_SOURCES := $(filter-out libfwdspmgr/dsp-worker.win32.c,$(DSP_SOURCES))
+endif
+DSP_OBJS := $(patsubst libfwdspmgr/%.c,build/dsp/%.o,$(DSP_SOURCES))
 DSP_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(DSP_PKGS) 2>/dev/null)
 DSP_LIBS := $(shell $(PKG_CONFIG) --libs $(DSP_PKGS) 2>/dev/null)
 
@@ -131,8 +140,13 @@ build/dsp/%.o: libfwdspmgr/%.c $(wildcard libfwdspmgr/*.h) fwdsp/default-pipelin
 	@mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -fPIC -I. $(DSP_CFLAGS) -DRR_LIBEXECDIR='"/usr/libexec/rustyrig"' -c -o $@ $<
 
+ifeq ($(MSYSTEM),UCRT64)
+libfwdspmgr.dll: $(DSP_OBJS)
+	$(CC) -shared -Wl,--out-implib,libfwdspmgr.dll.a $(LDFLAGS) -o $@ $^ $(DSP_LIBS) -lm
+else
 libfwdspmgr.so.0: $(DSP_OBJS)
 	$(CC) -shared -Wl,-soname,libfwdspmgr.so.0 $(LDFLAGS) -o $@ $^ $(DSP_LIBS) -lm
+endif
 
 libfwdspmgr.so: libfwdspmgr.so.0
 	ln -sfn libfwdspmgr.so.0 $@
@@ -149,5 +163,10 @@ build/fwdsp/%.o: fwdsp/%.c fwdsp/fwdsp-shared.h fwdsp/quality.h fwdsp/default-pi
 	@mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -I. -Iinclude $(FWDSP_CFLAGS) -DVERSION='"$(FWDSP_VERSION)"' -c -o $@ $<
 
+ifeq ($(MSYSTEM),UCRT64)
+fwdsp.exe: $(FWDSP_WORKER_OBJS) libfwdspmgr.dll
+	$(CC) $(LDFLAGS) -o $@ $(FWDSP_WORKER_OBJS) -L. -lfwdspmgr $(FWDSP_LIBS) -lm -pthread
+else
 fwdsp-worker: $(FWDSP_WORKER_OBJS) libfwdspmgr.so
 	$(CC) $(LDFLAGS) -o $@ $(FWDSP_WORKER_OBJS) -L. -Wl,-rpath-link,. -lfwdspmgr $(FWDSP_LIBS) -lm -pthread
+endif
