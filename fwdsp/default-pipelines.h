@@ -19,8 +19,8 @@
 #else
 #define FWDSP_CAPTURE_SOURCE "pulsesrc name=tx-source client-name=fwdsp-tx do-timestamp=true ! audioconvert ! audioresample"
 #define FWDSP_HOST_MIC_SOURCE "pulsesrc name=processor-mic client-name=fwdsp-mic do-timestamp=true"
-#define FWDSP_HOST_SPEAKER_SINK FWDSP_HOST_SPEAKER_SINK
-#define FWDSP_CLIENT_SPEAKER_SINK FWDSP_CLIENT_SPEAKER_SINK
+#define FWDSP_HOST_SPEAKER_SINK "pulsesink device=default name=processor-speaker client-name=fwdsp-speaker sync=false"
+#define FWDSP_CLIENT_SPEAKER_SINK "pulsesink device=default name=processor-speaker client-name=rrclient-speaker sync=false"
 #endif
 #define FWDSP_NOISE_SOURCE "audiotestsrc is-live=true wave=pink-noise volume=0.15 samplesperbuffer=320 do-timestamp=true"
 
