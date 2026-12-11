@@ -83,6 +83,7 @@ ifeq ($(MSYSTEM),UCRT64)
 install: all
 	install -Dm755 $(LIB) "$(DESTDIR)$(PREFIX)/bin/$(LIB)"
 	install -Dm644 $(LIB_IMPORT) "$(DESTDIR)$(LIBDIR)/$(LIB_IMPORT)"
+	install -Dm644 fwdsp/default-pipelines.h "$(DESTDIR)$(PREFIX)/include/fwdsp/default-pipelines.h"
 else
 install: all librustyrig.so
 	install -Dm755 libfwdspmgr.so.0 "$(DESTDIR)$(LIBDIR)/libfwdspmgr.so.0"
