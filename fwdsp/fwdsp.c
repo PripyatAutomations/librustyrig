@@ -1702,6 +1702,17 @@ static void gst_log_handler(GstDebugCategory *category, GstDebugLevel level, con
 }
 
 int main(int argc, char *argv[]) {
+#ifdef _WIN32
+   /* UCRT child descriptors inherited through lpReserved2 default to text
+    * translation unless the worker selects binary mode itself. Audio PCM,
+    * compressed packets and the FD3 control structure must be byte-exact. */
+   for (int fd = 0; fd <= 3; fd++) {
+      if (_get_osfhandle(fd) != -1 && _setmode(fd, _O_BINARY) < 0) {
+         fprintf(stderr, "fwdsp: unable to select binary IPC on fd %d\n", fd);
+         return EXIT_FAILURE;
+      }
+   }
+#endif
    int saved_stdout = dup(STDOUT_FD);
    int null_stdout = open(
 #ifdef _WIN32
