@@ -1,16 +1,26 @@
 .DEFAULT_GOAL := all
-PREFIX ?= /usr
+PREFIX ?= $(if $(filter UCRT64,$(MSYSTEM)),/ucrt64,/usr)
 CC ?= cc
 PKG_CONFIG ?= pkg-config
 DEB_HOST_MULTIARCH ?= $(shell dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null)
-LIBDIR ?= $(PREFIX)/lib/$(DEB_HOST_MULTIARCH)
+LIBDIR ?= $(if $(filter UCRT64,$(MSYSTEM)),$(PREFIX)/lib,$(PREFIX)/lib/$(DEB_HOST_MULTIARCH))
 CFLAGS ?= -O2 -g -Wall -Wextra -std=gnu11
 CPPFLAGS ?=
 LDFLAGS ?=
+ifeq ($(MSYSTEM),UCRT64)
+LIB := librustyrig.dll
+LIB_IMPORT := librustyrig.dll.a
+else
 LIB := librustyrig.so.1
+endif
 
 .PHONY: all clean check test install world deb
+ifeq ($(MSYSTEM),UCRT64)
+# Client-only native DLL: no Linux FWDSP worker, daemon or server DSP module.
+all: $(LIB)
+else
 all: $(LIB) libfwdspmgr.so fwdsp-worker
+endif
 
 build/iq.o: src/iq.c include/librustyrig/iq.h
 	@mkdir -p build
@@ -36,10 +46,16 @@ build/graph/%.o: src/%.c Makefile
 -include $(GRAPH_OBJS:.o=.d)
 
 $(LIB): build/iq.o build/kiss.o build/directory.sources.o $(GRAPH_OBJS)
+ifeq ($(MSYSTEM),UCRT64)
+	$(CC) -shared -Wl,--out-implib,$(LIB_IMPORT) $(LDFLAGS) -o $@ $^ $(GRAPH_LIBS) -lm
+else
 	$(CC) -shared -Wl,-soname,$(LIB) -Wl,-z,defs $(LDFLAGS) -o $@ $^ $(GRAPH_LIBS) -lm
+endif
 
+ifneq ($(MSYSTEM),UCRT64)
 librustyrig.so: $(LIB)
 	ln -sfn $(LIB) $@
+endif
 
 check test: $(LIB) libfwdspmgr.so fwdsp-worker
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-iq tests/iq.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
@@ -63,18 +79,28 @@ check test: $(LIB) libfwdspmgr.so fwdsp-worker
 test-worker: all
 	@set -e; for test in fwdsp/tests/test_*.sh; do bash "$test"; done
 
+ifeq ($(MSYSTEM),UCRT64)
+install: all
+	install -Dm755 $(LIB) "$(DESTDIR)$(PREFIX)/bin/$(LIB)"
+	install -Dm644 $(LIB_IMPORT) "$(DESTDIR)$(LIBDIR)/$(LIB_IMPORT)"
+else
 install: all librustyrig.so
 	install -Dm755 libfwdspmgr.so.0 "$(DESTDIR)$(LIBDIR)/libfwdspmgr.so.0"
 	ln -sfn libfwdspmgr.so.0 "$(DESTDIR)$(LIBDIR)/libfwdspmgr.so"
-	@set -e; for header in libfwdspmgr/*.h fwdsp/default-pipelines.h; do install -Dm644 "$$header" "$(DESTDIR)$(PREFIX)/include/$$header"; done
+	@set -e; for header in libfwdspmgr/*.h fwdsp/default-pipelines.h; do install -Dm644 "$header" "$(DESTDIR)$(PREFIX)/include/$header"; done
 	install -Dm755 fwdsp-worker "$(DESTDIR)$(PREFIX)/libexec/rustyrig/fwdsp"
 	install -Dm755 $(LIB) "$(DESTDIR)$(LIBDIR)/$(LIB)"
 	ln -sfn $(LIB) "$(DESTDIR)$(LIBDIR)/librustyrig.so"
+endif
 	@set -eu; for h in include/librustyrig/*.h; do \
 		install -Dm644 "$$h" "$(DESTDIR)$(PREFIX)/include/librustyrig/$${h##*/}"; \
 	done
 	@mkdir -p "$(DESTDIR)$(LIBDIR)/pkgconfig"
+ifeq ($(MSYSTEM),UCRT64)
+	sed -e 's|^prefix=.*|prefix=$(PREFIX)|' -e 's|^libdir=.*|libdir=$(LIBDIR)|' librustyrig.pc > "$(DESTDIR)$(LIBDIR)/pkgconfig/librustyrig.pc"
+else
 	sed -e 's|@MULTIARCH@|$(DEB_HOST_MULTIARCH)|g' librustyrig.pc > "$(DESTDIR)$(LIBDIR)/pkgconfig/librustyrig.pc"
+endif
 	@set -eu; for family in rrgpio rrbridge; do \
 		for header in include/$$family/*.h; do \
 			install -Dm644 "$$header" "$(DESTDIR)$(PREFIX)/include/$$family/$${header##*/}"; \
