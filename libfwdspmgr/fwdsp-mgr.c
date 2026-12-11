@@ -939,7 +939,9 @@ bool fwdsp_fini(void) {
    active_slots = 0;
    next_channel_id = 1;
    fwdsp_mgr_ready = false;
+#ifndef _WIN32
    fwdsp_sigchld_pending = 0;
+#endif
 
    return false;
 }
@@ -1837,7 +1839,11 @@ static bool fwdsp_send_control(struct fwdsp_subproc *sp, uint8_t type, uint8_t v
 
    struct fwdsp_control_msg msg = {.magic = FWDSP_CTRL_MAGIC, .type = type, .value = value};
 
+   #ifdef _WIN32
+   return write(sp->fw_control, &msg, sizeof(msg)) == (ssize_t)sizeof(msg) ? false : true;
+#else
    return send(sp->fw_control, &msg, sizeof(msg), MSG_NOSIGNAL) == (ssize_t)sizeof(msg) ? false : true;
+#endif
 }
 
 static int fwdsp_encoder_hangtime(void) {
@@ -1904,7 +1910,7 @@ void fwdsp_sweep_expired(void) {
          continue;
       }
       struct rr_mediachan *channel = media_chan_find_uuid(sp->channel_uuid);
-      u_int32_t chan_id = channel ? (u_int32_t)(channel - media_channels) + 1 : 0;
+      uint32_t chan_id = channel ? (uint32_t)(channel - media_channels) + 1 : 0;
       int users = 0;
 
       // A lingering encoder still points at the same channel UUID, but it is
