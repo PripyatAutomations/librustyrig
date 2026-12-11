@@ -13,8 +13,8 @@
 #include <unistd.h>
 #include <string.h>
 #include <errno.h>
-#include <sys/wait.h>
 #ifndef _WIN32
+#include <sys/wait.h>
 #include <sys/socket.h>
 #endif
 #include <librustyaxe/core.h>
