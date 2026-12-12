@@ -17,6 +17,7 @@
 #ifndef _WIN32
 #include <sys/wait.h>
 #include <sys/socket.h>
+#include <libfwdspmgr/socket.compat.h>
 #endif
 #include <librustyaxe/core.h>
 #include <librrprotocol/rrprotocol.h>

@@ -1,0 +1,74 @@
+name: macOS fwdsp worker and manager
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Makefile'
+      - 'libfwdspmgr/**'
+      - 'fwdsp/**'
+      - '.github/workflows/macos-fwdsp.yml'
+  pull_request:
+    paths:
+      - 'Makefile'
+      - 'libfwdspmgr/**'
+      - 'fwdsp/**'
+      - '.github/workflows/macos-fwdsp.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fwdsp:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install native dependencies
+        run: brew install make pkgconf glib openssl@3 wslay argon2 gstreamer gst-plugins-base gst-plugins-good sqlite
+      - name: Stage RustyAxe and RustyScript
+        run: |
+          set -eu
+          export PREFIX="$RUNNER_TEMP/rustyrig"
+          export PKG_CONFIG_PATH="$(brew --prefix openssl@3)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig"
+          git clone --depth 1 https://github.com/PripyatAutomations/librustyaxe.git ../librustyaxe
+          gmake -C ../librustyaxe build/librustyaxe.1.dylib build/librustyaxe.pc \
+            WITH_UI=false WITH_GTK=false WITH_PULSE=false WITH_ALSA=false WITH_HTTP_CURL=false \
+            CC=clang PREFIX="$PREFIX" LIBDIR="$PREFIX/lib" INCLUDEDIR="$PREFIX/include"
+          gmake -C ../librustyaxe/rustyscript all CC=clang \
+            PREFIX="$PREFIX" LIBDIR="$PREFIX/lib" INCLUDEDIR="$PREFIX/include"
+          mkdir -p "$PREFIX/lib/pkgconfig" "$PREFIX/include/librustyaxe" "$PREFIX/include/librustyscript"
+          cp ../librustyaxe/build/librustyaxe.1.dylib "$PREFIX/lib/"
+          ln -sfn librustyaxe.1.dylib "$PREFIX/lib/librustyaxe.dylib"
+          cp ../librustyaxe/*.h "$PREFIX/include/librustyaxe/"
+          cp ../librustyaxe/build/generated/librustyaxe/build_config.h "$PREFIX/include/librustyaxe/"
+          cp ../librustyaxe/build/librustyaxe.pc "$PREFIX/lib/pkgconfig/"
+          cp ../librustyaxe/build/script/librustyscript.1.dylib "$PREFIX/lib/"
+          ln -sfn librustyscript.1.dylib "$PREFIX/lib/librustyscript.dylib"
+          cp ../librustyaxe/rustyscript/*.h "$PREFIX/include/librustyscript/"
+          cp ../librustyaxe/build/script/librustyscript.pc "$PREFIX/lib/pkgconfig/"
+      - name: Stage librrprotocol
+        run: |
+          set -eu
+          export PREFIX="$RUNNER_TEMP/rustyrig"
+          export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig"
+          git clone --depth 1 https://github.com/PripyatAutomations/librrprotocol.git ../librrprotocol
+          gmake -C ../librrprotocol all WITH_RTP=false CC=clang \
+            CPPFLAGS="-I$(brew --prefix argon2)/include" \
+            LDFLAGS="-L$(brew --prefix argon2)/lib -L$PREFIX/lib -Wl,-rpath,$PREFIX/lib" \
+            PREFIX="$PREFIX" LIBDIR="$PREFIX/lib" INCLUDEDIR="$PREFIX/include"
+          mkdir -p "$PREFIX/include/librrprotocol"
+          cp ../librrprotocol/build/librrprotocol.1.dylib "$PREFIX/lib/"
+          ln -sfn librrprotocol.1.dylib "$PREFIX/lib/librrprotocol.dylib"
+          cp ../librrprotocol/*.h "$PREFIX/include/librrprotocol/"
+          cp ../librrprotocol/build/generated/build_config.h "$PREFIX/include/librrprotocol/build_config.h"
+          cp ../librrprotocol/build/librrprotocol.pc "$PREFIX/lib/pkgconfig/"
+      - name: Build native fwdsp manager and worker
+        run: |
+          set -eu
+          export PREFIX="$RUNNER_TEMP/rustyrig"
+          export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig"
+          export LDFLAGS="-L$PREFIX/lib -Wl,-rpath,$PREFIX/lib -Wl,-rpath,$PWD"
+          gmake libfwdspmgr.0.dylib fwdsp-worker CC=clang PREFIX="$PREFIX" LIBDIR="$PREFIX/lib"
+          file libfwdspmgr.0.dylib fwdsp-worker
+          otool -L libfwdspmgr.0.dylib
+          otool -L fwdsp-worker

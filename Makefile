@@ -22,8 +22,8 @@ ifeq ($(MSYSTEM),UCRT64)
 # Native client runtime includes a real audio codec/DSP helper process.
 all: $(LIB) libfwdspmgr.dll fwdsp.exe
 else ifeq ($(DARWIN_HOST),Darwin)
-# Build the shared graph first. fwdsp gets its own Darwin runtime port.
-all: $(LIB)
+# Shared graph and native fwdsp subprocess both serve client and server.
+all: $(LIB) libfwdspmgr.0.dylib fwdsp-worker
 else
 all: $(LIB) libfwdspmgr.so fwdsp-worker
 endif
@@ -130,6 +130,10 @@ else ifeq ($(DARWIN_HOST),Darwin)
 install: all
 	install -Dm755 $(LIB) "$(DESTDIR)$(LIBDIR)/$(LIB)"
 	ln -sfn $(LIB) "$(DESTDIR)$(LIBDIR)/librustyrig.dylib"
+	install -Dm755 libfwdspmgr.0.dylib "$(DESTDIR)$(LIBDIR)/libfwdspmgr.0.dylib"
+	ln -sfn libfwdspmgr.0.dylib "$(DESTDIR)$(LIBDIR)/libfwdspmgr.dylib"
+	install -Dm755 fwdsp-worker "$(DESTDIR)$(PREFIX)/libexec/rustyrig/fwdsp"
+	@set -e; for header in libfwdspmgr/*.h fwdsp/default-pipelines.h; do install -Dm644 "$header" "$(DESTDIR)$(PREFIX)/include/$header"; done
 else
 install: all librustyrig.so
 	install -Dm755 libfwdspmgr.so.0 "$(DESTDIR)$(LIBDIR)/libfwdspmgr.so.0"
@@ -162,7 +166,7 @@ endif
 	install -Dm755 tools/mapdata-import.py "$(DESTDIR)$(PREFIX)/lib/rustyrig/mapdata-import"
 
 clean:
-	rm -rf build librustyrig.so librustyrig.so.1 librustyrig.dylib librustyrig.1.dylib libfwdspmgr.so libfwdspmgr.so.0 fwdsp-worker librustyrig.dll librustyrig.dll.a libfwdspmgr.dll libfwdspmgr.dll.a fwdsp.exe
+	rm -rf build librustyrig.so librustyrig.so.1 librustyrig.dylib librustyrig.1.dylib libfwdspmgr.0.dylib libfwdspmgr.dylib libfwdspmgr.so libfwdspmgr.so.0 fwdsp-worker librustyrig.dll librustyrig.dll.a libfwdspmgr.dll libfwdspmgr.dll.a fwdsp.exe
 
 world: all
 
@@ -182,11 +186,15 @@ DSP_LIBS := $(shell $(PKG_CONFIG) --libs $(DSP_PKGS) 2>/dev/null)
 
 build/dsp/%.o: libfwdspmgr/%.c $(wildcard libfwdspmgr/*.h) fwdsp/default-pipelines.h
 	@mkdir -p $(dir $@)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -fPIC -I. $(DSP_CFLAGS) -DRR_LIBEXECDIR='"/usr/libexec/rustyrig"' -c -o $@ $<
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -fPIC -I. $(DSP_CFLAGS) -DRR_LIBEXECDIR='"$(PREFIX)/libexec/rustyrig"' -c -o $@ $<
 
 ifeq ($(MSYSTEM),UCRT64)
 libfwdspmgr.dll: $(DSP_OBJS)
 	$(CC) -shared -Wl,--out-implib,libfwdspmgr.dll.a $(LDFLAGS) -o $@ $^ $(DSP_LIBS) -lm
+else ifeq ($(DARWIN_HOST),Darwin)
+libfwdspmgr.0.dylib: $(DSP_OBJS)
+	$(CC) -dynamiclib -Wl,-install_name,@rpath/libfwdspmgr.0.dylib $(LDFLAGS) -o $@ $^ $(DSP_LIBS) -lm
+	ln -sfn libfwdspmgr.0.dylib libfwdspmgr.dylib
 else
 libfwdspmgr.so.0: $(DSP_OBJS)
 	$(CC) -shared -Wl,-soname,libfwdspmgr.so.0 $(LDFLAGS) -o $@ $^ $(DSP_LIBS) -lm
@@ -213,6 +221,9 @@ ifeq ($(MSYSTEM),UCRT64)
 # continue to work through the existing worker transport.
 fwdsp.exe: $(FWDSP_WORKER_OBJS) libfwdspmgr.dll
 	$(CC) $(LDFLAGS) -mwindows -o $@ $(FWDSP_WORKER_OBJS) -L. -lfwdspmgr $(FWDSP_LIBS) -lm -pthread
+else ifeq ($(DARWIN_HOST),Darwin)
+fwdsp-worker: $(FWDSP_WORKER_OBJS) libfwdspmgr.0.dylib
+	$(CC) $(LDFLAGS) -o $@ $(FWDSP_WORKER_OBJS) -L. -Wl,-rpath,@executable_path/../../lib -lfwdspmgr $(FWDSP_LIBS) -lm -pthread
 else
 fwdsp-worker: $(FWDSP_WORKER_OBJS) libfwdspmgr.so
 	$(CC) $(LDFLAGS) -o $@ $(FWDSP_WORKER_OBJS) -L. -Wl,-rpath-link,. -lfwdspmgr $(FWDSP_LIBS) -lm -pthread

@@ -23,6 +23,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <libfwdspmgr/socket.compat.h>
 #else
 #include <fcntl.h>
 #include <io.h>
@@ -44,7 +45,31 @@
 #endif
 /* Server media hooks are optional: the same shared manager is loaded by rrclient, which has no server session registry. A future revision can replace these
  * compatibility imports with an explicit callback interface. */
-#if defined(__GNUC__) && !defined(_WIN32)
+#if defined(__APPLE__)
+#include <dlfcn.h>
+/* The client does not link the server media registry. Resolve optional
+ * server exports only when available; never leave unresolved imports in
+ * the dylib. Function/array types come from existing server API headers.
+ * This is a compatibility bridge until media gets explicit host callbacks. */
+static struct {
+   __typeof__(&media_chan_find_uuid) find_uuid;
+   __typeof__(&media_chan_find) find;
+   __typeof__(&ws_media_send_setup_frame) send_setup;
+   __typeof__(&ws_media_broadcast_subscribed) broadcast;
+   __typeof__(&ws_media_channel_has_subscribers) has_subscribers;
+   __typeof__(&chan_id_in_array) channel_contains;
+   __typeof__(&http_client_list) clients;
+   __typeof__(&media_channels) channels;
+} darwin_media;
+#define media_chan_find_uuid (*darwin_media.find_uuid)
+#define media_chan_find (*darwin_media.find)
+#define ws_media_send_setup_frame (*darwin_media.send_setup)
+#define ws_media_broadcast_subscribed (*darwin_media.broadcast)
+#define ws_media_channel_has_subscribers (*darwin_media.has_subscribers)
+#define chan_id_in_array (*darwin_media.channel_contains)
+#define http_client_list (*darwin_media.clients)
+#define media_channels (*darwin_media.channels)
+#elif defined(__GNUC__) && !defined(_WIN32)
 #pragma weak media_chan_find_uuid
 #pragma weak media_chan_find
 #pragma weak ws_media_send_setup_frame
@@ -58,6 +83,22 @@ static bool fwdsp_has_server_media(void) {
 #ifdef _WIN32
    /* Client-only native Windows builds have no server media registry. */
    return false;
+#elif defined(__APPLE__)
+   static gsize initialized;
+   if (g_once_init_enter(&initialized)) {
+      darwin_media.find_uuid = (__typeof__(darwin_media.find_uuid))dlsym(RTLD_DEFAULT, "media_chan_find_uuid");
+      darwin_media.find = (__typeof__(darwin_media.find))dlsym(RTLD_DEFAULT, "media_chan_find");
+      darwin_media.send_setup = (__typeof__(darwin_media.send_setup))dlsym(RTLD_DEFAULT, "ws_media_send_setup_frame");
+      darwin_media.broadcast = (__typeof__(darwin_media.broadcast))dlsym(RTLD_DEFAULT, "ws_media_broadcast_subscribed");
+      darwin_media.has_subscribers = (__typeof__(darwin_media.has_subscribers))dlsym(RTLD_DEFAULT, "ws_media_channel_has_subscribers");
+      darwin_media.channel_contains = (__typeof__(darwin_media.channel_contains))dlsym(RTLD_DEFAULT, "chan_id_in_array");
+      darwin_media.clients = (__typeof__(darwin_media.clients))dlsym(RTLD_DEFAULT, "http_client_list");
+      darwin_media.channels = (__typeof__(darwin_media.channels))dlsym(RTLD_DEFAULT, "media_channels");
+      g_once_init_leave(&initialized, 1);
+   }
+   return darwin_media.find_uuid && darwin_media.find && darwin_media.send_setup &&
+          darwin_media.broadcast && darwin_media.has_subscribers &&
+          darwin_media.channel_contains && darwin_media.clients && darwin_media.channels;
 #else
    return media_chan_find_uuid && media_chan_find && ws_media_send_setup_frame && ws_media_broadcast_subscribed && ws_media_channel_has_subscribers &&
           chan_id_in_array && (void *)&http_client_list != NULL && (void *)&media_channels != NULL;
@@ -1542,6 +1583,19 @@ bool fwdsp_spawn(struct fwdsp_subproc *sp) {
 
          goto failed;
       }
+#ifdef __APPLE__
+      /* MSG_NOSIGNAL does not exist on Darwin. Set SO_NOSIGPIPE on all
+       * parent and child endpoints, before any worker is spawned. */
+      int *pairs[] = {in_pipe, out_pipe, err_pipe, control_pipe};
+      for (size_t i = 0; i < G_N_ELEMENTS(pairs); i++) {
+         for (int j = 0; j < 2; j++) {
+            if (rr_fwdsp_socket_no_sigpipe(pairs[i][j]) < 0) {
+               Log(LOG_WARN, "fwdsp", "Unable to disable socket SIGPIPE: %s", strerror(errno));
+               goto failed;
+            }
+         }
+      }
+#endif
    }
 
    char *fwdsp_path = fwdsp_configured_path();
