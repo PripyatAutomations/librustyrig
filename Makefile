@@ -61,11 +61,14 @@ librustyrig.so: $(LIB)
 	ln -sfn $(LIB) $@
 endif
 
-check test: $(LIB) libfwdspmgr.so fwdsp-worker
+.PHONY: test-directory-schema
+test-directory-schema: $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags glib-2.0 librustyaxe) \
 	  -o build/test-directory-schema tests/directory_schema.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) \
 	  $(shell $(PKG_CONFIG) --libs glib-2.0 librustyaxe)
 	./build/test-directory-schema
+
+check test: test-directory-schema libfwdspmgr.so fwdsp-worker
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-iq tests/iq.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
 	./build/test-iq
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-aprs-kiss tests/aprs_kiss.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
