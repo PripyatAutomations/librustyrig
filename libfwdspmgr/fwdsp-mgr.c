@@ -45,7 +45,19 @@
 #endif
 /* Server media hooks are optional: the same shared manager is loaded by rrclient, which has no server session registry. A future revision can replace these
  * compatibility imports with an explicit callback interface. */
-#if defined(__GNUC__) && !defined(_WIN32)
+#if defined(__APPLE__)
+/* A Mach-O dylib cannot rely on ELF's #pragma weak for optional imports.
+ * The native client has no server-media symbols: preserve explicit
+ * weak-import checks instead of inventing server stubs. */
+extern __typeof__(media_chan_find_uuid) media_chan_find_uuid __attribute__((weak_import));
+extern __typeof__(media_chan_find) media_chan_find __attribute__((weak_import));
+extern __typeof__(ws_media_send_setup_frame) ws_media_send_setup_frame __attribute__((weak_import));
+extern __typeof__(ws_media_broadcast_subscribed) ws_media_broadcast_subscribed __attribute__((weak_import));
+extern __typeof__(ws_media_channel_has_subscribers) ws_media_channel_has_subscribers __attribute__((weak_import));
+extern __typeof__(chan_id_in_array) chan_id_in_array __attribute__((weak_import));
+extern __typeof__(http_client_list) http_client_list __attribute__((weak_import));
+extern __typeof__(media_channels) media_channels __attribute__((weak_import));
+#elif defined(__GNUC__) && !defined(_WIN32)
 #pragma weak media_chan_find_uuid
 #pragma weak media_chan_find
 #pragma weak ws_media_send_setup_frame
