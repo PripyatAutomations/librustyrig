@@ -23,6 +23,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <libfwdspmgr/socket.compat.h>
 #else
 #include <fcntl.h>
 #include <io.h>
