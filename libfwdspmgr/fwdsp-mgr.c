@@ -16,6 +16,7 @@
 #include <unistd.h>
 #include <string.h>
 #include <errno.h>
+#include <glib/gstdio.h>
 #include <signal.h>
 #ifndef _WIN32
 #include <sys/wait.h>
@@ -857,8 +858,9 @@ bool fwdsp_init(void) {
       record_dir_owned = true;
    }
 
-   if (!mkdir_p(record_dir)) {
-      Log(LOG_CRIT, "fwdsp-mgr", "Unable to create recording directory %s: %s", record_dir, strerror(errno));
+   /* GLib handles drive-letter paths and creates missing parents on Windows. */
+   if (g_mkdir_with_parents(record_dir, 0700) != 0) {
+      Log(LOG_CRIT, "fwdsp-mgr", "Unable to create recording directory %s: %s", record_dir, g_strerror(errno));
 
       if (record_dir_owned) {
          free((char *)record_dir);
