@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-/* Windows modem/DSP worker transport. The fwdsp audio codec/PCM worker
- * uses the fully mapped CreateProcessW transport in fwdsp-mgr.c. These
- * additional decoder workers require a full-duplex serial IPC channel,
- * not a pair of unidirectional CRT pipes. Keep them unavailable until
- * that transport can preserve modem control, PTT, and audio framing. */
+/* Windows modem/DSP worker transport using inherited UCRT binary pipes. */
 #ifdef _WIN32
 #include <libfwdspmgr/dsp-worker.h>
 #include <glib.h>
@@ -29,30 +25,98 @@ rr_dsp_worker_ports_t rr_dsp_worker_modem_ports(void) {
    };
 }
 
+
+/* Each worker uses the same CRT fd layout as Unix: stdin=0,
+ * stdout=1, control=3, RX PCM=4 and TX PCM=5. The parent owns
+ * directional binary pipes. The shared subprocess launcher copies
+ * the UCRT fd table into STARTUPINFOEXW and allowlists its handles. */
+#include <io.h>
+#include <fcntl.h>
+#include <errno.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <librustyaxe/subproc.h>
+
 void rr_dsp_worker_init(rr_dsp_worker_t *worker) {
    if (worker) {
-      *worker = (rr_dsp_worker_t){
-         .pid = -1, .serial_fd = -1, .control_fd = -1,
-         .rx_pcm_fd = -1, .tx_pcm_fd = -1
-      };
+      memset(worker, 0, sizeof(*worker));
+      worker->pid = -1;
+      worker->serial_fd = worker->serial_write_fd = -1;
+      worker->control_fd = worker->rx_pcm_fd = worker->tx_pcm_fd = -1;
+      worker->process = (subproc_t)SUBPROC_INIT;
    }
+}
+
+static void close_fd(int *fd) {
+   if (*fd >= 0) { _close(*fd); *fd = -1; }
 }
 
 bool rr_dsp_worker_spawn_ports(rr_dsp_worker_t *worker, const char *command,
                                const rr_dsp_worker_ports_t *ports) {
-   (void)worker;
-   (void)command;
-   (void)ports;
-   g_warning("Windows modem worker requires a native full-duplex IPC backend (not available yet)");
+   if (!worker || worker->pid > 0 || !command || !*command || !rr_dsp_worker_ports_valid(ports)) return false;
+   gchar **argv = NULL;
+   gint argc = 0;
+   GError *error = NULL;
+   if (!g_shell_parse_argv(command, &argc, &argv, &error) || argc == 0) {
+      g_clear_error(&error);
+      g_strfreev(argv);
+      return false;
+   }
+   int stdin_pipe[2] = {-1,-1}, stdout_pipe[2] = {-1,-1};
+   int control_pipe[2] = {-1,-1}, rx_pipe[2] = {-1,-1}, tx_pipe[2] = {-1,-1};
+   int null_fd = -1;
+   rr_dsp_worker_init(worker);
+   if (_pipe(stdin_pipe, 65536, _O_BINARY | _O_NOINHERIT) ||
+       _pipe(stdout_pipe, 65536, _O_BINARY | _O_NOINHERIT) ||
+       _pipe(control_pipe, 65536, _O_BINARY | _O_NOINHERIT) ||
+       _pipe(rx_pipe, 65536, _O_BINARY | _O_NOINHERIT) ||
+       _pipe(tx_pipe, 65536, _O_BINARY | _O_NOINHERIT)) goto fail;
+   null_fd = _open("NUL", _O_WRONLY | _O_BINARY);
+   if (null_fd < 0) goto fail;
+   const subproc_fd_t mapping[] = {
+      {stdin_pipe[0], 0}, {stdout_pipe[1], 1}, {null_fd, 2},
+      {control_pipe[1], 3}, {rx_pipe[0], 4}, {tx_pipe[1], 5}
+   };
+   if (!subproc_spawn_fds(&worker->process, argv[0], (const char *const *)argv,
+                          mapping, G_N_ELEMENTS(mapping), NULL, 0)) goto fail;
+   worker->pid = worker->process.pid;
+   worker->serial_write_fd = stdin_pipe[1]; stdin_pipe[1] = -1;
+   worker->serial_fd = stdout_pipe[0]; stdout_pipe[0] = -1;
+   worker->control_fd = control_pipe[0]; control_pipe[0] = -1;
+   worker->rx_pcm_fd = rx_pipe[1]; rx_pipe[1] = -1;
+   worker->tx_pcm_fd = tx_pipe[0]; tx_pipe[0] = -1;
+   worker->ports = *ports;
+   close_fd(&stdin_pipe[0]); close_fd(&stdout_pipe[1]);
+   close_fd(&control_pipe[1]); close_fd(&rx_pipe[0]); close_fd(&tx_pipe[1]);
+   close_fd(&null_fd);
+   g_strfreev(argv);
+   return true;
+fail:
+   close_fd(&stdin_pipe[0]); close_fd(&stdin_pipe[1]);
+   close_fd(&stdout_pipe[0]); close_fd(&stdout_pipe[1]);
+   close_fd(&control_pipe[0]); close_fd(&control_pipe[1]);
+   close_fd(&rx_pipe[0]); close_fd(&rx_pipe[1]);
+   close_fd(&tx_pipe[0]); close_fd(&tx_pipe[1]);
+   close_fd(&null_fd);
+   subproc_stop(&worker->process, 0);
+   rr_dsp_worker_init(worker);
+   g_strfreev(argv);
    return false;
 }
-
 bool rr_dsp_worker_spawn(rr_dsp_worker_t *worker, const char *command) {
    rr_dsp_worker_ports_t ports = rr_dsp_worker_modem_ports();
    return rr_dsp_worker_spawn_ports(worker, command, &ports);
 }
-
 void rr_dsp_worker_stop(rr_dsp_worker_t *worker) {
+   if (!worker) return;
+   /* Close the producer first so a worker blocked on fd4 gets EOF. */
+   close_fd(&worker->rx_pcm_fd);
+   close_fd(&worker->serial_write_fd);
+   close_fd(&worker->serial_fd);
+   close_fd(&worker->control_fd);
+   close_fd(&worker->tx_pcm_fd);
+   subproc_stop(&worker->process, 0);
    rr_dsp_worker_init(worker);
 }
 #endif
