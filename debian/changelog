@@ -1,7 +1,11 @@
-librustyrig (1.1.3) testing; urgency=medium
+librustyrig (1.1.4) testing; urgency=medium
 
-  * Add shared canonical SDR directory schema-1 parser for both clients
-    and servers, with provider and bounded-row validation.
+  * Export shared canonical SDR directory schema-1 parsing and provider
+    validation for rrserver and rrclient, with bounded untrusted input.
+
+ -- Pripyat Automations <dangerousdevices@istabpeople.com>  Sat, 12 Dec 2026 10:53:00 -0500
+
+librustyrig (1.1.3) testing; urgency=medium
 
   * Consolidate shared PCM graph topology, routing documents, profile restore
     and control graph validation into the native runtime library.
