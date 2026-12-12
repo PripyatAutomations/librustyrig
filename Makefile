@@ -164,8 +164,11 @@ build/fwdsp/%.o: fwdsp/%.c fwdsp/fwdsp-shared.h fwdsp/quality.h fwdsp/default-pi
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -I. -Iinclude $(FWDSP_CFLAGS) -DVERSION='"$(FWDSP_VERSION)"' -c -o $@ $<
 
 ifeq ($(MSYSTEM),UCRT64)
+# Use the Windows GUI subsystem so spawning this DSP helper never opens
+# a visible console. Its inherited stdout/stderr and binary IPC descriptors
+# continue to work through the existing worker transport.
 fwdsp.exe: $(FWDSP_WORKER_OBJS) libfwdspmgr.dll
-	$(CC) $(LDFLAGS) -o $@ $(FWDSP_WORKER_OBJS) -L. -lfwdspmgr $(FWDSP_LIBS) -lm -pthread
+	$(CC) $(LDFLAGS) -mwindows -o $@ $(FWDSP_WORKER_OBJS) -L. -lfwdspmgr $(FWDSP_LIBS) -lm -pthread
 else
 fwdsp-worker: $(FWDSP_WORKER_OBJS) libfwdspmgr.so
 	$(CC) $(LDFLAGS) -o $@ $(FWDSP_WORKER_OBJS) -L. -Wl,-rpath-link,. -lfwdspmgr $(FWDSP_LIBS) -lm -pthread
