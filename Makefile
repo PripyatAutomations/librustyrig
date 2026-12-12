@@ -1,15 +1,18 @@
 .DEFAULT_GOAL := all
+DARWIN_HOST := $(filter Darwin,$(shell uname -s))
 PREFIX ?= $(if $(filter UCRT64,$(MSYSTEM)),/ucrt64,/usr)
 CC ?= cc
 PKG_CONFIG ?= pkg-config
 DEB_HOST_MULTIARCH ?= $(shell dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null)
-LIBDIR ?= $(if $(filter UCRT64,$(MSYSTEM)),$(PREFIX)/lib,$(PREFIX)/lib/$(DEB_HOST_MULTIARCH))
+LIBDIR ?= $(if $(or $(filter UCRT64,$(MSYSTEM)),$(DARWIN_HOST)),$(PREFIX)/lib,$(PREFIX)/lib/$(DEB_HOST_MULTIARCH))
 CFLAGS ?= -O2 -g -Wall -Wextra -std=gnu11
 CPPFLAGS ?=
 LDFLAGS ?=
 ifeq ($(MSYSTEM),UCRT64)
 LIB := librustyrig.dll
 LIB_IMPORT := librustyrig.dll.a
+else ifeq ($(DARWIN_HOST),Darwin)
+LIB := librustyrig.1.dylib
 else
 LIB := librustyrig.so.1
 endif
@@ -18,6 +21,9 @@ endif
 ifeq ($(MSYSTEM),UCRT64)
 # Native client runtime includes a real audio codec/DSP helper process.
 all: $(LIB) libfwdspmgr.dll fwdsp.exe
+else ifeq ($(DARWIN_HOST),Darwin)
+# Build the shared graph first. fwdsp gets its own Darwin runtime port.
+all: $(LIB)
 else
 all: $(LIB) libfwdspmgr.so fwdsp-worker
 endif
@@ -60,13 +66,18 @@ build/graph/%.o: src/%.c Makefile
 $(LIB): build/iq.o build/kiss.o build/directory.sources.o build/directory.schema.o build/directory.normalize.spyserver.o build/directory.normalize.public.o $(GRAPH_OBJS)
 ifeq ($(MSYSTEM),UCRT64)
 	$(CC) -shared -Wl,--out-implib,$(LIB_IMPORT) $(LDFLAGS) -o $@ $^ $(GRAPH_LIBS) -lm
+else ifeq ($(DARWIN_HOST),Darwin)
+	$(CC) -dynamiclib -Wl,-install_name,@rpath/$(LIB) $(LDFLAGS) -o $@ $^ $(GRAPH_LIBS) -lm
+	ln -sfn $(LIB) librustyrig.dylib
 else
 	$(CC) -shared -Wl,-soname,$(LIB) -Wl,-z,defs $(LDFLAGS) -o $@ $^ $(GRAPH_LIBS) -lm
 endif
 
+ifeq ($(DARWIN_HOST),)
 ifneq ($(MSYSTEM),UCRT64)
 librustyrig.so: $(LIB)
 	ln -sfn $(LIB) $@
+endif
 endif
 
 .PHONY: test-directory-schema
@@ -115,6 +126,10 @@ install: all
 	install -Dm755 fwdsp.exe "$(DESTDIR)$(PREFIX)/bin/fwdsp.exe"
 	install -Dm644 fwdsp/default-pipelines.h "$(DESTDIR)$(PREFIX)/include/fwdsp/default-pipelines.h"
 	@set -e; for header in libfwdspmgr/*.h; do install -Dm644 "$$header" "$(DESTDIR)$(PREFIX)/include/$$header"; done
+else ifeq ($(DARWIN_HOST),Darwin)
+install: all
+	install -Dm755 $(LIB) "$(DESTDIR)$(LIBDIR)/$(LIB)"
+	ln -sfn $(LIB) "$(DESTDIR)$(LIBDIR)/librustyrig.dylib"
 else
 install: all librustyrig.so
 	install -Dm755 libfwdspmgr.so.0 "$(DESTDIR)$(LIBDIR)/libfwdspmgr.so.0"
@@ -128,7 +143,9 @@ endif
 		install -Dm644 "$$h" "$(DESTDIR)$(PREFIX)/include/librustyrig/$${h##*/}"; \
 	done
 	@mkdir -p "$(DESTDIR)$(LIBDIR)/pkgconfig"
-ifeq ($(MSYSTEM),UCRT64)
+ifneq ($(DARWIN_HOST),)
+	sed -e 's|^prefix=.*|prefix=$(PREFIX)|' -e 's|^libdir=.*|libdir=$(LIBDIR)|' librustyrig.pc > "$(DESTDIR)$(LIBDIR)/pkgconfig/librustyrig.pc"
+else ifeq ($(MSYSTEM),UCRT64)
 	sed -e 's|^prefix=.*|prefix=$(PREFIX)|' -e 's|^libdir=.*|libdir=$(LIBDIR)|' librustyrig.pc > "$(DESTDIR)$(LIBDIR)/pkgconfig/librustyrig.pc"
 else
 	sed -e 's|@MULTIARCH@|$(DEB_HOST_MULTIARCH)|g' librustyrig.pc > "$(DESTDIR)$(LIBDIR)/pkgconfig/librustyrig.pc"
@@ -145,7 +162,7 @@ endif
 	install -Dm755 tools/mapdata-import.py "$(DESTDIR)$(PREFIX)/lib/rustyrig/mapdata-import"
 
 clean:
-	rm -rf build librustyrig.so librustyrig.so.1 libfwdspmgr.so libfwdspmgr.so.0 fwdsp-worker librustyrig.dll librustyrig.dll.a libfwdspmgr.dll libfwdspmgr.dll.a fwdsp.exe
+	rm -rf build librustyrig.so librustyrig.so.1 librustyrig.dylib librustyrig.1.dylib libfwdspmgr.so libfwdspmgr.so.0 fwdsp-worker librustyrig.dll librustyrig.dll.a libfwdspmgr.dll libfwdspmgr.dll.a fwdsp.exe
 
 world: all
 
