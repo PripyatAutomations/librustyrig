@@ -1,0 +1,56 @@
+name: macOS shared RustyRig graph dylib
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Makefile'
+      - 'src/**'
+      - 'include/**'
+      - '.github/workflows/macos-shared-library.yml'
+  pull_request:
+    paths:
+      - 'Makefile'
+      - 'src/**'
+      - 'include/**'
+      - '.github/workflows/macos-shared-library.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  graph:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install native build dependencies
+        run: brew install make pkgconf glib openssl@3 wslay sqlite
+      - name: Build and stage RustyAxe and RustyScript
+        run: |
+          set -eu
+          export PREFIX="$RUNNER_TEMP/rustyrig"
+          export PKG_CONFIG_PATH="$(brew --prefix openssl@3)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig"
+          git clone --depth 1 https://github.com/PripyatAutomations/librustyaxe.git ../librustyaxe
+          gmake -C ../librustyaxe build/librustyaxe.1.dylib build/librustyaxe.pc \
+            WITH_UI=false WITH_GTK=false WITH_PULSE=false WITH_ALSA=false WITH_HTTP_CURL=false \
+            CC=clang PREFIX="$PREFIX" LIBDIR="$PREFIX/lib" INCLUDEDIR="$PREFIX/include"
+          gmake -C ../librustyaxe/rustyscript all CC=clang \
+            PREFIX="$PREFIX" LIBDIR="$PREFIX/lib" INCLUDEDIR="$PREFIX/include"
+          mkdir -p "$PREFIX/lib/pkgconfig" "$PREFIX/include/librustyaxe" "$PREFIX/include/librustyscript"
+          cp ../librustyaxe/build/librustyaxe.1.dylib "$PREFIX/lib/"
+          ln -sfn librustyaxe.1.dylib "$PREFIX/lib/librustyaxe.dylib"
+          cp ../librustyaxe/*.h "$PREFIX/include/librustyaxe/"
+          cp ../librustyaxe/build/generated/librustyaxe/build_config.h "$PREFIX/include/librustyaxe/"
+          cp ../librustyaxe/build/librustyaxe.pc "$PREFIX/lib/pkgconfig/"
+          cp ../librustyaxe/build/script/librustyscript.1.dylib "$PREFIX/lib/"
+          ln -sfn librustyscript.1.dylib "$PREFIX/lib/librustyscript.dylib"
+          cp ../librustyaxe/rustyscript/*.h "$PREFIX/include/librustyscript/"
+          cp ../librustyaxe/build/script/librustyscript.pc "$PREFIX/lib/pkgconfig/"
+      - name: Build native shared graph dylib
+        run: |
+          set -eu
+          export PREFIX="$RUNNER_TEMP/rustyrig"
+          export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig"
+          export LDFLAGS="-L$PREFIX/lib -Wl,-rpath,$PREFIX/lib"
+          gmake librustyrig.1.dylib CC=clang PREFIX="$PREFIX" LIBDIR="$PREFIX/lib"
+          otool -L librustyrig.1.dylib
