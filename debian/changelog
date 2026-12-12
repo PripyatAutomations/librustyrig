@@ -1,3 +1,11 @@
+librustyrig (1.1.6) testing; urgency=medium
+
+  * Move the public SDR directory provider adapters and legacy Receiverbook
+    OpenWebRX normalization into the shared library, preserving bounded
+    validation and independent cached fallback behavior.
+
+ -- Pripyat Automations <dangerousdevices@istabpeople.com>  Sat, 12 Dec 2026 13:45:00 -0500
+
 librustyrig (1.1.5) testing; urgency=medium
 
   * Route the existing asynchronous RustyScript net.http functions through
