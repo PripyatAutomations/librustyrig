@@ -1543,6 +1543,19 @@ bool fwdsp_spawn(struct fwdsp_subproc *sp) {
 
          goto failed;
       }
+#ifdef __APPLE__
+      /* MSG_NOSIGNAL does not exist on Darwin. Set SO_NOSIGPIPE on all
+       * parent and child endpoints, before any worker is spawned. */
+      int *pairs[] = {in_pipe, out_pipe, err_pipe, control_pipe};
+      for (size_t i = 0; i < G_N_ELEMENTS(pairs); i++) {
+         for (int j = 0; j < 2; j++) {
+            if (rr_fwdsp_socket_no_sigpipe(pairs[i][j]) < 0) {
+               Log(LOG_WARN, "fwdsp", "Unable to disable socket SIGPIPE: %s", strerror(errno));
+               goto failed;
+            }
+         }
+      }
+#endif
    }
 
    char *fwdsp_path = fwdsp_configured_path();
