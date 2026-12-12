@@ -1,0 +1,31 @@
+name: macOS shared DSP smoke
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/audio.processors.c'
+      - 'include/librustyrig/audio.processors.h'
+      - 'tests/audio_processors.c'
+      - '.github/workflows/macos-dsp.yml'
+  pull_request:
+    paths:
+      - 'src/audio.processors.c'
+      - 'include/librustyrig/audio.processors.h'
+      - 'tests/audio_processors.c'
+      - '.github/workflows/macos-dsp.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shared-dsp:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and exercise shared DSP without Linux hardware
+        run: |
+          clang -std=gnu11 -O2 -Wall -Wextra -Werror \
+            -Iinclude src/audio.processors.c tests/audio_processors.c \
+            -lm -o /tmp/rustyrig-macos-dsp
+          /tmp/rustyrig-macos-dsp
