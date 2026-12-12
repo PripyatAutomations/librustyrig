@@ -1,3 +1,11 @@
+librustyrig (1.1.7) testing; urgency=medium
+
+  * Read UberSDR is_online as a typed JSON boolean during canonical public
+    feed normalization, preserving offline status across global catalogs.
+  * Add a regression for explicit false rather than treating it as a string.
+
+ -- Pripyat Automations <dangerousdevices@istabpeople.com>  Sat, 12 Dec 2026 15:15:00 -0500
+
 librustyrig (1.1.6) testing; urgency=medium
 
   * Move the public SDR directory provider adapters and legacy Receiverbook
