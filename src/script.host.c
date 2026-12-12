@@ -23,7 +23,7 @@ extern const char *rrs_vm_binding_description(const rrs_vm_t *, size_t);
 #include <glib/gstdio.h>
 #include <sys/stat.h>
 #include <math.h>
-#include <curl/curl.h>
+#include <librustyaxe/http.client.h>
 
 typedef struct script_file script_file_t;
 typedef struct event_subscription {
@@ -327,84 +327,40 @@ static script_file_t *script_vm_lookup(rrs_vm_t *vm) {
 typedef struct {
    char *url, *post, *content_type;
    GString *body;
-   char error[CURL_ERROR_SIZE];
+   char error[256];
    long status;
    gint done, cancelled;
    GThread *thread;
 } script_http_job;
 
-static size_t script_http_write(char *data, size_t size, size_t count, void *opaque) {
-   script_http_job *j = opaque;
-   if (size && count > G_MAXSIZE / size) {
-      return 0;
-   }
-   size_t bytes = size * count;
-   if (bytes > 1024 * 1024 - j->body->len) {
-      return 0;
-   }
-   g_string_append_len(j->body, data, bytes);
-   return bytes;
-}
-
-static int script_http_progress(void *opaque, curl_off_t a, curl_off_t b, curl_off_t c, curl_off_t d) {
-   (void)a;
-   (void)b;
-   (void)c;
-   (void)d;
-   script_http_job *j = opaque;
-   return g_atomic_int_get(&j->cancelled) != 0;
-}
-
 static gpointer script_http_worker(gpointer opaque) {
    script_http_job *j = opaque;
-   CURL *curl = curl_easy_init();
-   if (!curl) {
-      g_strlcpy(j->error, "Unable to initialize HTTP request", sizeof(j->error));
-   } else {
-      struct curl_slist *headers = NULL;
-      curl_easy_setopt(curl, CURLOPT_URL, j->url);
-#if LIBCURL_VERSION_NUM >= 0x075500
-      curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
-      curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
-#else
-      curl_easy_setopt(curl, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
-      curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
-#endif
-      curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-      curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 5000L);
-      curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 15000L);
-      curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
-      curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
-      /* Redirects are explicit to avoid leaking POST data across origins. */
-      curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
-      curl_easy_setopt(curl, CURLOPT_USERAGENT, "RustyScript/1");
-      curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, script_http_write);
-      curl_easy_setopt(curl, CURLOPT_WRITEDATA, j);
-      curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, j->error);
-      curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
-      curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, script_http_progress);
-      curl_easy_setopt(curl, CURLOPT_XFERINFODATA, j);
-      if (j->post) {
-         char *header = g_strdup_printf("Content-Type: %s", j->content_type);
-         headers = curl_slist_append(NULL, header);
-         g_free(header);
-         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-         curl_easy_setopt(curl, CURLOPT_POST, 1L);
-         curl_easy_setopt(curl, CURLOPT_POSTFIELDS, j->post);
-         curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)strlen(j->post));
-      }
-      CURLcode result = curl_easy_perform(curl);
-      curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &j->status);
-      if (result != CURLE_OK && !j->error[0]) {
-         g_strlcpy(j->error, curl_easy_strerror(result), sizeof(j->error));
-      }
-      if (result == CURLE_OK && (memchr(j->body->str, 0, j->body->len) || !g_utf8_validate(j->body->str, j->body->len, NULL))) {
-         g_strlcpy(j->error, "Response is not UTF-8 text", sizeof(j->error));
-         g_string_truncate(j->body, 0);
-      }
-      curl_slist_free_all(headers);
-      curl_easy_cleanup(curl);
+   rr_http_request_t request = {
+      .url = j->url,
+      .method = j->post ? "POST" : "GET",
+      .body = j->post,
+      .body_length = j->post ? strlen(j->post) : 0,
+      .content_type = j->post ? j->content_type : NULL,
+      .user_agent = "RustyScript/1",
+      .connect_timeout_ms = 5000,
+      .timeout_ms = 15000,
+      .max_body = 1024 * 1024,
+      .cancelled = &j->cancelled,
+      .allow_http = true
+   };
+   rr_http_response_t response = {0};
+   bool ok = rr_http_perform(&request, &response);
+   j->status = response.status;
+   if (!ok) {
+      g_strlcpy(j->error, response.error ? response.error : "HTTP request failed", sizeof(j->error));
+   } else if (response.body &&
+              (memchr(response.body, 0, response.length) ||
+               !g_utf8_validate(response.body, response.length, NULL))) {
+      g_strlcpy(j->error, "Response is not UTF-8 text", sizeof(j->error));
+   } else if (response.body) {
+      g_string_append_len(j->body, response.body, response.length);
    }
+   rr_http_response_clear(&response);
    g_atomic_int_set(&j->done, 1);
    return NULL;
 }
@@ -478,15 +434,6 @@ static rrs_value_t *native_script_http(rrs_vm_t *vm, int argc, const rrs_value_t
    }
    if (g_hash_table_size(script->http_jobs) >= 4) {
       rrs_vm_raise(vm, "Maximum four outstanding HTTP requests per script; collect results first");
-      return NULL;
-   }
-   static gsize curl_initialized;
-   if (g_once_init_enter(&curl_initialized)) {
-      CURLcode result = curl_global_init(CURL_GLOBAL_DEFAULT);
-      g_once_init_leave(&curl_initialized, result == CURLE_OK ? 1 : 2);
-   }
-   if (curl_initialized != 1) {
-      rrs_vm_raise(vm, "HTTP initialization failed");
       return NULL;
    }
    script_http_job *j = g_new0(script_http_job, 1);

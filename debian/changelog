@@ -1,3 +1,12 @@
+librustyrig (1.1.5) testing; urgency=medium
+
+  * Route the existing asynchronous RustyScript net.http functions through
+    the new RustyAxe HTTP provider API; remove direct libcurl linkage.
+  * Preserve per-script limits, cancellation, UTF-8 validation, and JSON
+    result/error fields; the optional curl provider supplies HTTPS transport.
+
+ -- Pripyat Automations <dangerousdevices@istabpeople.com>  Sat, 12 Dec 2026 13:15:00 -0500
+
 librustyrig (1.1.4) testing; urgency=medium
 
   * Export shared canonical SDR directory schema-1 parsing and provider

@@ -42,7 +42,7 @@ build/directory.normalize.spyserver.o: src/directory.normalize.spyserver.c inclu
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags glib-2.0 librustyaxe) -fPIC -c -o $@ $<
 
-GRAPH_PKGS := glib-2.0 gthread-2.0 librustyaxe librustyscript libcurl
+GRAPH_PKGS := glib-2.0 gthread-2.0 librustyaxe librustyscript
 GRAPH_OBJS := build/graph/audio.graph.o build/graph/audio.route.model.o build/graph/audio.pulse-profiles.o build/graph/control.graph.codec.o build/graph/audio.engine.o build/graph/audio.processors.o build/graph/script.host.o build/graph/script.audio.o build/graph/script.sequence.o
 GRAPH_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(GRAPH_PKGS))
 GRAPH_LIBS := $(shell $(PKG_CONFIG) --libs $(GRAPH_PKGS))
