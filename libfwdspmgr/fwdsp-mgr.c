@@ -46,17 +46,29 @@
 /* Server media hooks are optional: the same shared manager is loaded by rrclient, which has no server session registry. A future revision can replace these
  * compatibility imports with an explicit callback interface. */
 #if defined(__APPLE__)
-/* A Mach-O dylib cannot rely on ELF's #pragma weak for optional imports.
- * The native client has no server-media symbols: preserve explicit
- * weak-import checks instead of inventing server stubs. */
-extern __typeof__(media_chan_find_uuid) media_chan_find_uuid __attribute__((weak_import));
-extern __typeof__(media_chan_find) media_chan_find __attribute__((weak_import));
-extern __typeof__(ws_media_send_setup_frame) ws_media_send_setup_frame __attribute__((weak_import));
-extern __typeof__(ws_media_broadcast_subscribed) ws_media_broadcast_subscribed __attribute__((weak_import));
-extern __typeof__(ws_media_channel_has_subscribers) ws_media_channel_has_subscribers __attribute__((weak_import));
-extern __typeof__(chan_id_in_array) chan_id_in_array __attribute__((weak_import));
-extern __typeof__(http_client_list) http_client_list __attribute__((weak_import));
-extern __typeof__(media_channels) media_channels __attribute__((weak_import));
+#include <dlfcn.h>
+/* The client does not link the server media registry. Resolve optional
+ * server exports only when available; never leave unresolved imports in
+ * the dylib. Function/array types come from existing server API headers.
+ * This is a compatibility bridge until media gets explicit host callbacks. */
+static struct {
+   __typeof__(&media_chan_find_uuid) find_uuid;
+   __typeof__(&media_chan_find) find;
+   __typeof__(&ws_media_send_setup_frame) send_setup;
+   __typeof__(&ws_media_broadcast_subscribed) broadcast;
+   __typeof__(&ws_media_channel_has_subscribers) has_subscribers;
+   __typeof__(&chan_id_in_array) channel_contains;
+   __typeof__(&http_client_list) clients;
+   __typeof__(&media_channels) channels;
+} darwin_media;
+#define media_chan_find_uuid (*darwin_media.find_uuid)
+#define media_chan_find (*darwin_media.find)
+#define ws_media_send_setup_frame (*darwin_media.send_setup)
+#define ws_media_broadcast_subscribed (*darwin_media.broadcast)
+#define ws_media_channel_has_subscribers (*darwin_media.has_subscribers)
+#define chan_id_in_array (*darwin_media.channel_contains)
+#define http_client_list (*darwin_media.clients)
+#define media_channels (*darwin_media.channels)
 #elif defined(__GNUC__) && !defined(_WIN32)
 #pragma weak media_chan_find_uuid
 #pragma weak media_chan_find
@@ -71,6 +83,22 @@ static bool fwdsp_has_server_media(void) {
 #ifdef _WIN32
    /* Client-only native Windows builds have no server media registry. */
    return false;
+#elif defined(__APPLE__)
+   static gsize initialized;
+   if (g_once_init_enter(&initialized)) {
+      darwin_media.find_uuid = (__typeof__(darwin_media.find_uuid))dlsym(RTLD_DEFAULT, "media_chan_find_uuid");
+      darwin_media.find = (__typeof__(darwin_media.find))dlsym(RTLD_DEFAULT, "media_chan_find");
+      darwin_media.send_setup = (__typeof__(darwin_media.send_setup))dlsym(RTLD_DEFAULT, "ws_media_send_setup_frame");
+      darwin_media.broadcast = (__typeof__(darwin_media.broadcast))dlsym(RTLD_DEFAULT, "ws_media_broadcast_subscribed");
+      darwin_media.has_subscribers = (__typeof__(darwin_media.has_subscribers))dlsym(RTLD_DEFAULT, "ws_media_channel_has_subscribers");
+      darwin_media.channel_contains = (__typeof__(darwin_media.channel_contains))dlsym(RTLD_DEFAULT, "chan_id_in_array");
+      darwin_media.clients = (__typeof__(darwin_media.clients))dlsym(RTLD_DEFAULT, "http_client_list");
+      darwin_media.channels = (__typeof__(darwin_media.channels))dlsym(RTLD_DEFAULT, "media_channels");
+      g_once_init_leave(&initialized, 1);
+   }
+   return darwin_media.find_uuid && darwin_media.find && darwin_media.send_setup &&
+          darwin_media.broadcast && darwin_media.has_subscribers &&
+          darwin_media.channel_contains && darwin_media.clients && darwin_media.channels;
 #else
    return media_chan_find_uuid && media_chan_find && ws_media_send_setup_frame && ws_media_broadcast_subscribed && ws_media_channel_has_subscribers &&
           chan_id_in_array && (void *)&http_client_list != NULL && (void *)&media_channels != NULL;
