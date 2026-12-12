@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Install native dependencies
-        run: brew install make pkgconf glib openssl@3 wslay argon2 gstreamer gst-plugins-base gst-plugins-good sqlite
+        run: brew install make coreutils pkgconf glib openssl@3 wslay argon2 gstreamer gst-plugins-base gst-plugins-good sqlite
       - name: Stage RustyAxe and RustyScript
         run: |
           set -eu
@@ -75,6 +75,7 @@ jobs:
       - name: Install and verify staged Darwin headers and worker
         run: |
           set -eu
+          export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"
           export PREFIX="$RUNNER_TEMP/rustyrig"
           export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig"
           export LDFLAGS="-L$PREFIX/lib -Wl,-rpath,$PREFIX/lib -Wl,-rpath,$PWD"
