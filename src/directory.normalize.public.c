@@ -304,7 +304,15 @@ char *rr_directory_public_normalize(const char *provider,const char *raw) {
       if (u && n && l && c && v && g) {
          bool native_nova=list && !g_ascii_strncasecmp(desc,"NovaSDR",7);
          const char *driver=list?(native_nova?"novasdr":"sdrlist"):provider;
-         const char *offline=(!fm && !list && !strcmp(field(d,prefix,"is_online","true"),"false"))?"true":"false";
+         /* Flattened JSON retains Boolean types; dict_get() is not a
+          * reliable way to read is_online:false as a text string. */
+         char online_key[96];
+         g_snprintf(online_key,sizeof(online_key),"%s.is_online",prefix);
+         val_type_t online_type=dict_get_type(d,online_key);
+         bool online=online_type==VAL_BOOL ? dict_get_bool(d,online_key,true) :
+                      online_type==VAL_END ? true :
+                      strcmp(dict_get(d,online_key,"true"),"false")!=0;
+         const char *offline=(!fm && !list && !online)?"true":"false";
          g_string_append_printf(out,
             "%s{\"url\":\"%s\",\"name\":\"%s\",\"driver\":\"%s\","
             "\"loc\":\"%s\",\"country\":\"%s\",\"description\":\"%s\",\"grid\":\"%s\","
