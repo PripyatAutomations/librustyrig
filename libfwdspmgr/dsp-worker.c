@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <libfwdspmgr/socket.compat.h>
 #include <unistd.h>
 #include <libfwdspmgr/dsp-worker.h>
 
@@ -69,7 +70,11 @@ static bool make_pair(int fds[2], int type) {
    }
 
    for (int i = 0; i < 2; i++) {
-      fcntl(fds[i], F_SETFD, FD_CLOEXEC);
+      if (fcntl(fds[i], F_SETFD, FD_CLOEXEC) < 0 ||
+          rr_fwdsp_socket_no_sigpipe(fds[i]) < 0) {
+         close_pair(fds);
+         return false;
+      }
    }
 
    return true;
