@@ -42,6 +42,10 @@ build/directory.normalize.spyserver.o: src/directory.normalize.spyserver.c inclu
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags glib-2.0 librustyaxe) -fPIC -c -o $@ $<
 
+build/directory.normalize.public.o: src/directory.normalize.public.c include/librustyrig/directory.normalize.h
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags glib-2.0 librustyaxe) -fPIC -c -o $@ $<
+
 GRAPH_PKGS := glib-2.0 gthread-2.0 librustyaxe librustyscript
 GRAPH_OBJS := build/graph/audio.graph.o build/graph/audio.route.model.o build/graph/audio.pulse-profiles.o build/graph/control.graph.codec.o build/graph/audio.engine.o build/graph/audio.processors.o build/graph/script.host.o build/graph/script.audio.o build/graph/script.sequence.o
 GRAPH_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(GRAPH_PKGS))
@@ -53,7 +57,7 @@ build/graph/%.o: src/%.c Makefile
 
 -include $(GRAPH_OBJS:.o=.d)
 
-$(LIB): build/iq.o build/kiss.o build/directory.sources.o build/directory.schema.o build/directory.normalize.spyserver.o $(GRAPH_OBJS)
+$(LIB): build/iq.o build/kiss.o build/directory.sources.o build/directory.schema.o build/directory.normalize.spyserver.o build/directory.normalize.public.o $(GRAPH_OBJS)
 ifeq ($(MSYSTEM),UCRT64)
 	$(CC) -shared -Wl,--out-implib,$(LIB_IMPORT) $(LDFLAGS) -o $@ $^ $(GRAPH_LIBS) -lm
 else
@@ -75,6 +79,10 @@ test-directory-schema: $(LIB)
 	  -o build/test-directory-spyserver tests/directory_spyserver.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) \
 	  $(shell $(PKG_CONFIG) --libs glib-2.0 librustyaxe)
 	./build/test-directory-spyserver
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags glib-2.0 librustyaxe) \
+	  -o build/test-directory-public tests/directory_public.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) \
+	  $(shell $(PKG_CONFIG) --libs glib-2.0 librustyaxe)
+	./build/test-directory-public
 
 check test: test-directory-schema libfwdspmgr.so fwdsp-worker
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-iq tests/iq.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
