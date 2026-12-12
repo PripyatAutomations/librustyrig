@@ -36,6 +36,7 @@ rr_dsp_worker_ports_t rr_dsp_worker_modem_ports(void) {
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <windows.h>
 #include <librustyaxe/subproc.h>
 
 void rr_dsp_worker_init(rr_dsp_worker_t *worker) {
@@ -43,6 +44,7 @@ void rr_dsp_worker_init(rr_dsp_worker_t *worker) {
       memset(worker, 0, sizeof(*worker));
       worker->pid = -1;
       worker->serial_fd = worker->serial_write_fd = -1;
+      worker->serial_peek_fd = worker->rx_peek_fd = -1;
       worker->control_fd = worker->rx_pcm_fd = worker->tx_pcm_fd = -1;
       worker->process = (subproc_t)SUBPROC_INIT;
    }
@@ -86,9 +88,11 @@ bool rr_dsp_worker_spawn_ports(rr_dsp_worker_t *worker, const char *command,
    worker->control_fd = control_pipe[0]; control_pipe[0] = -1;
    worker->rx_pcm_fd = rx_pipe[1]; rx_pipe[1] = -1;
    worker->tx_pcm_fd = tx_pipe[0]; tx_pipe[0] = -1;
+   worker->serial_peek_fd = stdin_pipe[0]; stdin_pipe[0] = -1;
+   worker->rx_peek_fd = rx_pipe[0]; rx_pipe[0] = -1;
    worker->ports = *ports;
-   close_fd(&stdin_pipe[0]); close_fd(&stdout_pipe[1]);
-   close_fd(&control_pipe[1]); close_fd(&rx_pipe[0]); close_fd(&tx_pipe[1]);
+   close_fd(&stdout_pipe[1]);
+   close_fd(&control_pipe[1]); close_fd(&tx_pipe[1]);
    close_fd(&null_fd);
    g_strfreev(argv);
    return true;
@@ -104,6 +108,32 @@ fail:
    g_strfreev(argv);
    return false;
 }
+ssize_t rr_dsp_worker_write_nowait(const rr_dsp_worker_t *worker, int fd,
+                                   const void *data, size_t bytes) {
+   if (!worker || !data || !bytes || bytes > INT_MAX) {
+      errno = EINVAL;
+      return -1;
+   }
+   int peer = fd == worker->rx_pcm_fd ? worker->rx_peek_fd :
+              fd == worker->serial_write_fd ? worker->serial_peek_fd : -1;
+   if (peer < 0) { errno = EBADF; return -1; }
+   intptr_t native = _get_osfhandle(peer);
+   if (native == -1 || native == -2) { errno = EBADF; return -1; }
+   DWORD unread = 0;
+   if (!PeekNamedPipe((HANDLE)native, NULL, 0, NULL, &unread, NULL)) {
+      errno = EPIPE;
+      return -1;
+   }
+   /* Pipes are created with 64 KiB capacity; an 8 KiB soft limit
+    * leaves plenty of headroom so _write cannot stall the core tick
+    * when the worker stops consuming PCM. */
+   if (bytes > 8192 || unread > 8192 - bytes) {
+      errno = EAGAIN;
+      return -1;
+   }
+   return _write(fd, data, (unsigned)bytes);
+}
+
 bool rr_dsp_worker_spawn(rr_dsp_worker_t *worker, const char *command) {
    rr_dsp_worker_ports_t ports = rr_dsp_worker_modem_ports();
    return rr_dsp_worker_spawn_ports(worker, command, &ports);
@@ -112,7 +142,9 @@ void rr_dsp_worker_stop(rr_dsp_worker_t *worker) {
    if (!worker) return;
    /* Close the producer first so a worker blocked on fd4 gets EOF. */
    close_fd(&worker->rx_pcm_fd);
+   close_fd(&worker->rx_peek_fd);
    close_fd(&worker->serial_write_fd);
+   close_fd(&worker->serial_peek_fd);
    close_fd(&worker->serial_fd);
    close_fd(&worker->control_fd);
    close_fd(&worker->tx_pcm_fd);
