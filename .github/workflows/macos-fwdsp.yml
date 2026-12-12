@@ -72,3 +72,13 @@ jobs:
           file libfwdspmgr.0.dylib fwdsp-worker
           otool -L libfwdspmgr.0.dylib
           otool -L fwdsp-worker
+      - name: Install and verify staged Darwin headers and worker
+        run: |
+          set -eu
+          export PREFIX="$RUNNER_TEMP/rustyrig"
+          export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig"
+          export LDFLAGS="-L$PREFIX/lib -Wl,-rpath,$PREFIX/lib -Wl,-rpath,$PWD"
+          gmake install CC=clang PREFIX="$PREFIX" LIBDIR="$PREFIX/lib"
+          test -f "$PREFIX/include/fwdsp/default-pipelines.h"
+          test -f "$PREFIX/include/libfwdspmgr/socket.compat.h"
+          test -x "$PREFIX/libexec/rustyrig/fwdsp"
