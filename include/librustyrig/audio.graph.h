@@ -132,6 +132,29 @@ typedef struct {
    guint64 dropped_frames;     /* Overruns since source registration. */
    guint64 starvation_events;  /* Recovery/rebuffer events since registration. */
 } rr_ag_view_node_t;
+/* Stable textual PCM pin identity. The graph stores a channel mask and
+ * direction, never a fictitious stereo wire. Display captions may simply
+ * say AUDIO; scripts and other frontends use e.g. rx.mix/input.left.
+ * Typed/plugin ports keep their separately registered socket IDs. */
+static inline gboolean rr_audio_graph_pcm_port_address(
+   const rr_ag_view_node_t *node,gboolean output,unsigned channel,
+   char *address,gsize capacity) {
+   if (!node || !address || !capacity || !node->id[0]) return FALSE;
+   const char *side=NULL;
+   if (node->channels==1) {
+      if (channel!=RR_AG_CHANNEL_LEFT) return FALSE;
+      side="mono";
+   } else if (channel==RR_AG_CHANNEL_LEFT) {
+      side="left";
+   } else if (channel==RR_AG_CHANNEL_RIGHT) {
+      side="right";
+   } else {
+      return FALSE;
+   }
+   int n=g_snprintf(address,capacity,"%s/%s.%s",node->id,
+                    output?"output":"input",side);
+   return n>0 && (gsize)n<capacity;
+}
 /* A PCM output is independent of the node's gain/route-edit permissions.
  * Producers set this when their output is delivered through the PCM hub. */
 static inline bool rr_audio_graph_pcm_output(const rr_ag_view_node_t *node) {
