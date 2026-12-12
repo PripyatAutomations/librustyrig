@@ -1,5 +1,8 @@
 librustyrig (1.1.3) testing; urgency=medium
 
+  * Add shared canonical SDR directory schema-1 parser for both clients
+    and servers, with provider and bounded-row validation.
+
   * Consolidate shared PCM graph topology, routing documents, profile restore
     and control graph validation into the native runtime library.
   * Use the newer fan-out-capable PCM engine as the common implementation.
