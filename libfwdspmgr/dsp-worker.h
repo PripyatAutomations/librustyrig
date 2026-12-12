@@ -8,6 +8,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <sys/types.h>
+#ifdef _WIN32
+#include <librustyaxe/subproc.h>
+#endif
 
 /* The application stream may contain arbitrary binary data, discrete packets, or PCM speech. Radio-facing streams always carry PCM. The control socket is a
  * separate message-oriented channel. */
@@ -33,6 +36,10 @@ typedef struct {
 typedef struct {
    pid_t pid;
    int serial_fd;  // application-side duplex stream (child fd 0/1)
+#ifdef _WIN32
+   int serial_write_fd; // Win32 pipes are directional: child stdin is separate from stdout
+   subproc_t process;   // Own the native child HANDLE for reliable cleanup
+#endif
    int control_fd; // SOCK_SEQPACKET (child fd 3)
    int rx_pcm_fd;  // server writes rig RX PCM; child reads fd 4
    int tx_pcm_fd;  // child writes rig TX PCM; server reads fd 5
