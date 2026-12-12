@@ -17,6 +17,9 @@
 #include <string.h>
 #include <errno.h>
 #include <glib/gstdio.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #include <signal.h>
 #ifndef _WIN32
 #include <sys/wait.h>
@@ -150,6 +153,28 @@ static char *fwdsp_configured_path(void) {
    const char *setting = cfg_get("fwdsp:path");
 
    if (!setting || !*setting || !strcmp(setting, "auto")) {
+#ifdef __APPLE__
+      /* A relocatable .app keeps the worker in Contents/Helpers; a
+       * prefix install uses bin/../libexec/rustyrig. Prefer the executable's
+       * sibling before the build host's absolute install prefix. */
+      char executable[4096];
+      uint32_t length=sizeof(executable);
+      if (_NSGetExecutablePath(executable,&length)==0) {
+         char *dir=g_path_get_dirname(executable);
+         const char *relative[]={"../Helpers/fwdsp","../libexec/rustyrig/fwdsp"};
+         for (size_t i=0;i<G_N_ELEMENTS(relative);i++) {
+            char *candidate=g_build_filename(dir,relative[i],NULL);
+            if (g_file_test(candidate,G_FILE_TEST_IS_EXECUTABLE)) {
+               char *path=strdup(candidate);
+               g_free(candidate);
+               g_free(dir);
+               return path;
+            }
+            g_free(candidate);
+         }
+         g_free(dir);
+      }
+#endif
       return strdup(RR_LIBEXECDIR "/fwdsp");
    }
 
