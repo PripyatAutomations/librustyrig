@@ -7,6 +7,7 @@
 #define RR_DSP_WORKER_H
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 #include <sys/types.h>
 #ifdef _WIN32
 #include <librustyaxe/subproc.h>
@@ -38,6 +39,7 @@ typedef struct {
    int serial_fd;  // application-side duplex stream (child fd 0/1)
 #ifdef _WIN32
    int serial_write_fd; // Win32 pipes are directional: child stdin is separate from stdout
+   int serial_peek_fd, rx_peek_fd; // Parent read-end copies for bounded nonblocking writes
    subproc_t process;   // Own the native child HANDLE for reliable cleanup
 #endif
    int control_fd; // SOCK_SEQPACKET (child fd 3)
@@ -54,4 +56,8 @@ bool rr_dsp_worker_spawn_ports(rr_dsp_worker_t *worker, const char *command, con
 /* Compatibility wrapper for existing modem callers. */
 bool rr_dsp_worker_spawn(rr_dsp_worker_t *worker, const char *command);
 void rr_dsp_worker_stop(rr_dsp_worker_t *worker);
+#ifdef _WIN32
+/* Avoid stalling the audio thread on a full anonymous pipe. */
+ssize_t rr_dsp_worker_write_nowait(const rr_dsp_worker_t *worker, int fd, const void *data, size_t bytes);
+#endif
 #endif
