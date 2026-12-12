@@ -36,6 +36,7 @@ rr_dsp_worker_ports_t rr_dsp_worker_modem_ports(void) {
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <limits.h>
 #include <windows.h>
 #include <librustyaxe/subproc.h>
 
