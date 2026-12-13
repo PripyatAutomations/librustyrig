@@ -1,18 +1,5 @@
 name: macOS shared DSP smoke
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'src/audio.processors.c'
-      - 'include/librustyrig/audio.processors.h'
-      - 'tests/audio_processors.c'
-      - '.github/workflows/macos-dsp.yml'
-  pull_request:
-    paths:
-      - 'src/audio.processors.c'
-      - 'include/librustyrig/audio.processors.h'
-      - 'tests/audio_processors.c'
-      - '.github/workflows/macos-dsp.yml'
   workflow_dispatch:
 
 permissions:

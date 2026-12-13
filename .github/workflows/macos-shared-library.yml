@@ -1,18 +1,5 @@
 name: macOS shared RustyRig graph dylib
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'Makefile'
-      - 'src/**'
-      - 'include/**'
-      - '.github/workflows/macos-shared-library.yml'
-  pull_request:
-    paths:
-      - 'Makefile'
-      - 'src/**'
-      - 'include/**'
-      - '.github/workflows/macos-shared-library.yml'
   workflow_dispatch:
 
 permissions:

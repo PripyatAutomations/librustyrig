@@ -1,10 +1,15 @@
-name: Build and test librustyrig
+name: Common Linux DSP smoke (librustyrig)
 on:
   push:
     branches:
       - main
   pull_request:
   workflow_dispatch:
+    inputs:
+      full_build:
+        description: 'Also run complete Debian server/package integration (expensive)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,6 +28,7 @@ jobs:
           cc -O2 -Wall -Wextra -std=gnu11 -Iinclude src/audio.processors.c tests/audio_processors.c -lm -o /tmp/test-audio-processors
           /tmp/test-audio-processors
   shared:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.full_build == true }}
     runs-on: ubuntu-latest
     container: debian:trixie
     env:

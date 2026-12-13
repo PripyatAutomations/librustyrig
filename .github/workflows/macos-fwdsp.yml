@@ -1,23 +1,18 @@
-name: macOS fwdsp worker and manager
+name: macOS platform smoke (librustyrig)
 on:
   push:
     branches: [main]
-    paths:
-      - 'Makefile'
-      - 'libfwdspmgr/**'
-      - 'fwdsp/**'
-      - '.github/workflows/macos-fwdsp.yml'
+    paths: ['Makefile', 'src/**', 'include/**', 'tests/**', 'libfwdspmgr/**', 'fwdsp/**', '.github/workflows/macos-fwdsp.yml']
   pull_request:
-    paths:
-      - 'Makefile'
-      - 'libfwdspmgr/**'
-      - 'fwdsp/**'
-      - '.github/workflows/macos-fwdsp.yml'
+    paths: ['Makefile', 'src/**', 'include/**', 'tests/**', 'libfwdspmgr/**', 'fwdsp/**', '.github/workflows/macos-fwdsp.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: macos-librustyrig-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   fwdsp:
     runs-on: macos-15
@@ -62,6 +57,20 @@ jobs:
           cp ../librrprotocol/*.h "$PREFIX/include/librrprotocol/"
           cp ../librrprotocol/build/generated/build_config.h "$PREFIX/include/librrprotocol/build_config.h"
           cp ../librrprotocol/build/librrprotocol.pc "$PREFIX/lib/pkgconfig/"
+      - name: Run standalone shared DSP regression on Darwin
+        run: |
+          clang -std=gnu11 -O2 -Wall -Wextra -Werror -Iinclude \
+            src/audio.processors.c tests/audio_processors.c -lm \
+            -o "$RUNNER_TEMP/test-rustyrig-dsp"
+          "$RUNNER_TEMP/test-rustyrig-dsp"
+      - name: Build native shared graph dylib
+        run: |
+          set -eu
+          export PREFIX="$RUNNER_TEMP/rustyrig"
+          export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig"
+          export LDFLAGS="-L$PREFIX/lib -Wl,-rpath,$PREFIX/lib"
+          gmake librustyrig.1.dylib CC=clang PREFIX="$PREFIX" LIBDIR="$PREFIX/lib"
+          otool -L librustyrig.1.dylib
       - name: Build native fwdsp manager and worker
         run: |
           set -eu
