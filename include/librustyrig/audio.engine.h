@@ -121,6 +121,7 @@ typedef struct {
    uint64_t starvation_events;
    bool resampling;
    char route;
+   bool muted; /* Independent control gate; does not rewrite the routing. */
 } rr_audio_stream_status_t;
 bool rr_audio_engine_stream_status(rr_audio_engine_t *engine, const char *id, rr_audio_stream_status_t *status);
 
@@ -156,6 +157,9 @@ bool rr_audio_engine_push_pcm(rr_audio_engine_t *engine, const char *id, const v
  * graph-edit synchronization for the duration of this call. */
 size_t rr_audio_engine_push_pcm_fanout(rr_audio_engine_t *const *engines, size_t count,
                                       const char *id, const void *interleaved, size_t frames);
+/* Transient control mute. Flush buffered PCM on assertion so unmute cannot
+ * replay voice or old audio; preserve L/R route and source registration. */
+bool rr_audio_engine_stream_mute(rr_audio_engine_t *engine, const char *id, bool muted);
 bool rr_audio_engine_route(rr_audio_engine_t *engine, const char *id, char route);
 void rr_audio_engine_gain(rr_audio_engine_t *engine, unsigned channel, int percent);
 /* Update both route gains under one lock to avoid mixed revisions. */
