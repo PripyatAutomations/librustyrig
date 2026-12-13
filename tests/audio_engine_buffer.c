@@ -139,7 +139,33 @@ static void test_stream_bus_migration(void) {
    rr_audio_engine_free(hq);
 }
 
+static void test_source_mute(void) {
+   rr_audio_engine_t *engine = rr_audio_engine_new(NULL, NULL);
+   assert(engine && rr_audio_engine_add_stream(engine, "feedback"));
+   assert(rr_audio_engine_route(engine, "feedback", 'S'));
+   int16_t pcm[1280];
+   for (size_t i = 0; i < G_N_ELEMENTS(pcm); ++i) pcm[i] = 1000;
+   assert(rr_audio_engine_push(engine, "feedback", pcm, G_N_ELEMENTS(pcm)));
+   rr_audio_stream_status_t status = {0};
+   assert(rr_audio_engine_stream_status(engine, "feedback", &status));
+   assert(status.queued_frames > 0);
+   assert(rr_audio_engine_stream_mute(engine, "feedback", true));
+   assert(rr_audio_engine_stream_status(engine, "feedback", &status));
+   assert(status.muted && status.route == 'S' && !status.queued_frames);
+   int16_t output[AUDIO_BLOCK * 2];
+   bool active = false;
+   tick(engine, output, &active);
+   assert(!active);
+   for (size_t i = 0; i < G_N_ELEMENTS(output); ++i) assert(!output[i]);
+   assert(rr_audio_engine_stream_mute(engine, "feedback", false));
+   assert(rr_audio_engine_stream_status(engine, "feedback", &status));
+   assert(!status.muted && status.route == 'S' && !status.queued_frames);
+   assert(!rr_audio_engine_stream_mute(engine, "missing", true));
+   rr_audio_engine_free(engine);
+}
+
 int main(void) {
+   test_source_mute();
    test_stream_bus_migration();
    test_iq_oscillator();
    rr_audio_engine_t *engine = rr_audio_engine_new(NULL, NULL);
