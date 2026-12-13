@@ -124,6 +124,15 @@ typedef struct {
 } rr_audio_stream_status_t;
 bool rr_audio_engine_stream_status(rr_audio_engine_t *engine, const char *id, rr_audio_stream_status_t *status);
 
+/* Transactionally move a group of registered sources to a different mixer.
+ * Preserve source identity, route and input gains; reset old-clock PCM and
+ * conversion history. On any missing/duplicate/conflicting stream or changed
+ * source format, neither mixer is mutated. FIR tables are prepared before
+ * locking; the caller must quiesce/serialize source dispatch and associated
+ * effect graph publication across this operation. No implicit TX/PTT change.
+ * Retune source formats separately before migration if required. */
+bool rr_audio_engine_migrate_streams(rr_audio_engine_t *from, rr_audio_engine_t *to,
+                                     const char *const *ids, size_t count);
 void rr_audio_engine_remove_stream(rr_audio_engine_t *engine, const char *id);
 /* Legacy push consumes mono native-clock S16 frames only. */
 bool rr_audio_engine_push(rr_audio_engine_t *engine, const char *id, const int16_t *pcm, size_t count);
