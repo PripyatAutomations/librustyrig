@@ -1284,8 +1284,9 @@ static void run_loop(struct audio_config *cfg) {
             gst_object_unref(hub_sink);
          }
          cleanup_pipeline(&pipeline);
-
-         return;
+         /* This is a malformed processor contract, not a clean EOS.
+          * Do not report success to callers waiting for a READY ack. */
+         exit(EXIT_FAILURE);
       }
 
       GstStateChangeReturn ret = gst_element_set_state(pipeline, GST_STATE_PLAYING);
