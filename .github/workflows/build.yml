@@ -35,6 +35,12 @@ jobs:
             src/audio.rate.plan.c src/audio.rate.compile.c src/audio.rate.transition.c src/audio.engine.c tests/audio_rate_plan.c $(pkg-config --libs glib-2.0 gthread-2.0) -lm \
             -o /tmp/test-audio-rate-plan
           /tmp/test-audio-rate-plan
+      - name: Live PCM mixer source-rate replacement regression
+        run: |
+          cc -O2 -Wall -Wextra -Werror -std=gnu11 -Iinclude $(pkg-config --cflags glib-2.0 gthread-2.0) \
+            src/audio.engine.c tests/audio_fanout.c $(pkg-config --libs glib-2.0 gthread-2.0) -lm \
+            -o /tmp/test-audio-fanout
+          /tmp/test-audio-fanout
       - name: Packet/TNC contract and host TX fail-closed gate
         run: |
           cc -O2 -Wall -Wextra -Werror -std=gnu11 -Iinclude src/kiss.c src/modem.link.c tests/modem_link.c -o /tmp/test-modem-link
