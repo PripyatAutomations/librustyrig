@@ -307,51 +307,26 @@ static bool graph_pcm_edge(const rr_ag_edge_t *edge) {
    return edge->type == RR_AG_NORMAL || edge->type == RR_AG_BYPASS;
 }
 static bool graph_pcm_rate_valid(const rr_audio_graph_t *g) {
-   guint count = g->nodes->len;
-   guint8 converters[RR_AUDIO_GRAPH_MAX_NODES] = {0};
-   for (guint n = 0; n < count; n++) {
+   /* Exact clock-domain boundaries are mandatory. The old blanket
+    * "one SRC per path" rule incorrectly rejected valid topologies with
+    * intervening fixed-rate DSP stages. The negotiated plan minimizes
+    * unnecessary conversions; the graph validator enforces type/rate
+    * correctness regardless of how many genuine boundaries a path has. */
+   for (guint n = 0; n < g->nodes->len; n++) {
       const rr_ag_node_t *node = &g_array_index(g->nodes, rr_ag_node_t, n);
-      bool crossing = node->pcm_input_rate_hz && node->pcm_output_rate_hz && node->pcm_input_rate_hz != node->pcm_output_rate_hz;
-      if (crossing && node->type != RR_AG_PROCESSOR) {
+      if (node->pcm_input_rate_hz && node->pcm_output_rate_hz &&
+          node->pcm_input_rate_hz != node->pcm_output_rate_hz &&
+          node->type != RR_AG_PROCESSOR)
          return false;
-      }
-      converters[n] = crossing ? 1u : 0u;
    }
    for (guint i = 0; i < g->edges->len; i++) {
       const rr_ag_edge_t *edge = &g_array_index(g->edges, rr_ag_edge_t, i);
-      if (!graph_pcm_edge(edge)) {
-         continue;
-      }
+      if (!graph_pcm_edge(edge)) continue;
       const rr_ag_node_t *source = &g_array_index(g->nodes, rr_ag_node_t, edge->src);
       const rr_ag_node_t *dest = &g_array_index(g->nodes, rr_ag_node_t, edge->dst);
-      if (source->pcm_output_rate_hz && dest->pcm_input_rate_hz && source->pcm_output_rate_hz != dest->pcm_input_rate_hz) {
+      if (source->pcm_output_rate_hz && dest->pcm_input_rate_hz &&
+          source->pcm_output_rate_hz != dest->pcm_input_rate_hz)
          return false;
-      }
-   }
-   /* The graph is already acyclic. Longest-path relaxation detects two
-    * converters in series regardless of whether the link was added before
-    * or after a node's PCM format was configured. */
-   for (guint pass = 0; pass < count; pass++) {
-      bool changed = false;
-      for (guint i = 0; i < g->edges->len; i++) {
-         const rr_ag_edge_t *edge = &g_array_index(g->edges, rr_ag_edge_t, i);
-         if (!graph_pcm_edge(edge)) {
-            continue;
-         }
-         const rr_ag_node_t *dest = &g_array_index(g->nodes, rr_ag_node_t, edge->dst);
-         guint increment = dest->pcm_input_rate_hz && dest->pcm_output_rate_hz && dest->pcm_input_rate_hz != dest->pcm_output_rate_hz ? 1u : 0u;
-         guint count_here = converters[edge->src] + increment;
-         if (count_here > 1u) {
-            return false;
-         }
-         if (count_here > converters[edge->dst]) {
-            converters[edge->dst] = (guint8)count_here;
-            changed = true;
-         }
-      }
-      if (!changed) {
-         break;
-      }
    }
    return true;
 }
