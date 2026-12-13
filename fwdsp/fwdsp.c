@@ -157,7 +157,9 @@ static void metrics_publish(void) {
    struct pollfd fd = {.fd = STDERR_FILENO, .events = POLLOUT};
 
    if (rr_fwdsp_poll(&fd, 1, 0) > 0 && (fd.revents & POLLOUT)) {
-      (void)write(STDERR_FILENO, line, (size_t)length);
+      /* Metrics are best-effort; one nonblocking attempt is enough. */
+      const ssize_t written = write(STDERR_FILENO, line, (size_t)length);
+      if (written < 0) return; /* Diagnostic output must never stop PCM. */
    }
 }
 
