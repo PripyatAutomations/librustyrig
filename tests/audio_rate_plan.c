@@ -138,6 +138,7 @@ static void compile_candidate_test(void) {
 typedef struct {
    unsigned prepared, released, published;
    gboolean reject_prepare, reject_publish;
+   rr_ag_rate_transition_t *active;
 } transition_probe_t;
 static bool prepare_processor(const rr_ag_view_node_t *old,
                               const rr_ag_view_node_t *next,
@@ -161,7 +162,10 @@ static bool publish_prepared(const rr_audio_graph_snapshot_t *compiled,
    assert(compiled->node_count == 4 && compiled->link_count == 3);
    assert(rr_audio_graph_rate_transition_processor(tx, 1));
    assert(rr_audio_graph_rate_transition_converter(tx, 3));
-   return !probe->reject_publish;
+   if (probe->reject_publish) return false;
+   /* Simulate the executor acquiring ownership at the PCM boundary. */
+   probe->active = rr_audio_graph_rate_transition_ref((rr_ag_rate_transition_t *)tx);
+   return true;
 }
 static void unknown_clock_test(void) {
    rr_audio_graph_snapshot_t *g = new_graph();
@@ -225,7 +229,10 @@ static void transition_test(void) {
    assert(rr_audio_graph_rate_transition_publish(tx, publish_prepared, &probe));
    assert(!rr_audio_graph_rate_transition_publish(tx, publish_prepared, &probe));
    assert(probe.prepared == 2 && probe.published == 2);
-   rr_audio_graph_rate_transition_free(tx);
+   rr_audio_graph_rate_transition_free(tx); /* Control thread exits. */
+   assert(probe.released == 0); /* Executor still owns its FIR and DSP. */
+   assert(rr_audio_graph_rate_transition_converter(probe.active, 3));
+   rr_audio_graph_rate_transition_free(probe.active); /* Quiescent epoch. */
    assert(probe.released == 1);
    g_free(g);
 }
