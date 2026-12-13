@@ -133,7 +133,10 @@ bool rr_audio_engine_stream_status(rr_audio_engine_t *engine, const char *id, rr
  * Retune source formats separately before migration if required. */
 /* Variant allowing each source to change its declared PCM format in the
  * same atomic handoff. Formats are source-native, not destination clocks.
- * On failure, all stream registrations, formats and FIRs stay unchanged. */
+ * from==to applies a batch *source-format-only* reconfiguration in a single
+ * mixer critical section. This requires formats!=NULL; the no-format move
+ * wrapper still rejects from==to. On failure no registration/format/FIR
+ * changes occur. The caller must quiesce producer dispatch for all ids. */
 bool rr_audio_engine_migrate_streams_formats(rr_audio_engine_t *from, rr_audio_engine_t *to,
                                              const char *const *ids,
                                              const rr_pcm_stream_format_t *formats,
