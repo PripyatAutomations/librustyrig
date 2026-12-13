@@ -120,6 +120,21 @@ static void test_stream_bus_migration(void) {
    assert(state.source.sample_rate_hz == 48000);
    assert(rr_audio_engine_stream_status(low, "effect.b", &state) && !state.resampling);
    assert(state.source.sample_rate_hz == 16000);
+   /* Retune multiple source rates on the SAME bus as one transaction.
+    * Invalid format or duplicated ID rejects the entire change. */
+   const rr_pcm_stream_format_t same_bus[] = {mono, stereo};
+   assert(!rr_audio_engine_migrate_streams_formats(low, low, duplicate, same_bus, 2));
+   const rr_pcm_stream_format_t invalid[] = {mono, {0, 1, RR_PCM_S16LE}};
+   assert(!rr_audio_engine_migrate_streams_formats(low, low, ids, invalid, 2));
+   assert(rr_audio_engine_stream_status(low, "effect.a", &state));
+   assert(state.source.sample_rate_hz == 48000);
+   assert(rr_audio_engine_migrate_streams_formats(low, low, ids, same_bus, 2));
+   assert(rr_audio_engine_stream_status(low, "effect.a", &state));
+   assert(state.source.sample_rate_hz == 16000 && !state.resampling);
+   assert(state.route == 'L');
+   assert(fabs(rr_audio_engine_input_gain_get(low, "effect.a", 0) - (-6.)) < 1e-5);
+   assert(rr_audio_engine_stream_status(low, "effect.b", &state));
+   assert(state.source.sample_rate_hz == 48000 && state.resampling);
    rr_audio_engine_free(low);
    rr_audio_engine_free(hq);
 }

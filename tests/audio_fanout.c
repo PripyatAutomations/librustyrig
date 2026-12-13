@@ -143,6 +143,37 @@ int main(void) {
    }
    rr_audio_engine_stop(running);
    rr_audio_engine_free(running);
-   puts("PCM shared FIR fan-out and concurrent live rate replacement: PASS");
+   /* A stereo effect exposes two mono graph streams. Their PCM clocks
+    * must be published together even when both remain in the HQ mixer. */
+   rr_audio_engine_t *stereo_effect = rr_audio_engine_new_rate(48000, NULL, NULL);
+   assert(stereo_effect);
+   const rr_pcm_stream_format_t native16 = {16000, 1, RR_PCM_S16LE};
+   assert(rr_audio_engine_add_stream_format(stereo_effect, "effect.left", &native16));
+   assert(rr_audio_engine_add_stream_format(stereo_effect, "effect.right", &native16));
+   const char *effect_ids[] = {"effect.left", "effect.right"};
+   const char *duplicate_ids[] = {"effect.left", "effect.left"};
+   const rr_pcm_stream_format_t high_rate[] = {
+      {44100, 1, RR_PCM_S16LE}, {44100, 1, RR_PCM_S16LE}
+   };
+   const rr_pcm_stream_format_t invalid_rate[] = {
+      {48000, 1, RR_PCM_S16LE}, {0, 1, RR_PCM_S16LE}
+   };
+   assert(!rr_audio_engine_migrate_streams_formats(stereo_effect, stereo_effect,
+                                                   duplicate_ids, high_rate, 2));
+   assert(!rr_audio_engine_migrate_streams_formats(stereo_effect, stereo_effect,
+                                                   effect_ids, invalid_rate, 2));
+   rr_audio_stream_status_t left_state = {0}, right_state = {0};
+   assert(rr_audio_engine_stream_status(stereo_effect, effect_ids[0], &left_state));
+   assert(rr_audio_engine_stream_status(stereo_effect, effect_ids[1], &right_state));
+   assert(left_state.source.sample_rate_hz == 16000);
+   assert(right_state.source.sample_rate_hz == 16000);
+   assert(rr_audio_engine_migrate_streams_formats(stereo_effect, stereo_effect,
+                                                  effect_ids, high_rate, 2));
+   assert(rr_audio_engine_stream_status(stereo_effect, effect_ids[0], &left_state));
+   assert(rr_audio_engine_stream_status(stereo_effect, effect_ids[1], &right_state));
+   assert(left_state.source.sample_rate_hz == 44100 && left_state.resampling);
+   assert(right_state.source.sample_rate_hz == 44100 && right_state.resampling);
+   rr_audio_engine_free(stereo_effect);
+   puts("PCM shared FIR fan-out, atomic stereo retune and live rate replacement: PASS");
    return 0;
 }

@@ -683,7 +683,9 @@ bool rr_audio_engine_migrate_streams_formats(rr_audio_engine_t *from, rr_audio_e
                                              const char *const *ids,
                                              const rr_pcm_stream_format_t *formats,
                                              size_t count) {
-   if (!from || !to || from == to || !ids || !count || count > 1024)
+   /* from == to is a useful atomic batch rate retune: the same mixer can
+    * change source-native formats without unlinking/re-registering streams. */
+   if (!from || !to || (!formats && from == to) || !ids || !count || count > 1024)
       return false;
    typedef struct {
       rr_pcm_stream_format_t format;
@@ -720,10 +722,10 @@ bool rr_audio_engine_migrate_streams_formats(rr_audio_engine_t *from, rr_audio_e
       rr_audio_engine_t *first = (uintptr_t)from < (uintptr_t)to ? from : to;
       rr_audio_engine_t *second = first == from ? to : from;
       g_mutex_lock(&first->lock);
-      g_mutex_lock(&second->lock);
+      if (first != second) g_mutex_lock(&second->lock);
       for (size_t i = 0; i < count; i++) {
          stream_t *s = find_stream(from, ids[i]);
-         if (!s || find_stream(to, ids[i]) ||
+         if (!s || (from != to && find_stream(to, ids[i])) ||
              s->source_format.sample_rate_hz != staged[i].original.sample_rate_hz ||
              s->source_format.channels != staged[i].original.channels ||
              s->source_format.format != staged[i].original.format) {
@@ -733,11 +735,16 @@ bool rr_audio_engine_migrate_streams_formats(rr_audio_engine_t *from, rr_audio_e
       }
       if (ok) {
          for (size_t i = 0; i < count; i++) {
-            stream_t **slot = &from->streams;
-            while (*slot && strcmp((*slot)->id, ids[i]))
-               slot = &(*slot)->next;
-            stream_t *s = *slot;
-            *slot = s->next;
+            stream_t *s;
+            if (from == to) {
+               s = find_stream(from, ids[i]);
+            } else {
+               stream_t **slot = &from->streams;
+               while (*slot && strcmp((*slot)->id, ids[i]))
+                  slot = &(*slot)->next;
+               s = *slot;
+               *slot = s->next;
+            }
             float *old_fir = s->fir;
             s->fir = staged[i].fir;
             s->source_format = staged[i].format;
@@ -752,11 +759,13 @@ bool rr_audio_engine_migrate_streams_formats(rr_audio_engine_t *from, rr_audio_e
             s->fade_in = 0;
             s->fanout_capture = NULL;
             s->fanout_count = s->fanout_limit = 0;
-            s->next = to->streams;
-            to->streams = s;
+            if (from != to) {
+               s->next = to->streams;
+               to->streams = s;
+            }
          }
       }
-      g_mutex_unlock(&second->lock);
+      if (first != second) g_mutex_unlock(&second->lock);
       g_mutex_unlock(&first->lock);
    }
    for (size_t i = 0; i < count; i++) g_free(staged[i].fir);
