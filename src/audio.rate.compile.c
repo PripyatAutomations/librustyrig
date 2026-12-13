@@ -37,18 +37,19 @@ bool rr_audio_graph_compile_rate_plan(const rr_audio_graph_snapshot_t *topology,
       const guint32 chosen = plan->node_rate_hz[i];
       const gboolean explicit_src = n->resampling && n->downstream_rate_hz &&
                                     n->rate_hz && n->downstream_rate_hz != n->rate_hz;
-      if (!chosen || (n->type == RR_AG_SOURCE && n->rate_hz && n->rate_hz != chosen) ||
+      if ((!chosen && n->rate_hz) ||
+          (n->type == RR_AG_SOURCE && n->rate_hz && n->rate_hz != chosen) ||
           (n->type == RR_AG_SINK && n->rate_hz && n->rate_hz != chosen) ||
           (explicit_src && n->downstream_rate_hz != chosen)) {
          valid = FALSE;
          break;
       }
-      if (!explicit_src) {
+      if (!explicit_src && chosen) {
          n->rate_hz = chosen;
          n->downstream_rate_hz = 0;
          n->resampling = FALSE;
       }
-      n->rate_requested = TRUE;
+      if (chosen) n->rate_requested = TRUE;
    }
    for (guint i = 0; valid && i < plan->link_count; i++) {
       rr_ag_view_link_t *e = &candidate->links[i];
@@ -65,9 +66,9 @@ bool rr_audio_graph_compile_rate_plan(const rr_audio_graph_snapshot_t *topology,
       const guint32 dest = input_clock(&candidate->nodes[e->dst]);
       const guint32 from = plan->converter_input_hz[i];
       const guint32 to = plan->converter_output_hz[i];
-      if (!source || !dest || (!!from != !!to) ||
-          (from && (source != from || dest != to || from == to)) ||
-          (!from && source != dest)) {
+      if ((!!from != !!to) ||
+          (from && (!source || !dest || source != from || dest != to || from == to)) ||
+          (!from && source && dest && source != dest)) {
          valid = FALSE;
          break;
       }
