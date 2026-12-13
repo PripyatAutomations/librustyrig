@@ -125,6 +125,24 @@ int main(void) {
    assert(rr_audio_engine_stream_status(retune, "test.source", &switched));
    assert(switched.source.sample_rate_hz == 48000);
    rr_audio_engine_free(retune);
-   puts("PCM shared FIR fan-out and live rate replacement: PASS");
+   /* Exercise the same lock protocol with the 20 ms playback scheduler
+    * running concurrently. No DSP state may be freed under its tick. */
+   rr_audio_engine_t *running = make_sink(48000);
+   assert(rr_audio_engine_start(running));
+   int16_t sample48[960] = {0};
+   for (unsigned i = 0; i < 24; i++) {
+      const rr_pcm_stream_format_t fmt = {
+         i & 1 ? 48000u : 44100u, 1, RR_PCM_S16LE
+      };
+      assert(rr_audio_engine_replace_stream_format(running, "test.source", &fmt));
+      assert(rr_audio_engine_push_pcm(running, "test.source", sample48,
+                                      fmt.sample_rate_hz / 50));
+      rr_audio_stream_status_t status = {0};
+      assert(rr_audio_engine_stream_status(running, "test.source", &status));
+      assert(status.source.sample_rate_hz == fmt.sample_rate_hz);
+   }
+   rr_audio_engine_stop(running);
+   rr_audio_engine_free(running);
+   puts("PCM shared FIR fan-out and concurrent live rate replacement: PASS");
    return 0;
 }
