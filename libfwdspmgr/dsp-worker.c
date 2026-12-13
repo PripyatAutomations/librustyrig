@@ -36,6 +36,14 @@ rr_dsp_worker_ports_t rr_dsp_worker_modem_ports(void) {
    };
 }
 
+
+rr_dsp_worker_ports_t rr_dsp_worker_packet_modem_ports(uint32_t actual_rate) {
+   rr_dsp_worker_ports_t ports=rr_dsp_worker_modem_ports();
+   ports.application=RR_DSP_PORT_PACKETS;
+   ports.radio_pcm.sample_rate=actual_rate;
+   return ports;
+}
+
 static void child_reap(GPid pid, gint status, gpointer user) {
    (void)user;
    GError *error = NULL;

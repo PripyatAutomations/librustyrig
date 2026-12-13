@@ -26,6 +26,14 @@ rr_dsp_worker_ports_t rr_dsp_worker_modem_ports(void) {
 }
 
 
+
+rr_dsp_worker_ports_t rr_dsp_worker_packet_modem_ports(uint32_t actual_rate) {
+   rr_dsp_worker_ports_t ports=rr_dsp_worker_modem_ports();
+   ports.application=RR_DSP_PORT_PACKETS;
+   ports.radio_pcm.sample_rate=actual_rate;
+   return ports;
+}
+
 /* Each worker uses the same CRT fd layout as Unix: stdin=0,
  * stdout=1, control=3, RX PCM=4 and TX PCM=5. The parent owns
  * directional binary pipes. The shared subprocess launcher copies

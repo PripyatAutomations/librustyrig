@@ -51,6 +51,12 @@ typedef struct {
 /* Validation is deliberately side-effect-free and usable by plugin loaders. */
 bool rr_dsp_worker_ports_valid(const rr_dsp_worker_ports_t *ports);
 rr_dsp_worker_ports_t rr_dsp_worker_modem_ports(void);
+/* Dedicated bidirectional packet/TNC application port (KISS on fd 0/1);
+ * radio side is still raw PCM on fd 4/5. The host validates the actual
+ * input clock, supplies PCM and mediates all TX/PTT permission.
+ * Zero/unsupported rate returns an invalid profile, not a guessed clock.
+ */
+rr_dsp_worker_ports_t rr_dsp_worker_packet_modem_ports(uint32_t actual_rate);
 void rr_dsp_worker_init(rr_dsp_worker_t *worker);
 bool rr_dsp_worker_spawn_ports(rr_dsp_worker_t *worker, const char *command, const rr_dsp_worker_ports_t *ports);
 /* Compatibility wrapper for existing modem callers. */

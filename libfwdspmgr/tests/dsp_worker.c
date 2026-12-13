@@ -15,6 +15,16 @@ int main(void) {
    modem.radio_pcm.sample_rate = 0;
    assert(!rr_dsp_worker_ports_valid(&modem));
    modem = rr_dsp_worker_modem_ports();
+   /* Packets have a different application ABI but reuse the same PCM FDs. */
+   rr_dsp_worker_ports_t packet=rr_dsp_worker_packet_modem_ports(8000);
+   assert(packet.application==RR_DSP_PORT_PACKETS);
+   assert(packet.radio==RR_DSP_PORT_PCM);
+   assert(packet.radio_pcm.sample_rate==8000);
+   assert(rr_dsp_worker_ports_valid(&packet));
+   packet=rr_dsp_worker_packet_modem_ports(48000);
+   assert(rr_dsp_worker_ports_valid(&packet));
+   packet=rr_dsp_worker_packet_modem_ports(0);
+   assert(!rr_dsp_worker_ports_valid(&packet));
 
    rr_dsp_worker_ports_t voice = modem;
    voice.application = RR_DSP_PORT_PCM;
