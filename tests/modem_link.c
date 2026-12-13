@@ -128,6 +128,28 @@ int main(void) {
    assert(rr_modem_link_status_feed(&status,"LINK STATE DOWN",15));
    assert(status.phase==RR_MODEM_LINK_DOWN && !status.snr_known &&
           !status.buffered_bytes);
+   rr_modem_link_status_stream_t stream;
+   rr_modem_link_status_stream_init(&stream);
+   rr_modem_link_status_t streamed;
+   rr_modem_link_status_init(&streamed);
+   rr_modem_link_status_stream_feed(&stream,&streamed,"LINK STA",8);
+   assert(streamed.accepted==0);
+   const char *joined="TE CONNECTED\r\nLINK RATE 1200\nLINK SNR -43\n";
+   rr_modem_link_status_stream_feed(&stream,&streamed,joined,strlen(joined));
+   assert(streamed.accepted==3 && streamed.phase==RR_MODEM_LINK_CONNECTED);
+   assert(streamed.rate_bps==1200 && streamed.snr_tenths==-43);
+   char flood[RR_MODEM_LINK_STATUS_MAX+30];
+   memset(flood,'X',sizeof(flood));
+   rr_modem_link_status_stream_feed(&stream,&streamed,flood,sizeof(flood));
+   assert(stream.discarding && stream.discarded==1);
+   const char *recovery="\nLINK STATE IDLE\n";
+   rr_modem_link_status_stream_feed(&stream,&streamed,recovery,strlen(recovery));
+   assert(!stream.discarding && streamed.phase==RR_MODEM_LINK_IDLE);
+   assert(streamed.accepted==4 && streamed.rejected==1);
+   rr_modem_link_status_stream_feed(&stream,&streamed,"LINK TX_RE",10);
+   rr_modem_link_status_stream_init(&stream);
+   rr_modem_link_status_stream_feed(&stream,&streamed,"LINK TX_DONE\n",13);
+   assert(!streamed.tx_requested && streamed.accepted==5);
    puts("PASS: packet KISS framing, bounded parser and fail-closed PTT/TX gate");
    return 0;
 }
