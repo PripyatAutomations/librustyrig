@@ -200,7 +200,12 @@ static bool fwdsp_spawn_permitted(const struct fwdsp_subproc *sp) {
 
    /* Group dynamically named endpoints by pipeline rather than by PID/slot. */
    if (sp->pipeline[0]) {
-      snprintf(key, sizeof(key), "pipeline:%s", sp->pipeline);
+      /* Hash the entire pipeline: truncating it here can accidentally
+       * merge unrelated restart guards with a common long prefix. */
+      char *digest = g_compute_checksum_for_string(G_CHECKSUM_SHA256, sp->pipeline, -1);
+      if (!digest) return false;
+      snprintf(key, sizeof(key), "pipeline:sha256:%s", digest);
+      g_free(digest);
    } else if (sp->role == FWDSP_ROLE_PROCESSOR) {
       snprintf(key, sizeof(key), "processor:%s", sp->processor_name);
    } else {
