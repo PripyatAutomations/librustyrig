@@ -12,6 +12,7 @@
 
 #define RR_MODEM_LINK_MAX_PACKET (RR_APRS_KISS_MAX_FRAME - 1u)
 #define RR_MODEM_LINK_KISS_DATA 0u
+#define RR_MODEM_LINK_STATUS_MAX 96u
 
 typedef enum {
    RR_MODEM_LINK_DOWN,
@@ -21,6 +22,28 @@ typedef enum {
    RR_MODEM_LINK_DRAINING,
    RR_MODEM_LINK_ERROR
 } rr_modem_link_phase_t;
+
+/* Observable data-link state. Status is telemetry from the modem, NEVER a
+ * permission grant. SNR is in tenths of a dB and may be unknown until set. */
+typedef struct {
+   rr_modem_link_phase_t phase;
+   int snr_tenths;
+   uint32_t rate_bps, buffered_bytes, tx_request_ms;
+   bool snr_known, tx_requested;
+   uint64_t accepted, rejected;
+} rr_modem_link_status_t;
+void rr_modem_link_status_init(rr_modem_link_status_t *status);
+/* One bounded ASCII record from control FD3:
+ *   LINK STATE DOWN|IDLE|CONNECTING|CONNECTED|DRAINING|ERROR
+ *   LINK SNR <signed_tenths_db>
+ *   LINK RATE <bits_per_second>
+ *   LINK BUFFER <queued_bytes>
+ *   LINK TX_REQUEST <milliseconds>  (request only; cannot key)
+ *   LINK TX_DONE
+ * Exact grammar; invalid, oversized or malformed records are rejected.
+ */
+bool rr_modem_link_status_feed(rr_modem_link_status_t *status,
+    const char *record,size_t length);
 
 /* ALL fields default to false. Even a transmit-capable upstream modem has
  * no authority until the host explicitly grants every relevant condition.

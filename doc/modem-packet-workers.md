@@ -9,9 +9,10 @@ RustyRig boundary is *opaque packet bytes plus link status*.
 - Host application port: KISS binary on fd0 (to worker) and fd1 (from worker).
   Explicit `RR_DSP_PORT_PACKETS` is required; the existing text decoder mode
   continues to use `RR_DSP_PORT_BYTES` without behavior changes.
-- Worker FD3: bounded control/status messages (planned:
-  `link.state`, `link.snr`, `link.bitrate`, `link.buffer`,
-  `link.tx-request`); never accept a PTT grant originating from the worker.
+- Worker FD3: bounded, validated status records `LINK STATE`, `LINK SNR`,
+  `LINK RATE`, `LINK BUFFER`, `LINK TX_REQUEST`, `LINK TX_DONE` (see
+  `modem-link.h`). These are untrusted telemetry; TX_REQUEST cannot key a rig
+  or bypass host route/permission/PTT checks.
 - FD4: receive-only PCM from the **actual radio source** at its declared
   rate; FD5: generated TX PCM **only after the host's lease/echo gate**.
   Neither worker nor TNC may open a rig, capture soundcard or assert PTT.

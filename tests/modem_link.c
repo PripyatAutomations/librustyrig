@@ -65,6 +65,32 @@ int main(void) {
    assert(!rr_modem_link_kiss_encode_tx(&a,16,packet,sizeof(packet),wire,sizeof(wire)));
    assert(!rr_modem_link_kiss_encode_tx(&a,1,packet,sizeof(packet),wire,2));
    assert(!rr_modem_link_kiss_encode_tx(&a,1,NULL,sizeof(packet),wire,sizeof(wire)));
+   rr_modem_link_status_t status;
+   rr_modem_link_status_init(&status);
+   assert(status.phase==RR_MODEM_LINK_DOWN);
+   const char *event="LINK STATE CONNECTED\n";
+   assert(rr_modem_link_status_feed(&status,event,strlen(event)));
+   assert(status.phase==RR_MODEM_LINK_CONNECTED);
+   assert(rr_modem_link_status_feed(&status,"LINK SNR -127",13));
+   assert(status.snr_known && status.snr_tenths==-127);
+   assert(rr_modem_link_status_feed(&status,"LINK RATE 6400",14));
+   assert(status.rate_bps==6400);
+   assert(rr_modem_link_status_feed(&status,"LINK BUFFER 1024",16));
+   assert(status.buffered_bytes==1024);
+   assert(rr_modem_link_status_feed(&status,"LINK TX_REQUEST 2500",20));
+   assert(status.tx_requested && status.tx_request_ms==2500);
+   /* Modem's TX request is status only: no host grant or implicit PTT. */
+   assert(!rr_modem_link_packet_tx_ok(&(rr_modem_link_authority_t){0}));
+   assert(!rr_modem_link_status_feed(&status,"LINK RATE -1",12));
+   assert(!rr_modem_link_status_feed(&status,"LINK RATE 6400junk",18));
+   assert(!rr_modem_link_status_feed(&status,"LINK PTT 1",10));
+   assert(!rr_modem_link_status_feed(&status,"LINK TX_REQUEST 999999",22));
+   assert(status.rejected==4 && status.rate_bps==6400);
+   assert(rr_modem_link_status_feed(&status,"LINK TX_DONE",12));
+   assert(!status.tx_requested);
+   assert(rr_modem_link_status_feed(&status,"LINK STATE DOWN",15));
+   assert(status.phase==RR_MODEM_LINK_DOWN && !status.snr_known &&
+          !status.buffered_bytes);
    puts("PASS: packet KISS framing, bounded parser and fail-closed PTT/TX gate");
    return 0;
 }
