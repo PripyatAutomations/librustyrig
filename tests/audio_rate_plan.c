@@ -163,6 +163,31 @@ static bool publish_prepared(const rr_audio_graph_snapshot_t *compiled,
    assert(rr_audio_graph_rate_transition_converter(tx, 3));
    return !probe->reject_publish;
 }
+static void unknown_clock_test(void) {
+   rr_audio_graph_snapshot_t *g = new_graph();
+   rr_audio_graph_snapshot_t *compiled = new_graph();
+   rr_ag_rate_plan_t *plan = g_new0(rr_ag_rate_plan_t, 1);
+   guint8 caps[RR_AUDIO_GRAPH_MAX_NODES] = {0};
+   node(g, 0, "disconnected.remote", RR_AG_SOURCE, 0);
+   node(g, 1, "known48", RR_AG_PROCESSOR, 48000);
+   node(g, 2, "sink48", RR_AG_SINK, 48000);
+   wire(g, 0, 1); wire(g, 1, 2);
+   assert(rr_audio_graph_plan_rates(g, caps, plan));
+   assert(plan->conversion_count == 0);
+   assert(plan->node_rate_hz[0] == 0);
+   assert(rr_audio_graph_compile_rate_plan(g, plan, compiled));
+   assert(compiled->node_count == 3 && compiled->link_count == 2);
+   assert(compiled->nodes[0].rate_hz == 0);
+   /* When the connection reports 16k, a real SRC becomes necessary. */
+   g->nodes[0].rate_hz = 16000;
+   assert(rr_audio_graph_plan_rates(g, caps, plan));
+   assert(plan->conversion_count == 1);
+   assert(rr_audio_graph_compile_rate_plan(g, plan, compiled));
+   assert(compiled->node_count == 4);
+   g_free(plan);
+   g_free(compiled);
+   g_free(g);
+}
 static void transition_test(void) {
    rr_audio_graph_snapshot_t *g = new_graph();
    guint8 caps[RR_AUDIO_GRAPH_MAX_NODES] = {0};
@@ -227,6 +252,7 @@ int main(void) {
    explicit_converter_test();
    compile_candidate_test();
    transition_test();
+   unknown_clock_test();
    puts("PASS: PCM rate planner coalesces flexible paths and retains fixed SRC");
    return 0;
 }
