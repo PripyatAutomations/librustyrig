@@ -679,12 +679,15 @@ bool rr_audio_engine_stream_status(rr_audio_engine_t *e, const char *id, rr_audi
  * two-engine critical section. The caller must hold its graph/producer edit
  * gate so a dispatch cannot race an epoch switch. No allocation, DSP
  * construction, or callback is performed while either mixer lock is held. */
-bool rr_audio_engine_migrate_streams(rr_audio_engine_t *from, rr_audio_engine_t *to,
-                                     const char *const *ids, size_t count) {
+bool rr_audio_engine_migrate_streams_formats(rr_audio_engine_t *from, rr_audio_engine_t *to,
+                                             const char *const *ids,
+                                             const rr_pcm_stream_format_t *formats,
+                                             size_t count) {
    if (!from || !to || from == to || !ids || !count || count > 1024)
       return false;
    typedef struct {
       rr_pcm_stream_format_t format;
+      rr_pcm_stream_format_t original;
       float *fir;
    } staged_t;
    staged_t *staged = g_try_new0(staged_t, count);
@@ -696,7 +699,12 @@ bool rr_audio_engine_migrate_streams(rr_audio_engine_t *from, rr_audio_engine_t 
       if (!ids[i] || !*ids[i]) { ok = false; break; }
       for (size_t j = 0; j < i; j++)
          if (!strcmp(ids[i], ids[j])) { ok = false; break; }
-      if (!ok || !rr_audio_engine_stream_format(from, ids[i], &staged[i].format)) {
+      if (!ok || !rr_audio_engine_stream_format(from, ids[i], &staged[i].original)) {
+         ok = false;
+         break;
+      }
+      staged[i].format = formats ? formats[i] : staged[i].original;
+      if (!rr_pcm_stream_format_valid(&staged[i].format)) {
          ok = false;
          break;
       }
@@ -716,9 +724,9 @@ bool rr_audio_engine_migrate_streams(rr_audio_engine_t *from, rr_audio_engine_t 
       for (size_t i = 0; i < count; i++) {
          stream_t *s = find_stream(from, ids[i]);
          if (!s || find_stream(to, ids[i]) ||
-             s->source_format.sample_rate_hz != staged[i].format.sample_rate_hz ||
-             s->source_format.channels != staged[i].format.channels ||
-             s->source_format.format != staged[i].format.format) {
+             s->source_format.sample_rate_hz != staged[i].original.sample_rate_hz ||
+             s->source_format.channels != staged[i].original.channels ||
+             s->source_format.format != staged[i].original.format) {
             ok = false;
             break;
          }
@@ -732,6 +740,7 @@ bool rr_audio_engine_migrate_streams(rr_audio_engine_t *from, rr_audio_engine_t 
             *slot = s->next;
             float *old_fir = s->fir;
             s->fir = staged[i].fir;
+            s->source_format = staged[i].format;
             staged[i].fir = old_fir; /* free old filters after unlock */
             /* The queued audio belongs to the old mixer clock. Never
              * replay it at the new clock or reuse incompatible FIR state. */
@@ -753,6 +762,11 @@ bool rr_audio_engine_migrate_streams(rr_audio_engine_t *from, rr_audio_engine_t 
    for (size_t i = 0; i < count; i++) g_free(staged[i].fir);
    g_free(staged);
    return ok;
+}
+
+bool rr_audio_engine_migrate_streams(rr_audio_engine_t *from, rr_audio_engine_t *to,
+                                     const char *const *ids, size_t count) {
+   return rr_audio_engine_migrate_streams_formats(from, to, ids, NULL, count);
 }
 
 void rr_audio_engine_remove_stream(rr_audio_engine_t *e, const char *id) {
