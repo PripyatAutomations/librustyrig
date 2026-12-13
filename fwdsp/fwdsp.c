@@ -159,9 +159,7 @@ static void metrics_publish(void) {
    if (rr_fwdsp_poll(&fd, 1, 0) > 0 && (fd.revents & POLLOUT)) {
       /* Metrics are best-effort; one nonblocking attempt is enough. */
       const ssize_t written = write(STDERR_FILENO, line, (size_t)length);
-      if (written < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
-         /* Keep the media process alive if stderr disappears. */
-      }
+      if (written < 0) return; /* Diagnostic output must never stop PCM. */
    }
 }
 
