@@ -716,8 +716,9 @@ bool rr_audio_engine_migrate_streams(rr_audio_engine_t *from, rr_audio_engine_t 
       for (size_t i = 0; i < count; i++) {
          stream_t *s = find_stream(from, ids[i]);
          if (!s || find_stream(to, ids[i]) ||
-             memcmp(&s->source_format, &staged[i].format,
-                    sizeof(rr_pcm_stream_format_t)) != 0) {
+             s->source_format.sample_rate_hz != staged[i].format.sample_rate_hz ||
+             s->source_format.channels != staged[i].format.channels ||
+             s->source_format.format != staged[i].format.format) {
             ok = false;
             break;
          }
