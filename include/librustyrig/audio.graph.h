@@ -7,6 +7,7 @@
 #define RRCLIENT_AUDIO_GRAPH_H
 #include <glib.h>
 #include <stdbool.h>
+#include <stdint.h>
 typedef struct rr_audio_graph rr_audio_graph_t;
 typedef enum { RR_AG_SOURCE, RR_AG_PROCESSOR, RR_AG_MIXER, RR_AG_SINK } rr_ag_node_type_t;
 typedef enum { RR_AG_NORMAL = 0, RR_AG_BYPASS, RR_AG_CONTROL, RR_AG_NUMBER,
@@ -256,6 +257,16 @@ const rr_audio_graph_snapshot_t *rr_audio_graph_rate_transition_graph(
 gpointer rr_audio_graph_rate_transition_processor(const rr_ag_rate_transition_t *transition, guint node_index);
 /* Returns a borrowed rr_pcm_resampler_t* for executor-owned SRC nodes. */
 gpointer rr_audio_graph_rate_transition_converter(const rr_ag_rate_transition_t *transition, guint node_index);
+/* Execute a preallocated implicit SRC (S16, mono or interleaved stereo) in
+ * the host's PCM callback. Capacity/producers are measured in frames.
+ * No allocation occurs here; at most 2048 source frames per call. The host
+ * must serialize access to each converter and route the produced PCM at
+ * its advertised destination clock. A hidden UI node still runs DSP. */
+bool rr_audio_graph_rate_transition_convert(rr_ag_rate_transition_t *transition,
+                                              guint node_index,
+                                              const int16_t *input, size_t frames,
+                                              unsigned channels, int16_t *output,
+                                              size_t capacity, size_t *produced);
 bool rr_audio_graph_rate_transition_publish(rr_ag_rate_transition_t *transition,
                                              rr_ag_rate_publish_fn publish, gpointer user);
 void rr_audio_graph_rate_transition_free(rr_ag_rate_transition_t *transition);
