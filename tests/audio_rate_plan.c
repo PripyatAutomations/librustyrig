@@ -181,6 +181,18 @@ static void transition_test(void) {
       g, caps, prepare_processor, release_processor, &probe);
    assert(tx);
    assert(rr_audio_graph_rate_transition_graph(tx)->nodes[1].rate_hz == 48000);
+   /* The prepared FIR is executable: 48k mono PCM reaches the legacy
+    * 16k consumer without allocating or editing the current graph. */
+   int16_t incoming[960], converted[400];
+   for (size_t i = 0; i < G_N_ELEMENTS(incoming); i++)
+      incoming[i] = (int16_t)((i % 350) - 175);
+   size_t produced = 0;
+   assert(rr_audio_graph_rate_transition_convert(tx, 3, incoming, 960, 1,
+                                                  converted, G_N_ELEMENTS(converted), &produced));
+   assert(produced > 0 && produced <= G_N_ELEMENTS(converted));
+   assert(!rr_audio_graph_rate_transition_convert(tx, 1, incoming, 960, 1,
+                                                   converted, G_N_ELEMENTS(converted), &produced));
+
    assert(g->nodes[1].rate_hz == 16000); /* Not live until publish. */
    probe.reject_publish = TRUE;
    assert(!rr_audio_graph_rate_transition_publish(tx, publish_prepared, &probe));
