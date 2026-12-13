@@ -114,9 +114,12 @@ static void test_stream_bus_migration(void) {
    assert(rr_audio_engine_stream_status(hq, "effect.b", &state));
    assert(!state.resampling && state.mixer_rate_hz == 48000);
    /* Moving back recreates only the actually needed 48->16 converter. */
-   assert(rr_audio_engine_migrate_streams(hq, low, ids, 2));
-   assert(rr_audio_engine_stream_status(low, "effect.a", &state) && !state.resampling);
-   assert(rr_audio_engine_stream_status(low, "effect.b", &state) && state.resampling);
+   const rr_pcm_stream_format_t retuned[] = {stereo, mono};
+   assert(rr_audio_engine_migrate_streams_formats(hq, low, ids, retuned, 2));
+   assert(rr_audio_engine_stream_status(low, "effect.a", &state) && state.resampling);
+   assert(state.source.sample_rate_hz == 48000);
+   assert(rr_audio_engine_stream_status(low, "effect.b", &state) && !state.resampling);
+   assert(state.source.sample_rate_hz == 16000);
    rr_audio_engine_free(low);
    rr_audio_engine_free(hq);
 }
