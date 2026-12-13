@@ -9,6 +9,9 @@ struct rr_ag_rate_transition {
    rr_audio_graph_snapshot_t *compiled;
    gpointer processors[RR_AUDIO_GRAPH_MAX_NODES];
    rr_pcm_resampler_t *converters[RR_AUDIO_GRAPH_MAX_NODES];
+   int16_t *mono_input[RR_AUDIO_GRAPH_MAX_NODES];
+   int16_t *mono_output[RR_AUDIO_GRAPH_MAX_NODES];
+   size_t mono_output_capacity[RR_AUDIO_GRAPH_MAX_NODES];
    rr_ag_rate_release_processor_fn release_processor;
    gpointer prepare_user;
    gboolean published;
@@ -19,6 +22,8 @@ void rr_audio_graph_rate_transition_free(rr_ag_rate_transition_t *tx) {
       if (tx->processors[i] && tx->release_processor)
          tx->release_processor(tx->processors[i], tx->prepare_user);
       rr_pcm_resampler_free(tx->converters[i]);
+      g_free(tx->mono_input[i]);
+      g_free(tx->mono_output[i]);
    }
    g_free(tx->compiled);
    g_free(tx);
@@ -71,6 +76,22 @@ rr_ag_rate_transition_t *rr_audio_graph_rate_transition_prepare(
          rr_audio_graph_rate_transition_free(tx);
          return NULL;
       }
+      /* Preallocate conversion scratch away from the PCM callback. A
+       * 20 ms 48k chunk is 960 frames; the bound also covers larger
+       * bounded producer packets and 16 -> 48 kHz upsampling. */
+      tx->mono_output_capacity[i] =
+         rr_pcm_resampler_output_bound(tx->converters[i], 2048);
+      if (!tx->mono_output_capacity[i]) {
+         rr_audio_graph_rate_transition_free(tx);
+         return NULL;
+      }
+      tx->mono_input[i] = g_try_malloc_n(2048 * 2, sizeof(int16_t));
+      tx->mono_output[i] =
+         g_try_malloc_n(tx->mono_output_capacity[i] * 2, sizeof(int16_t));
+      if (!tx->mono_input[i] || !tx->mono_output[i]) {
+         rr_audio_graph_rate_transition_free(tx);
+         return NULL;
+      }
    }
    return tx;
 }
@@ -83,6 +104,39 @@ gpointer rr_audio_graph_rate_transition_processor(const rr_ag_rate_transition_t 
 }
 gpointer rr_audio_graph_rate_transition_converter(const rr_ag_rate_transition_t *tx, guint index) {
    return tx && index < RR_AUDIO_GRAPH_MAX_NODES ? tx->converters[index] : NULL;
+}
+bool rr_audio_graph_rate_transition_convert(rr_ag_rate_transition_t *tx,
+                                              guint node_index,
+                                              const int16_t *input, size_t frames,
+                                              unsigned channels, int16_t *output,
+                                              size_t capacity, size_t *produced) {
+   if (produced) *produced = 0;
+   if (!tx || !produced || !input || !output ||
+       node_index >= RR_AUDIO_GRAPH_MAX_NODES || !frames || frames > 2048 ||
+       (channels != 1 && channels != 2) || output == input ||
+       !tx->converters[node_index])
+      return false;
+   rr_pcm_resampler_t *converter = tx->converters[node_index];
+   const size_t bound = rr_pcm_resampler_output_bound(converter, frames);
+   if (!bound || capacity < bound || bound > tx->mono_output_capacity[node_index])
+      return false;
+   const int16_t *stereo_in = input;
+   int16_t *stereo_out = output;
+   if (channels == 1) {
+      int16_t *expanded = tx->mono_input[node_index];
+      if (!expanded || !tx->mono_output[node_index]) return false;
+      for (size_t i = 0; i < frames; i++)
+         expanded[2 * i] = expanded[2 * i + 1] = input[i];
+      stereo_in = expanded;
+      stereo_out = tx->mono_output[node_index];
+   }
+   if (!rr_pcm_resampler_process(converter, stereo_in, frames,
+                                 stereo_out, bound, produced))
+      return false;
+   if (channels == 1)
+      for (size_t i = 0; i < *produced; i++)
+         output[i] = stereo_out[2 * i];
+   return true;
 }
 bool rr_audio_graph_rate_transition_publish(rr_ag_rate_transition_t *tx,
                                              rr_ag_rate_publish_fn publish, gpointer user) {
