@@ -1340,6 +1340,13 @@ static bool fwdsp_audio_endpoint_start(const char *name, const char *pipeline, e
 bool fwdsp_processor_start(const char *name, const char *pipeline, fwdsp_processor_output_cb output_cb, void *user_data) {
    return fwdsp_audio_endpoint_start(name, pipeline, FWDSP_PROCESSOR_IO_BIDIRECTIONAL, output_cb, user_data, 0);
 }
+bool fwdsp_audio_native_processor_start(const char *name, const char *pipeline,
+                                        fwdsp_processor_output_cb output_cb, void *user_data) {
+   if (!name || !*name || !pipeline || !*pipeline || !output_cb)
+      return false;
+   return fwdsp_audio_endpoint_start(name, pipeline, FWDSP_PROCESSOR_IO_NATIVE,
+                                      output_cb, user_data, 0);
+}
 
 bool fwdsp_audio_capture_start(const char *name, const char *pipeline, fwdsp_processor_output_cb output_cb, void *user_data) {
    return fwdsp_audio_endpoint_start(name, pipeline, FWDSP_PROCESSOR_IO_CAPTURE, output_cb, user_data, 0);
@@ -1657,6 +1664,7 @@ bool fwdsp_spawn(struct fwdsp_subproc *sp) {
       args[n++] = sp->processor_io == FWDSP_PROCESSOR_IO_CAPTURE    ? "capture"
                   : sp->processor_io == FWDSP_PROCESSOR_IO_PLAYBACK ? "playback"
                   : sp->processor_io == FWDSP_PROCESSOR_IO_RESAMPLE ? "resample"
+                  : sp->processor_io == FWDSP_PROCESSOR_IO_NATIVE   ? "native"
                                                                     : "process";
       args[n++] = "-P";
       args[n++] = pipeline_key + strlen("pipeline:");
