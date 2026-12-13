@@ -122,7 +122,8 @@ enum pcm_processor_mode {
    PCM_PROCESSOR_MODE_BIDIRECTIONAL,
    PCM_PROCESSOR_MODE_CAPTURE,
    PCM_PROCESSOR_MODE_PLAYBACK,
-   PCM_PROCESSOR_MODE_RESAMPLE
+   PCM_PROCESSOR_MODE_RESAMPLE,
+   PCM_PROCESSOR_MODE_NATIVE
 };
 
 static bool processor_mode = false;
@@ -1239,15 +1240,16 @@ static void run_loop(struct audio_config *cfg) {
       }
       GstCaps *processor_input_caps = processor_mode && appsrc ? gst_app_src_get_caps(GST_APP_SRC(appsrc)) : NULL;
       bool processor_input_ok =
-         !appsrc || processor_pcm_caps_rate(processor_input_caps, processor_io_mode == PCM_PROCESSOR_MODE_RESAMPLE,
-                                            processor_io_mode == PCM_PROCESSOR_MODE_PLAYBACK || processor_io_mode == PCM_PROCESSOR_MODE_BIDIRECTIONAL);
+         !appsrc || processor_pcm_caps_rate(processor_input_caps, processor_io_mode == PCM_PROCESSOR_MODE_RESAMPLE || processor_io_mode == PCM_PROCESSOR_MODE_NATIVE,
+                                            processor_io_mode == PCM_PROCESSOR_MODE_PLAYBACK || processor_io_mode == PCM_PROCESSOR_MODE_BIDIRECTIONAL || processor_io_mode == PCM_PROCESSOR_MODE_NATIVE);
 
       if (processor_input_caps) {
          gst_caps_unref(processor_input_caps);
       }
       bool processor_endpoints_ok = appsrc || appsink;
 
-      if (processor_io_mode == PCM_PROCESSOR_MODE_BIDIRECTIONAL || processor_io_mode == PCM_PROCESSOR_MODE_RESAMPLE) {
+      if (processor_io_mode == PCM_PROCESSOR_MODE_BIDIRECTIONAL || processor_io_mode == PCM_PROCESSOR_MODE_RESAMPLE ||
+          processor_io_mode == PCM_PROCESSOR_MODE_NATIVE) {
          processor_endpoints_ok = appsrc && appsink;
       } else if (processor_io_mode == PCM_PROCESSOR_MODE_CAPTURE) {
          processor_endpoints_ok = !appsrc && appsink;
@@ -1362,8 +1364,8 @@ static void run_loop(struct audio_config *cfg) {
                if (buffer && gst_buffer_map(buffer, &map, GST_MAP_READ)) {
                   bool output_ok = true;
 
-                  if (processor_mode && (!processor_pcm_caps_rate(gst_sample_get_caps(sample), processor_io_mode == PCM_PROCESSOR_MODE_RESAMPLE,
-                                                                  processor_io_mode == PCM_PROCESSOR_MODE_BIDIRECTIONAL) ||
+                  if (processor_mode && (!processor_pcm_caps_rate(gst_sample_get_caps(sample), processor_io_mode == PCM_PROCESSOR_MODE_RESAMPLE || processor_io_mode == PCM_PROCESSOR_MODE_NATIVE,
+                                                                  processor_io_mode == PCM_PROCESSOR_MODE_BIDIRECTIONAL || processor_io_mode == PCM_PROCESSOR_MODE_NATIVE) ||
                                          (map.size & 1U) != 0)) {
                      Log(LOG_CRIT, "fwdsp", "Audio pipeline %s produced unsupported S16LE output", processor_name);
                      output_ok = false;
@@ -1788,6 +1790,8 @@ int main(int argc, char *argv[]) {
                processor_io_mode = PCM_PROCESSOR_MODE_BIDIRECTIONAL;
             } else if (strcmp(optarg, "resample") == 0) {
                processor_io_mode = PCM_PROCESSOR_MODE_RESAMPLE;
+            } else if (strcmp(optarg, "native") == 0) {
+               processor_io_mode = PCM_PROCESSOR_MODE_NATIVE;
             } else if (strcmp(optarg, "capture") == 0) {
                processor_io_mode = PCM_PROCESSOR_MODE_CAPTURE;
             } else if (strcmp(optarg, "playback") == 0) {
@@ -1847,14 +1851,14 @@ int main(int argc, char *argv[]) {
          case 'h':
          default: {
             fprintf(stderr,
-                    "Usage: %s [-f config file] [-c codec-string] [-T [-M auto|process|capture|playback] [-P namespace.name] [-R 44100|48000]] [-H] [-t]\n",
+                    "Usage: %s [-f config file] [-c codec-string] [-T [-M auto|process|native|resample|capture|playback] [-P namespace.name] [-R 44100|48000]] [-H] [-t]\n",
                     argv[0]);
             fprintf(stderr, "  -c\t\t\tIs the codec id such as PCM16 or MU44\n");
             fprintf(stderr, "  -f\t\t\tFile name of config\n");
             fprintf(stderr, "  -p\t\t\tPipeline selected by the parent (overrides config/defaults)\n");
             fprintf(stderr, "  -T\t\t\tRun a framed PCM processor or audio endpoint\n");
             fprintf(stderr, "  -H\t\t\tEmit decoded PCM tap frames for the server hub\n");
-            fprintf(stderr, "  -M\t\t\tEndpoint shape: auto, process, capture, or playback\n");
+            fprintf(stderr, "  -M\t\t\tEndpoint shape: auto, process, native, resample, capture or playback\n");
             fprintf(stderr, "  -P\t\t\tSelect namespace.name from config (proc, src, sink, recode)\n");
             fprintf(stderr, "  -R\t\t\tCapture/playback device PCM rate (44100 or 48000)\n");
             fprintf(stderr, "  -t\t\t\tTransmit mode\n");
