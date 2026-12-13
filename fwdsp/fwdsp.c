@@ -1339,7 +1339,13 @@ static void run_loop(struct audio_config *cfg) {
          if (hub_sink) {
             gst_object_unref(hub_sink);
          }
-
+         if (processor_mode) {
+            if (processor_io_mode == PCM_PROCESSOR_MODE_NATIVE) {
+               fprintf(stderr, "RRFAIL1 PLAYING\n");
+               fflush(stderr);
+            }
+            exit(EXIT_FAILURE);
+         }
          return;
       }
 
