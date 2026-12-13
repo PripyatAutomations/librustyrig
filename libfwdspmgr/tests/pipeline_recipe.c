@@ -18,6 +18,20 @@ int main(void) {
    assert(strstr(text, "rate=16000,channels=1"));
    g_free(text);
 
+   /* Native-rate mono capture must not be silently reduced to 16 kHz by
+    * GStreamer; the compiled graph owns all downstream conversion. */
+   in.endpoint = RR_PIPELINE_CAPTURE_NATIVE_MONO;
+   in.pcm_rate_hz = 48000;
+   text = rr_pipeline_recipe_compile(&in);
+   assert(text && strstr(text, "rate=48000,channels=1"));
+   assert(!strstr(text, "rate=16000,channels=1"));
+   g_free(text);
+   in.pcm_rate_hz = 16000;
+   assert(!rr_pipeline_recipe_compile(&in));
+   in.pcm_rate_hz = 48000;
+   in.device_rate_hz = 44100;
+   assert(!rr_pipeline_recipe_compile(&in));
+
    rr_pipeline_recipe_t out = {.endpoint = RR_PIPELINE_PLAYBACK_STEREO,
                                .device_rate_hz = 44100,
                                .pcm_rate_hz = 44100,

@@ -66,7 +66,8 @@ char *rr_pipeline_recipe_compile(const rr_pipeline_recipe_t *recipe) {
    }
    const bool capture_mono = recipe->endpoint == RR_PIPELINE_CAPTURE_MONO;
    const bool capture_hq = recipe->endpoint == RR_PIPELINE_CAPTURE_STEREO;
-   const bool capture = capture_mono || capture_hq;
+   const bool capture_native_mono = recipe->endpoint == RR_PIPELINE_CAPTURE_NATIVE_MONO;
+   const bool capture = capture_mono || capture_hq || capture_native_mono;
 
    const bool multichannel = recipe->endpoint == RR_PIPELINE_PLAYBACK_MULTICHANNEL;
    if (!capture && recipe->endpoint != RR_PIPELINE_PLAYBACK_STEREO && !multichannel) {
@@ -114,9 +115,9 @@ char *rr_pipeline_recipe_compile(const rr_pipeline_recipe_t *recipe) {
    const char *sink_properties = (alsa || coreaudio) ? "sync=false" : server ? "client-name=rrserver-dsp0 sync=false" : "client-name=rrclient-dsp0 sync=false";
 
    if (capture) {
-      /* This is the same PulseAudio/PipeWire-Pulse block for either host.
-       * HQ capture delivers native stereo PCM; the core 16 kHz RX bus
-       * performs the ONE required rate conversion downstream. */
+      /* Native mono and stereo capture deliver device-rate PCM; consumers
+       * requiring 16k must use graph-owned SRC, not a hidden pipeline stage.
+       * Legacy CAPTURE_MONO still provides 16k for saved pipelines. */
       description = g_strdup_printf("%s %s name=processor-mic %s ! "
                                     "audioconvert ! capsfilter name=processor-device-caps caps=audio/x-raw ! "
                                     "audioresample ! audio/x-raw,format=S16LE,rate=%u,channels=%u,layout=interleaved ! "
