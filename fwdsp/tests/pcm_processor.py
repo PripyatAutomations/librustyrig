@@ -4,6 +4,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 import struct
+import select
+import time
 
 root = Path.cwd()
 env = dict(os.environ, LD_LIBRARY_PATH=str(root))
@@ -33,16 +35,38 @@ playback_pipeline = (
 def run_fwdsp(work, config, pipeline, input_bytes=b"", mode="auto", device_rate=None):
     config_path = work / "processor.cfg"
     config_path.write_text(config)
-    result = subprocess.run(
-        [str(root / "fwdsp-worker"), "-f", str(config_path), "-T", "-M", mode,
-         *([] if device_rate is None else ["-R", str(device_rate)]), "-p", pipeline],
-        input=input_bytes,
-        capture_output=True,
-        env=env,
-        cwd=work,
-        timeout=10,
-        check=True,
-    )
+    argv = [str(root / "fwdsp-worker"), "-f", str(config_path), "-T", "-M", mode,
+            *([] if device_rate is None else ["-R", str(device_rate)]), "-p", pipeline]
+    if mode == "native":
+        # A live appsrc stays connected while GStreamer asynchronously enters
+        # PLAYING. Closing stdin immediately races READY against EOS and can
+        # produce a false negative despite a working processor.
+        with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, env=env, cwd=work) as process:
+            process.stdin.write(input_bytes)
+            process.stdin.flush()
+            diagnostic = bytearray()
+            deadline = time.monotonic() + 5
+            while b"RRREADY1 PLAYING" not in diagnostic and time.monotonic() < deadline:
+                readable, _, _ = select.select([process.stderr], [], [], 0.1)
+                if readable:
+                    chunk = os.read(process.stderr.fileno(), 4096)
+                    if not chunk:
+                        break
+                    diagnostic.extend(chunk)
+                if process.poll() is not None:
+                    break
+            # EOF *after* READY allows the worker to finish processing and
+            # finalize its output without changing the native PCM contract.
+            process.stdin.close()
+            process.stdin = None
+            output, remainder = process.communicate(timeout=10)
+            result = subprocess.CompletedProcess(argv, process.returncode,
+                                                 output, bytes(diagnostic) + remainder)
+            assert result.returncode == 0, result.stderr.decode(errors="replace")
+    else:
+        result = subprocess.run(argv, input=input_bytes, capture_output=True,
+                                env=env, cwd=work, timeout=10, check=True)
     assert b"GStreamer error:" not in result.stderr, result.stderr.decode(errors="replace")
     if mode == "native":
         assert result.stderr.count(b"RRREADY1 PLAYING") == 1, (
