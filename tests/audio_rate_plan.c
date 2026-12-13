@@ -135,6 +135,63 @@ static void compile_candidate_test(void) {
    g_free(original);
    g_free(compiled);
 }
+typedef struct {
+   unsigned prepared, released, published;
+   gboolean reject_prepare, reject_publish;
+} transition_probe_t;
+static bool prepare_processor(const rr_ag_view_node_t *old,
+                              const rr_ag_view_node_t *next,
+                              gpointer ctx, gpointer *token) {
+   transition_probe_t *probe = ctx;
+   probe->prepared++;
+   if (probe->reject_prepare) return false;
+   assert(old->type == RR_AG_PROCESSOR && next->rate_hz == 48000);
+   *token = g_strdup(next->id);
+   return *token != NULL;
+}
+static void release_processor(gpointer token, gpointer ctx) {
+   transition_probe_t *probe = ctx;
+   probe->released++;
+   g_free(token);
+}
+static bool publish_prepared(const rr_audio_graph_snapshot_t *compiled,
+                             const rr_ag_rate_transition_t *tx, gpointer ctx) {
+   transition_probe_t *probe = ctx;
+   probe->published++;
+   assert(compiled->node_count == 4 && compiled->link_count == 3);
+   assert(rr_audio_graph_rate_transition_processor(tx, 1));
+   assert(rr_audio_graph_rate_transition_converter(tx, 3));
+   return !probe->reject_publish;
+}
+static void transition_test(void) {
+   rr_audio_graph_snapshot_t *g = new_graph();
+   guint8 caps[RR_AUDIO_GRAPH_MAX_NODES] = {0};
+   node(g, 0, "src48", RR_AG_SOURCE, 48000);
+   node(g, 1, "filter", RR_AG_PROCESSOR, 16000);
+   node(g, 2, "modem16", RR_AG_SINK, 16000);
+   wire(g, 0, 1); wire(g, 1, 2);
+   caps[1] = RR_AG_RATE_16K | RR_AG_RATE_441K | RR_AG_RATE_48K;
+   transition_probe_t probe = {0};
+   probe.reject_prepare = TRUE;
+   assert(!rr_audio_graph_rate_transition_prepare(g, caps, prepare_processor,
+                                                    release_processor, &probe));
+   assert(g->nodes[1].rate_hz == 16000);
+   probe.reject_prepare = FALSE;
+   rr_ag_rate_transition_t *tx = rr_audio_graph_rate_transition_prepare(
+      g, caps, prepare_processor, release_processor, &probe);
+   assert(tx);
+   assert(rr_audio_graph_rate_transition_graph(tx)->nodes[1].rate_hz == 48000);
+   assert(g->nodes[1].rate_hz == 16000); /* Not live until publish. */
+   probe.reject_publish = TRUE;
+   assert(!rr_audio_graph_rate_transition_publish(tx, publish_prepared, &probe));
+   probe.reject_publish = FALSE;
+   assert(rr_audio_graph_rate_transition_publish(tx, publish_prepared, &probe));
+   assert(!rr_audio_graph_rate_transition_publish(tx, publish_prepared, &probe));
+   assert(probe.prepared == 2 && probe.published == 2);
+   rr_audio_graph_rate_transition_free(tx);
+   assert(probe.released == 1);
+   g_free(g);
+}
 static void explicit_converter_test(void) {
    rr_audio_graph_snapshot_t *g = new_graph();
    rr_ag_rate_plan_t *p = g_new0(rr_ag_rate_plan_t,1);
@@ -157,6 +214,7 @@ int main(void) {
    avoid_double_conversion_test();
    explicit_converter_test();
    compile_candidate_test();
+   transition_test();
    puts("PASS: PCM rate planner coalesces flexible paths and retains fixed SRC");
    return 0;
 }
