@@ -27,6 +27,8 @@ jobs:
         run: |
           cc -O2 -Wall -Wextra -std=gnu11 -Iinclude src/audio.processors.c tests/audio_processors.c -lm -o /tmp/test-audio-processors
           /tmp/test-audio-processors
+      - name: Install GLib headers for PCM graph planning tests
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libglib2.0-dev pkg-config
       - name: Standalone PCM rate-domain negotiation tests
         run: |
           cc -O2 -Wall -Wextra -Werror -std=gnu11 -Iinclude $(pkg-config --cflags glib-2.0) \
