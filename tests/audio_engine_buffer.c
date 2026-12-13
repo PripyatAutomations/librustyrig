@@ -164,7 +164,45 @@ static void test_source_mute(void) {
    rr_audio_engine_free(engine);
 }
 
+/* chat.mix is an executable two-talker PCM mixer, not a drawn-only edge.
+ * A removed wire must cease contributing immediately without stopping the
+ * other participant, and an unwired mixer must emit silence. */
+static void test_chat_mix_wiring(void) {
+   rr_audio_engine_t *chat = rr_audio_engine_new_rate(48000, NULL, NULL);
+   assert(chat);
+   const rr_pcm_stream_format_t format = {48000, 2, RR_PCM_S16LE};
+   assert(rr_audio_engine_add_stream_format(chat, "roomvoice.alice", &format));
+   assert(rr_audio_engine_add_stream_format(chat, "roomvoice.bob", &format));
+   assert(rr_audio_engine_route(chat, "roomvoice.alice", 'S'));
+   assert(rr_audio_engine_route(chat, "roomvoice.bob", 'S'));
+   int16_t alice[960 * 2 * 5], bob[960 * 2 * 5];
+   for (size_t i = 0; i < G_N_ELEMENTS(alice); i++) {
+      alice[i] = 1000;
+      bob[i] = 2000;
+   }
+   assert(rr_audio_engine_push_pcm(chat, "roomvoice.alice", alice, 960 * 5));
+   assert(rr_audio_engine_push_pcm(chat, "roomvoice.bob", bob, 960 * 5));
+   int16_t output[960 * 2];
+   bool active = false;
+   tick(chat, output, &active);
+   assert(active && output[500 * 2] == 3000 && output[500 * 2 + 1] == 3000);
+   /* Unpatch one voice while the other has buffered PCM. */
+   assert(rr_audio_engine_route(chat, "roomvoice.bob", 'M'));
+   tick(chat, output, &active);
+   assert(active && output[500 * 2] == 1000 && output[500 * 2 + 1] == 1000);
+   rr_audio_stream_status_t state = {0};
+   assert(rr_audio_engine_stream_status(chat, "roomvoice.bob", &state));
+   assert(state.route == 'M' && state.queued_frames == 0);
+   assert(!rr_audio_engine_push_pcm(chat, "roomvoice.bob", bob, 960));
+   assert(rr_audio_engine_route(chat, "roomvoice.alice", 'M'));
+   tick(chat, output, &active);
+   assert(!active);
+   for (size_t i = 0; i < G_N_ELEMENTS(output); i++) assert(output[i] == 0);
+   rr_audio_engine_free(chat);
+}
+
 int main(void) {
+   test_chat_mix_wiring();
    test_source_mute();
    test_stream_bus_migration();
    test_iq_oscillator();
