@@ -227,6 +227,37 @@ bool rr_audio_graph_plan_rates(const rr_audio_graph_snapshot_t *topology,
 bool rr_audio_graph_compile_rate_plan(const rr_audio_graph_snapshot_t *topology,
                                       const rr_ag_rate_plan_t *plan,
                                       rr_audio_graph_snapshot_t *compiled);
+/* Two-phase runtime activation, shared by client and server.
+ * PREPARE runs on the control thread: allocate replacement effect state and
+ * FIR histories without modifying the executing graph. Processor callbacks
+ * are mandatory when the selected clock changes. The returned transition
+ * owns all staged objects until the host retires the old graph.
+ * PUBLISH runs once at a quiescent audio-buffer boundary. The callback
+ * MUST swap the entire ready execution plan atomically or return false
+ * without making any changes. Never call it from the GTK draw callback.
+ * A prepared snapshot is not proof that DSP has been activated. */
+typedef struct rr_ag_rate_transition rr_ag_rate_transition_t;
+typedef bool (*rr_ag_rate_prepare_processor_fn)(const rr_ag_view_node_t *original,
+                                                const rr_ag_view_node_t *replacement,
+                                                gpointer user, gpointer *prepared);
+typedef void (*rr_ag_rate_release_processor_fn)(gpointer prepared, gpointer user);
+typedef bool (*rr_ag_rate_publish_fn)(const rr_audio_graph_snapshot_t *compiled,
+                                      const rr_ag_rate_transition_t *transition,
+                                      gpointer user);
+rr_ag_rate_transition_t *rr_audio_graph_rate_transition_prepare(
+   const rr_audio_graph_snapshot_t *topology,
+   const guint8 supported_rates[RR_AUDIO_GRAPH_MAX_NODES],
+   rr_ag_rate_prepare_processor_fn prepare_processor,
+   rr_ag_rate_release_processor_fn release_processor,
+   gpointer user);
+const rr_audio_graph_snapshot_t *rr_audio_graph_rate_transition_graph(
+   const rr_ag_rate_transition_t *transition);
+gpointer rr_audio_graph_rate_transition_processor(const rr_ag_rate_transition_t *transition, guint node_index);
+/* Returns a borrowed rr_pcm_resampler_t* for executor-owned SRC nodes. */
+gpointer rr_audio_graph_rate_transition_converter(const rr_ag_rate_transition_t *transition, guint node_index);
+bool rr_audio_graph_rate_transition_publish(rr_ag_rate_transition_t *transition,
+                                             rr_ag_rate_publish_fn publish, gpointer user);
+void rr_audio_graph_rate_transition_free(rr_ag_rate_transition_t *transition);
 /* Use (1u<<RR_AG_NORMAL)|(1u<<RR_AG_BYPASS) for PCM provenance. */
 bool rr_audio_graph_snapshot(const rr_audio_graph_t *graph, rr_audio_graph_snapshot_t *out);
 /* Copy a validated PCM subgraph into one host-owned graph under a stable
