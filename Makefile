@@ -32,6 +32,10 @@ build/iq.o: src/iq.c include/librustyrig/iq.h
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -fPIC -c -o $@ $<
 
+build/modem.link.o: src/modem.link.c include/librustyrig/modem-link.h include/librustyrig/kiss.h
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -fPIC -c -o $@ $<
+
 build/kiss.o: src/kiss.c include/librustyrig/kiss.h
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -fPIC -c -o $@ $<
@@ -63,7 +67,7 @@ build/graph/%.o: src/%.c Makefile
 
 -include $(GRAPH_OBJS:.o=.d)
 
-$(LIB): build/iq.o build/kiss.o build/directory.sources.o build/directory.schema.o build/directory.normalize.spyserver.o build/directory.normalize.public.o $(GRAPH_OBJS)
+$(LIB): build/iq.o build/kiss.o build/modem.link.o build/directory.sources.o build/directory.schema.o build/directory.normalize.spyserver.o build/directory.normalize.public.o $(GRAPH_OBJS)
 ifeq ($(MSYSTEM),UCRT64)
 	$(CC) -shared -Wl,--out-implib,$(LIB_IMPORT) $(LDFLAGS) -o $@ $^ $(GRAPH_LIBS) -lm
 else ifeq ($(DARWIN_HOST),Darwin)
@@ -80,6 +84,14 @@ librustyrig.so: $(LIB)
 endif
 endif
 
+# Portable self-contained packet/TNC contract regression (no DSP dependencies).
+.PHONY: test-modem-link
+test-modem-link:
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -Wall -Wextra -Werror -Iinclude \
+		src/kiss.c src/modem.link.c tests/modem_link.c -o build/test-modem-link
+	./build/test-modem-link
+
 .PHONY: test-directory-schema
 test-directory-schema: $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags glib-2.0 librustyaxe) \
@@ -95,7 +107,7 @@ test-directory-schema: $(LIB)
 	  $(shell $(PKG_CONFIG) --libs glib-2.0 librustyaxe)
 	./build/test-directory-public
 
-check test: test-directory-schema libfwdspmgr.so fwdsp-worker
+check test: test-directory-schema test-modem-link libfwdspmgr.so fwdsp-worker
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-iq tests/iq.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
 	./build/test-iq
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-aprs-kiss tests/aprs_kiss.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)

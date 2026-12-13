@@ -27,6 +27,10 @@ jobs:
         run: |
           cc -O2 -Wall -Wextra -std=gnu11 -Iinclude src/audio.processors.c tests/audio_processors.c -lm -o /tmp/test-audio-processors
           /tmp/test-audio-processors
+      - name: Packet/TNC contract and host TX fail-closed gate
+        run: |
+          cc -O2 -Wall -Wextra -Werror -std=gnu11 -Iinclude src/kiss.c src/modem.link.c tests/modem_link.c -o /tmp/test-modem-link
+          /tmp/test-modem-link
   shared:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.full_build == true }}
     runs-on: ubuntu-latest

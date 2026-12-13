@@ -7,7 +7,7 @@
  * Other RustyRig internals (inc/rrclient, inc/rrserver) are private APIs.
  */
 #define RR_MODEM_WORKER_ABI_MAJOR 1
-#define RR_MODEM_WORKER_ABI_MINOR 0
+#define RR_MODEM_WORKER_ABI_MINOR 1
 
 /* POSIX descriptors inherited by the worker from rrclient/rrserver. */
 #define RR_MODEM_FD_COMMAND 0 /* optional input commands; RX workers ignore */

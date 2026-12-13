@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Zero-dependency proof of the fail-closed packet/TNC worker contract. */
+#include <assert.h>
+#include <librustyrig/modem-link.h>
+#include <stdio.h>
+#include <string.h>
+typedef struct {unsigned calls;uint8_t port;uint8_t bytes[64];size_t length;} packet_result_t;
+static void received(void *ctx,uint8_t port,const uint8_t *bytes,size_t length) {
+   packet_result_t *r=ctx;
+   assert(length<=sizeof(r->bytes));
+   ++r->calls;r->port=port;r->length=length;
+   memcpy(r->bytes,bytes,length);
+}
+int main(void) {
+   const uint8_t packet[]={0x23,0xc0,0xdb,0x00,0xff};
+   rr_modem_link_authority_t a={0};
+   uint8_t wire[2*RR_MODEM_LINK_MAX_PACKET+3]={0};
+   /* Merely installing a TX-capable modem can never transmit. */
+   assert(!rr_modem_link_ptt_request_ok(&a));
+   assert(!rr_modem_link_packet_tx_ok(&a));
+   assert(!rr_modem_link_pcm_tx_ok(&a));
+   assert(!rr_modem_link_kiss_encode_tx(&a,2,packet,sizeof(packet),wire,sizeof(wire)));
+   a.engine_tx_reviewed=true;
+   a.operator_enabled=true;
+   a.audio_tx_wired=true;
+   assert(!rr_modem_link_ptt_request_ok(&a));
+   a.ptt_wired=true;
+   assert(rr_modem_link_ptt_request_ok(&a));
+   assert(!rr_modem_link_packet_tx_ok(&a));
+   a.lease_owned=true;
+   assert(rr_modem_link_packet_tx_ok(&a));
+   assert(!rr_modem_link_pcm_tx_ok(&a)); /* PTT request != echo */
+   a.ptt_confirmed=true;
+   assert(!rr_modem_link_pcm_tx_ok(&a));
+   a.radio_tx_active=true;
+   assert(rr_modem_link_pcm_tx_ok(&a));
+   size_t size=rr_modem_link_kiss_encode_tx(&a,2,packet,sizeof(packet),wire,sizeof(wire));
+   assert(size && wire[0]==0xc0 && wire[size-1]==0xc0);
+   rr_modem_link_parser_t p;
+   rr_modem_link_parser_init(&p);
+   packet_result_t r={0};
+   for(size_t i=0;i<size;i++)
+      rr_modem_link_parser_feed(&p,wire+i,1,received,&r);
+   assert(r.calls==1 && r.port==2 && r.length==sizeof(packet));
+   assert(!memcmp(r.bytes,packet,sizeof(packet)));
+   assert(p.received==1 && !p.rejected_commands);
+   /* Not every KISS byte sequence is a data packet. Reject modem controls. */
+   const uint8_t control[]={0xc0,0x21,0x3f,0xc0};
+   rr_modem_link_parser_feed(&p,control,sizeof(control),received,&r);
+   assert(p.rejected_commands==1 && r.calls==1);
+   /* Truncated escape and overflowing frames do not emit packets. */
+   const uint8_t truncated[]={0xc0,0x00,0xdb,0xc0};
+   rr_modem_link_parser_feed(&p,truncated,sizeof(truncated),received,&r);
+   assert(p.kiss.dropped>0 && r.calls==1);
+   /* Every permission disappears on route or radio change. */
+   a.radio_tx_active=false;
+   assert(!rr_modem_link_pcm_tx_ok(&a));
+   a.lease_owned=false;
+   assert(!rr_modem_link_packet_tx_ok(&a));
+   a.operator_enabled=false;
+   assert(!rr_modem_link_ptt_request_ok(&a));
+   assert(!rr_modem_link_kiss_encode_tx(&a,0,packet,sizeof(packet),wire,sizeof(wire)));
+   /* Packet bounds, channel limit and malformed input are rejected. */
+   a=(rr_modem_link_authority_t){true,true,true,true,true,true,true};
+   assert(!rr_modem_link_kiss_encode_tx(&a,16,packet,sizeof(packet),wire,sizeof(wire)));
+   assert(!rr_modem_link_kiss_encode_tx(&a,1,packet,sizeof(packet),wire,2));
+   assert(!rr_modem_link_kiss_encode_tx(&a,1,NULL,sizeof(packet),wire,sizeof(wire)));
+   puts("PASS: packet KISS framing, bounded parser and fail-closed PTT/TX gate");
+   return 0;
+}
