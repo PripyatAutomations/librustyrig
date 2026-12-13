@@ -131,6 +131,13 @@ bool rr_audio_engine_stream_status(rr_audio_engine_t *engine, const char *id, rr
  * locking; the caller must quiesce/serialize source dispatch and associated
  * effect graph publication across this operation. No implicit TX/PTT change.
  * Retune source formats separately before migration if required. */
+/* Variant allowing each source to change its declared PCM format in the
+ * same atomic handoff. Formats are source-native, not destination clocks.
+ * On failure, all stream registrations, formats and FIRs stay unchanged. */
+bool rr_audio_engine_migrate_streams_formats(rr_audio_engine_t *from, rr_audio_engine_t *to,
+                                             const char *const *ids,
+                                             const rr_pcm_stream_format_t *formats,
+                                             size_t count);
 bool rr_audio_engine_migrate_streams(rr_audio_engine_t *from, rr_audio_engine_t *to,
                                      const char *const *ids, size_t count);
 void rr_audio_engine_remove_stream(rr_audio_engine_t *engine, const char *id);
