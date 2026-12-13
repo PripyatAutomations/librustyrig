@@ -219,6 +219,14 @@ typedef struct {
 bool rr_audio_graph_plan_rates(const rr_audio_graph_snapshot_t *topology,
                                const guint8 supported_rates[RR_AUDIO_GRAPH_MAX_NODES],
                                rr_ag_rate_plan_t *result);
+/* Build a separate, validated topology including only the automatic SRC
+ * stages genuinely required by the rate plan. No live DSP state is changed.
+ * Stable converter IDs derive from endpoint identities, not link indices.
+ * A host may construct/prewarm its DSP workers from this candidate and
+ * publish only after every required worker is ready. */
+bool rr_audio_graph_compile_rate_plan(const rr_audio_graph_snapshot_t *topology,
+                                      const rr_ag_rate_plan_t *plan,
+                                      rr_audio_graph_snapshot_t *compiled);
 /* Use (1u<<RR_AG_NORMAL)|(1u<<RR_AG_BYPASS) for PCM provenance. */
 bool rr_audio_graph_snapshot(const rr_audio_graph_t *graph, rr_audio_graph_snapshot_t *out);
 /* Copy a validated PCM subgraph into one host-owned graph under a stable
