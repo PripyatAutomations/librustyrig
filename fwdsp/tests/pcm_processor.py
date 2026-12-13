@@ -44,6 +44,11 @@ def run_fwdsp(work, config, pipeline, input_bytes=b"", mode="auto", device_rate=
         check=True,
     )
     assert b"GStreamer error:" not in result.stderr, result.stderr.decode(errors="replace")
+    if mode == "native":
+        assert result.stderr.count(b"RRREADY1 PLAYING") == 1, (
+            "native worker never acknowledged GStreamer PLAYING exactly once",
+            result.stderr.decode(errors="replace"),
+        )
     return result
 
 

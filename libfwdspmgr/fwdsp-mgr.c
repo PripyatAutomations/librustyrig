@@ -561,6 +561,26 @@ static void fwdsp_parse_read(struct fwdsp_io_conn *ctx) {
          memcpy(message, ctx->recv->data, line_len);
          message[line_len] = '\0';
 
+         /* Only our native processor subprocess may announce readiness.
+          * Do not confuse spawn(), pipe attachment, or a codec header
+          * with a successfully transitioned GStreamer pipeline. */
+         if (ctx->sp->role == FWDSP_ROLE_PROCESSOR &&
+             ctx->sp->processor_io == FWDSP_PROCESSOR_IO_NATIVE &&
+             !strcmp(message, "RRREADY1 PLAYING")) {
+            g_atomic_int_set(&ctx->sp->native_ready, TRUE);
+            free(message);
+            g_byte_array_remove_range(ctx->recv, 0, consumed);
+            continue;
+         }
+         if (ctx->sp->role == FWDSP_ROLE_PROCESSOR &&
+             ctx->sp->processor_io == FWDSP_PROCESSOR_IO_NATIVE &&
+             !strcmp(message, "RRFAIL1 PLAYING")) {
+            g_atomic_int_set(&ctx->sp->native_ready, FALSE);
+            Log(LOG_WARN, "fwdsp", "Native PCM worker %.64s failed GStreamer startup", ctx->sp->processor_name);
+            free(message);
+            g_byte_array_remove_range(ctx->recv, 0, consumed);
+            continue;
+         }
          /* Versioned stats are consumed by the core, not forwarded as log spam. Ignore malformed records and leave stderr diagnostics intact. */
          if (!strncmp(message, "RRSTAT1 ", 8)) {
             fwdsp_proc_stats_t next = {0};
@@ -1346,6 +1366,13 @@ bool fwdsp_audio_native_processor_start(const char *name, const char *pipeline,
       return false;
    return fwdsp_audio_endpoint_start(name, pipeline, FWDSP_PROCESSOR_IO_NATIVE,
                                       output_cb, user_data, 0);
+}
+bool fwdsp_audio_native_processor_ready(const char *name) {
+   if (!name || !*name) return false;
+   struct fwdsp_subproc *sp = fwdsp_find_processor(name, "proc");
+   return sp && !sp->destroying && sp->role == FWDSP_ROLE_PROCESSOR &&
+          sp->processor_io == FWDSP_PROCESSOR_IO_NATIVE &&
+          g_atomic_int_get(&sp->native_ready);
 }
 
 bool fwdsp_audio_capture_start(const char *name, const char *pipeline, fwdsp_processor_output_cb output_cb, void *user_data) {

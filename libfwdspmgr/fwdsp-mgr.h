@@ -122,6 +122,7 @@ struct fwdsp_subproc {
    struct fwdsp_io_conn *stdout_reader;
    struct fwdsp_io_conn *stderr_reader;
    enum fwdsp_processor_io processor_io;
+   volatile gint native_ready; /* RRREADY1 PLAYING received over child stderr. */
    fwdsp_processor_output_cb processor_output;
    void *processor_output_data;
    fwdsp_proc_stats_t stats;
@@ -182,6 +183,10 @@ extern bool fwdsp_processor_start(const char *name, const char *pipeline, fwdsp_
 extern bool fwdsp_audio_native_processor_start(const char *name, const char *pipeline,
                                                 fwdsp_processor_output_cb output_cb,
                                                 void *user_data);
+/* True only after the child has acknowledged a completed native GStreamer
+ * PLAYING transition. Nonblocking; false before ready and after teardown.
+ * Poll from the core/reactor context, not the real-time PCM callback. */
+extern bool fwdsp_audio_native_processor_ready(const char *name);
 extern bool fwdsp_audio_capture_start(const char *name, const char *pipeline, fwdsp_processor_output_cb output_cb, void *user_data);
 extern bool fwdsp_audio_playback_start(const char *name, const char *pipeline);
 /* The rate applies to the physical device boundary. Playback's framed processor-src PCM uses the same rate; capture's framed appsink remains legacy 16 kHz mono

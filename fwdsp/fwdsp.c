@@ -1284,8 +1284,9 @@ static void run_loop(struct audio_config *cfg) {
             gst_object_unref(hub_sink);
          }
          cleanup_pipeline(&pipeline);
-
-         return;
+         /* This is a malformed processor contract, not a clean EOS.
+          * Do not report success to callers waiting for a READY ack. */
+         exit(EXIT_FAILURE);
       }
 
       GstStateChangeReturn ret = gst_element_set_state(pipeline, GST_STATE_PLAYING);
@@ -1338,7 +1339,13 @@ static void run_loop(struct audio_config *cfg) {
          if (hub_sink) {
             gst_object_unref(hub_sink);
          }
-
+         if (processor_mode) {
+            if (processor_io_mode == PCM_PROCESSOR_MODE_NATIVE) {
+               fprintf(stderr, "RRFAIL1 PLAYING\n");
+               fflush(stderr);
+            }
+            exit(EXIT_FAILURE);
+         }
          return;
       }
 
@@ -1352,8 +1359,32 @@ static void run_loop(struct audio_config *cfg) {
       record_requested = false; // application supplies recording policy and identity
       bool pipeline_paused = false;
       bool input_eos = false;
+      /* Native effect workers must explicitly acknowledge a completed
+       * GStreamer PLAYING transition before a shadow may become live.
+       * The manager consumes this protocol line from stderr only; framed
+       * PCM stdout is never used for control/status. The client can feed
+       * silent warm-up frames to resolve appsrc's asynchronous preroll. */
+      bool native_ready_reported = false;
 
       while (!dying) {
+         if (processor_mode && processor_io_mode == PCM_PROCESSOR_MODE_NATIVE &&
+             !native_ready_reported) {
+            GstState current = GST_STATE_NULL, pending = GST_STATE_VOID_PENDING;
+            GstStateChangeReturn transition =
+               gst_element_get_state(pipeline, &current, &pending, 0);
+            if (transition == GST_STATE_CHANGE_FAILURE) {
+               fprintf(stderr, "RRFAIL1 PLAYING\n");
+               fflush(stderr);
+               dying = true;
+            } else if (current == GST_STATE_PLAYING &&
+                       (transition == GST_STATE_CHANGE_SUCCESS ||
+                        transition == GST_STATE_CHANGE_NO_PREROLL)) {
+               fprintf(stderr, "RRREADY1 PLAYING\n");
+               fflush(stderr);
+               native_ready_reported = true;
+            }
+         }
+         if (dying) break;
 
          if (appsink) {
             GstSample *sample;

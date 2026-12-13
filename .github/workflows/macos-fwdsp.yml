@@ -81,6 +81,10 @@ jobs:
           file libfwdspmgr.0.dylib fwdsp-worker
           otool -L libfwdspmgr.0.dylib
           otool -L fwdsp-worker
+      - name: Exercise fwdsp native PCM and GStreamer READY handshake
+        run: |
+          export DYLD_LIBRARY_PATH="$RUNNER_TEMP/rustyrig/lib:$PWD:${DYLD_LIBRARY_PATH:-}"
+          python3 fwdsp/tests/pcm_processor.py
       - name: Install and verify staged Darwin headers and worker
         run: |
           set -eu
