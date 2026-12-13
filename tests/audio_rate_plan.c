@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Pure rate-domain negotiation: no live audio or GTK required. */
 #include <librustyrig/audio.graph.h>
+#include <librustyrig/audio.engine.h>
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
