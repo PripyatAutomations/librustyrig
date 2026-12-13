@@ -418,7 +418,7 @@ bool rr_audio_graph_plan_rates(const rr_audio_graph_snapshot_t *topology,
             if (a == b) continue;
             const guint other = a ? edge->dst : edge->src;
             guint32 other_rate = plan.node_rate_hz[other];
-            if (b && topology->nodes[other].resampling &&
+            if (a && topology->nodes[other].resampling &&
                 topology->nodes[other].rate_hz &&
                 topology->nodes[other].downstream_rate_hz &&
                 topology->nodes[other].rate_hz != topology->nodes[other].downstream_rate_hz)
