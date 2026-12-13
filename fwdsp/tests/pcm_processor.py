@@ -64,6 +64,28 @@ with tempfile.TemporaryDirectory() as temp:
         mode="bidirectional")
     assert_pcm_frame(result.stdout, frame)
 
+    # Native LV2/effect workers retain 44.1/48 kHz mono/stereo clock domains.
+    # The legacy bidirectional process remains restricted to codec PCM.
+    for rate, channels in ((44100, 1), (48000, 1), (48000, 2)):
+        native_caps = f"audio/x-raw,format=S16LE,rate={rate},channels={channels},layout=interleaved"
+        native_effect = (
+            "appsrc name=processor-src is-live=true format=time do-timestamp=true "
+            f"caps={native_caps} ! identity ! "
+            "appsink name=processor-sink sync=false max-buffers=8 drop=false"
+        )
+        pcm = struct.pack('<h', 1100) * (rate // 50 * channels)
+        result = run_fwdsp(work, config, native_effect,
+                           struct.pack('!I', len(pcm)) + pcm, mode="native")
+        assert_pcm_frame(result.stdout, pcm)
+
+    legacy_mono_hq = subprocess.run(
+        [str(root / "fwdsp-worker"), "-f", str(work / "processor.cfg"),
+         "-T", "-M", "process", "-p", native_effect.replace("channels=2", "channels=1")],
+        input=struct.pack('!I', len(pcm)) + pcm, capture_output=True,
+        env=env, cwd=work, timeout=10,
+    )
+    assert legacy_mono_hq.returncode != 0, "legacy codec processor accepted a native-rate mono effect"
+
     # Device PCM rates are normalized by the isolated DSP process, preserving duration.
     native_pipeline = (
         "appsrc name=processor-src is-live=true format=time do-timestamp=true "
@@ -222,4 +244,4 @@ with tempfile.TemporaryDirectory() as temp:
     assert ogg_path.exists() and ogg_path.stat().st_size > 4, "Ogg file was not finalized"
     assert ogg_path.read_bytes()[:4] == b"OggS", "rig TX endpoint did not write an Ogg stream"
 
-    print("PASS: fwdsp -T processor modes, -R 44.1/48k endpoint caps, PCM routing, Ogg/Vorbis")
+    print("PASS: fwdsp native-rate mono/stereo effects, -T processor modes, -R device clocks, PCM routing, Ogg/Vorbis")
