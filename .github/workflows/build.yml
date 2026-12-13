@@ -32,7 +32,7 @@ jobs:
       - name: Standalone PCM rate-domain negotiation tests
         run: |
           cc -O2 -Wall -Wextra -Werror -std=gnu11 -Iinclude $(pkg-config --cflags glib-2.0) \
-            src/audio.rate.plan.c tests/audio_rate_plan.c $(pkg-config --libs glib-2.0) \
+            src/audio.rate.plan.c src/audio.rate.compile.c tests/audio_rate_plan.c $(pkg-config --libs glib-2.0) \
             -o /tmp/test-audio-rate-plan
           /tmp/test-audio-rate-plan
       - name: Packet/TNC contract and host TX fail-closed gate
