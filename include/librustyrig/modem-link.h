@@ -45,6 +45,21 @@ void rr_modem_link_status_init(rr_modem_link_status_t *status);
 bool rr_modem_link_status_feed(rr_modem_link_status_t *status,
     const char *record,size_t length);
 
+/* FD3 can arrive fragmented or coalesced on byte-stream transports.
+ * The host owns one instance per worker. Oversized records are discarded
+ * through the next newline, never interpreted as truncated commands.
+ * On worker restart/EOF, reset this buffer and status together.
+ */
+typedef struct {
+   char line[RR_MODEM_LINK_STATUS_MAX+1u];
+   size_t used;
+   bool discarding;
+   uint64_t discarded;
+} rr_modem_link_status_stream_t;
+void rr_modem_link_status_stream_init(rr_modem_link_status_stream_t *stream);
+void rr_modem_link_status_stream_feed(rr_modem_link_status_stream_t *stream,
+    rr_modem_link_status_t *status,const char *bytes,size_t length);
+
 /* ALL fields default to false. Even a transmit-capable upstream modem has
  * no authority until the host explicitly grants every relevant condition.
  * 'ptt_confirmed' is the actual rig/server PTT echo, not the request.
