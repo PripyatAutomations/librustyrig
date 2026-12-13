@@ -70,8 +70,11 @@ bool rr_audio_graph_plan_rates(const rr_audio_graph_snapshot_t *topology,
       if (edge->src >= plan.node_count || edge->dst >= plan.node_count)
          return false;
       if (!planned_pcm_link(edge)) continue;
+      /* A disconnected/unobserved device may not publish a PCM clock
+       * yet. Keep that edge unchanged until the source is measurable;
+       * never invent a conversion based on missing metadata. */
       if (!masks[edge->src] || !masks[edge->dst])
-         return false;
+         continue;
    }
    /* Assign a whole connected group of rate-flexible processors first.
     * Independent one-at-a-time optimization gets trapped if two 48k
@@ -198,7 +201,7 @@ bool rr_audio_graph_plan_rates(const rr_audio_graph_snapshot_t *topology,
                        destination->downstream_rate_hz &&
                        destination->rate_hz != destination->downstream_rate_hz
                           ? destination->rate_hz : plan.node_rate_hz[edge->dst];
-      if (source != target) {
+      if (source && target && source != target) {
          plan.converter_input_hz[e] = source;
          plan.converter_output_hz[e] = target;
          plan.conversion_count++;
