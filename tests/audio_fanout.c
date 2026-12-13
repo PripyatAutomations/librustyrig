@@ -97,6 +97,34 @@ int main(void) {
    rr_audio_engine_free(a);
    rr_audio_engine_free(b);
    rr_audio_engine_free(c);
-   puts("PCM shared FIR fan-out: PASS");
+
+   /* A producer changing clock in the same output bus must not tear down
+    * its mixer, lose operator route/gain, or replay stale queued samples. */
+   rr_audio_engine_t *retune = make_sink(48000);
+   assert(rr_audio_engine_input_gain(retune, "test.source", 0, -9.));
+   assert(rr_audio_engine_push_pcm(retune, "test.source", block, 320));
+   assert(rr_audio_engine_pending(retune, "test.source") > 0);
+   const rr_pcm_stream_format_t changed = {44100, 1, RR_PCM_S16LE};
+   assert(rr_audio_engine_replace_stream_format(retune, "test.source", &changed));
+   rr_audio_stream_status_t switched = {0};
+   assert(rr_audio_engine_stream_status(retune, "test.source", &switched));
+   assert(switched.source.sample_rate_hz == 44100 &&
+          switched.mixer_rate_hz == 48000 && switched.resampling);
+   assert(switched.route == 'S');
+   assert(fabs(rr_audio_engine_input_gain_get(retune, "test.source", 0) + 9.) < 0.001);
+   assert(rr_audio_engine_pending(retune, "test.source") == 0);
+   int16_t high[882] = {0};
+   assert(rr_audio_engine_push_pcm(retune, "test.source", high, 882));
+   assert(rr_audio_engine_pending(retune, "test.source") > 0);
+   const rr_pcm_stream_format_t native = {48000, 1, RR_PCM_S16LE};
+   assert(rr_audio_engine_replace_stream_format(retune, "test.source", &native));
+   assert(rr_audio_engine_stream_status(retune, "test.source", &switched));
+   assert(!switched.resampling && switched.source.sample_rate_hz == 48000);
+   assert(rr_audio_engine_pending(retune, "test.source") == 0);
+   assert(!rr_audio_engine_replace_stream_format(retune, "missing", &changed));
+   assert(rr_audio_engine_stream_status(retune, "test.source", &switched));
+   assert(switched.source.sample_rate_hz == 48000);
+   rr_audio_engine_free(retune);
+   puts("PCM shared FIR fan-out and live rate replacement: PASS");
    return 0;
 }
