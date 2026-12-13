@@ -86,6 +86,7 @@ typedef struct stream {
    struct stream *next;
    char *id;
    char route;
+   bool muted;
    rr_pcm_stream_format_t source_format;
    int16_t samples[AUDIO_CAPACITY * 2]; /* interleaved L/R, count is frames */
    float history[PCM_HISTORY * 2];      /* producer-side resampler source history */
@@ -142,7 +143,7 @@ static void tick(rr_audio_engine_t *e, int16_t *stereo, bool *active) {
    g_mutex_lock(&e->lock);
 
    for (stream_t *s = e->streams; s; s = s->next) {
-      if (s->route == 'M') {
+      if (s->route == 'M' || s->muted) {
          s->count = s->head = 0;
          s->primed = s->ever_primed = s->starved = false;
          continue;
@@ -667,7 +668,7 @@ bool rr_audio_engine_stream_status(rr_audio_engine_t *e, const char *id, rr_audi
                                            .dropped_frames = s->dropped_frames,
                                            .starvation_events = s->starvation_events,
                                            .resampling = s->fir != NULL,
-                                           .route = s->route};
+                                           .route = s->route, .muted = s->muted};
    }
    g_mutex_unlock(&e->lock);
 
@@ -1217,6 +1218,23 @@ bool rr_audio_engine_push(rr_audio_engine_t *e, const char *id, const int16_t *p
                                           NULL, 0, NULL, NULL, NULL, true);
 }
 
+bool rr_audio_engine_stream_mute(rr_audio_engine_t *e, const char *id, bool muted) {
+   if (!e || !id || !*id) return false;
+   g_mutex_lock(&e->lock);
+   stream_t *stream = NULL;
+   for (stream_t *s = e->streams; s; s = s->next) {
+      if (!strcmp(s->id, id)) { stream = s; break; }
+   }
+   if (stream && stream->muted != muted) {
+      stream->muted = muted;
+      /* Do not hold old speech during a gated interval. */
+      stream->head = stream->count = 0;
+      stream->primed = stream->ever_primed = stream->starved = false;
+      stream->fade_in = 0;
+   }
+   g_mutex_unlock(&e->lock);
+   return stream != NULL;
+}
 bool rr_audio_engine_route(rr_audio_engine_t *e, const char *id, char route) {
    if (!e || !id || (!route || !strchr("LRSM", route))) {
       return false;
