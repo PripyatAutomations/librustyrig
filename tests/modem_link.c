@@ -11,6 +11,16 @@ static void received(void *ctx,uint8_t port,const uint8_t *bytes,size_t length) 
    ++r->calls;r->port=port;r->length=length;
    memcpy(r->bytes,bytes,length);
 }
+typedef struct {unsigned received;size_t length;uint8_t port;uint64_t checksum;} large_packet_result_t;
+static void large_received(void *ctx,uint8_t port,const uint8_t *p,size_t length) {
+   large_packet_result_t *r=ctx;
+   r->received++;
+   r->port=port;
+   r->length=length;
+   r->checksum=0;
+   for (size_t i=0;i<length;i++) r->checksum+=p[i];
+   assert(p[50]==0xc0 && p[51]==0xdb);
+}
 int main(void) {
    const uint8_t packet[]={0x23,0xc0,0xdb,0x00,0xff};
    rr_modem_link_authority_t a={0};
@@ -50,14 +60,23 @@ int main(void) {
    large[50]=0xc0; large[51]=0xdb;
    size_t len=rr_modem_link_kiss_encode_tx(&a,0,large,sizeof(large),wire,sizeof(wire));
    assert(len>sizeof(large));
-   rr_kiss_decoder_t generic;
-   rr_kiss_reset(&generic);
-   /* Fragmented generic decoding (no APRS assumptions). */
-   unsigned huge_calls=0;
-   /* Test the header+data frame without making the ordinary small callback
-    * capture an oversized result: iterate to verify framing before delivery. */
-   (void)huge_calls;
-   assert(wire[0]==RR_APRS_KISS_FEND && wire[len-1]==RR_APRS_KISS_FEND);
+   rr_modem_link_parser_t big;
+   rr_modem_link_parser_init(&big);
+   large_packet_result_t large_result={0};
+   uint64_t expected_sum=0;
+   for (size_t i=0;i<sizeof(large);i++) expected_sum+=large[i];
+   /* Fragmented generic decoding (no AX.25 interpretation). */
+   for (size_t k=0;k<len;k+=73)
+      rr_modem_link_parser_feed(&big,wire+k,len-k<73?len-k:73,
+                               large_received,&large_result);
+   assert(large_result.received==1 && large_result.port==0);
+   assert(large_result.length==sizeof(large) && large_result.checksum==expected_sum);
+   assert(big.received==1 && !big.kiss.dropped);
+   /* APRS parser stays bounded to its legacy maximum. */
+   rr_aprs_kiss_decoder_t aprs;
+   rr_aprs_kiss_reset(&aprs);
+   rr_aprs_kiss_feed(&aprs,wire,len,NULL,NULL);
+   assert(aprs.dropped==1);
    assert(!rr_aprs_kiss_encode(0,large,sizeof(large),wire,sizeof(wire)));
    assert(!rr_modem_link_kiss_encode_tx(&a,0,large,
       RR_MODEM_LINK_MAX_PACKET+1u,wire,sizeof(wire)));
