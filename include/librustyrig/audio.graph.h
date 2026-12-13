@@ -196,6 +196,29 @@ typedef struct {
 /* Returns false for missing IDs, invalid snapshots, or channel masks.
  * Node indices refer only to the supplied snapshot, never remote nodes. */
 bool rr_audio_graph_snapshot_origins(const rr_audio_graph_snapshot_t *snapshot, const char *start, unsigned destination_channels, rr_ag_origins_t *result);
+/* Read-only PCM clock negotiation for a candidate wiring topology.
+ * A host supplies supported rates for each node; 0 means the single
+ * measured/configured rate published in the snapshot. Flexible processors
+ * may advertise several rates. Sources/sinks stay at their fixed clocks.
+ * An existing explicitly configured converter stays explicit; the planner
+ * inserts *suggested* boundary converters only on edges between domains.
+ * This produces a plan, NOT running DSP or permission to modify routes.
+ * Hosts should validate/instantiate it transactionally before activation. */
+#define RR_AG_RATE_16K   (1u << 0)
+#define RR_AG_RATE_441K  (1u << 1)
+#define RR_AG_RATE_48K   (1u << 2)
+typedef struct {
+   guint32 node_count, link_count;
+   guint32 node_rate_hz[RR_AUDIO_GRAPH_MAX_NODES];
+   /* 0 = unchanged; otherwise SRC from the source node rate to
+    * the destination node rate, across this original PCM link. */
+   guint32 converter_input_hz[RR_AUDIO_GRAPH_MAX_LINKS];
+   guint32 converter_output_hz[RR_AUDIO_GRAPH_MAX_LINKS];
+   guint32 conversion_count;
+} rr_ag_rate_plan_t;
+bool rr_audio_graph_plan_rates(const rr_audio_graph_snapshot_t *topology,
+                               const guint8 supported_rates[RR_AUDIO_GRAPH_MAX_NODES],
+                               rr_ag_rate_plan_t *result);
 /* Use (1u<<RR_AG_NORMAL)|(1u<<RR_AG_BYPASS) for PCM provenance. */
 bool rr_audio_graph_snapshot(const rr_audio_graph_t *graph, rr_audio_graph_snapshot_t *out);
 /* Copy a validated PCM subgraph into one host-owned graph under a stable
