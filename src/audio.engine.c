@@ -585,6 +585,50 @@ bool rr_audio_engine_add_stream_format(rr_audio_engine_t *e, const char *id, con
    return true;
 }
 
+bool rr_audio_engine_replace_stream_format(rr_audio_engine_t *e, const char *id,
+                                           const rr_pcm_stream_format_t *format) {
+   if (!e || !id || !*id || !rr_pcm_stream_format_valid(format))
+      return false;
+   /* Prepare potentially expensive FIR coefficients before taking the
+    * shared producer/mixer lock. No DSP allocation in the tick callback. */
+   float *prepared = format->sample_rate_hz != e->sample_rate_hz ?
+                     converter_coefficients(format->sample_rate_hz,
+                                            e->sample_rate_hz) : NULL;
+   if (format->sample_rate_hz != e->sample_rate_hz && !prepared)
+      return false;
+   g_mutex_lock(&e->lock);
+   stream_t *s = find_stream(e, id);
+   if (!s) {
+      g_mutex_unlock(&e->lock);
+      g_free(prepared);
+      return false;
+   }
+   if (s->source_format.sample_rate_hz == format->sample_rate_hz &&
+       s->source_format.channels == format->channels &&
+       s->source_format.format == format->format) {
+      g_mutex_unlock(&e->lock);
+      g_free(prepared);
+      return true;
+   }
+   float *old = s->fir;
+   s->fir = prepared;
+   s->source_format = *format;
+   /* The output queue uses the destination clock, but its old samples
+    * came from a different stream epoch. Reset this stream alone while
+    * keeping operator-controlled routing and gain settings intact. */
+   s->head = s->count = 0;
+   s->received = 0;
+   s->source_position = 0.;
+   memset(s->history, 0, sizeof(s->history));
+   s->primed = s->ever_primed = s->starved = s->finishing = false;
+   s->fade_in = 0;
+   s->fanout_capture = NULL;
+   s->fanout_count = s->fanout_limit = 0;
+   g_mutex_unlock(&e->lock);
+   g_free(old);
+   return true;
+}
+
 bool rr_audio_engine_add_stream(rr_audio_engine_t *e, const char *id) {
    if (!e) {
       return false;
