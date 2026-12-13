@@ -105,6 +105,12 @@ bool rr_audio_engine_add_stream(rr_audio_engine_t *engine, const char *id);
 /* Register source PCM rate, format and mono/stereo layout. A bounded producer-side resampler converts input into the engine clock; the audio mixer thread
  * performs no sample-rate conversion. */
 bool rr_audio_engine_add_stream_format(rr_audio_engine_t *engine, const char *id, const rr_pcm_stream_format_t *format);
+/* Retune one registered producer without replacing the output mixer or
+ * changing its route, gain or identity. FIR coefficients are prepared
+ * before the engine lock is taken; publication resets only that stream's
+ * incompatible queued PCM/history at an audio-buffer boundary. On failure
+ * the old stream remains unchanged. Does not migrate across output buses. */
+bool rr_audio_engine_replace_stream_format(rr_audio_engine_t *engine, const char *id, const rr_pcm_stream_format_t *format);
 bool rr_audio_engine_stream_format(rr_audio_engine_t *engine, const char *id, rr_pcm_stream_format_t *format);
 /* Lock-protected producer/mixer diagnostics. Queue counts are in mixer frames, independent of the source sample rate. No GTK or logging on the audio thread. */
 typedef struct {
