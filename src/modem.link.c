@@ -97,7 +97,7 @@ bool rr_modem_link_pcm_tx_ok(const rr_modem_link_authority_t *a) {
 void rr_modem_link_parser_init(rr_modem_link_parser_t *p) {
    if (!p) return;
    memset(p,0,sizeof(*p));
-   rr_aprs_kiss_reset(&p->kiss);
+   rr_kiss_reset(&p->kiss);
    p->phase=RR_MODEM_LINK_DOWN;
 }
 typedef struct {
@@ -118,12 +118,12 @@ void rr_modem_link_parser_feed(rr_modem_link_parser_t *p,
     const uint8_t *bytes,size_t length,rr_modem_link_rx_fn receive,void *user) {
    if (!p || (!bytes && length)) return;
    callback_ctx_t ctx={p,receive,user};
-   rr_aprs_kiss_feed(&p->kiss,bytes,length,rx_frame,&ctx);
+   rr_kiss_feed(&p->kiss,bytes,length,rx_frame,&ctx);
 }
 size_t rr_modem_link_kiss_encode_tx(const rr_modem_link_authority_t *a,
     uint8_t port,const uint8_t *packet,size_t length,
     uint8_t *out,size_t capacity) {
    if (!rr_modem_link_packet_tx_ok(a) || port>15 || !packet ||
        !length || length>RR_MODEM_LINK_MAX_PACKET || !out) return 0;
-   return rr_aprs_kiss_encode((uint8_t)(port<<4),packet,length,out,capacity);
+   return rr_kiss_encode((uint8_t)(port<<4),packet,length,out,capacity);
 }

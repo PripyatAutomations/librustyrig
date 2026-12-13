@@ -16,7 +16,7 @@ RustyRig boundary is *opaque packet bytes plus link status*.
 - FD4: receive-only PCM from the **actual radio source** at its declared
   rate; FD5: generated TX PCM **only after the host's lease/echo gate**.
   Neither worker nor TNC may open a rig, capture soundcard or assert PTT.
-- Packet frames: KISS DATA frames, up to `RR_MODEM_LINK_MAX_PACKET` bytes.
+- Packet frames: KISS DATA frames, up to `RR_MODEM_LINK_MAX_PACKET` bytes (8191 bytes). This preserves MODEM73's 6144-byte frames; the APRS-specific parser retains its 2048-byte limit.
   KISS commands/non-data frames are rejected at the RustyRig application
   boundary. KISS payloads remain opaque—do not assume AX.25/APRS framing.
 - Half-duplex ownership: request PTT through the existing radio permission

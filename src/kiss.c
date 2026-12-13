@@ -2,81 +2,78 @@
 #include <librustyrig/kiss.h>
 #include <string.h>
 #include <stdio.h>
+/* One KISS framing engine for APRS and arbitrary packet modems, with
+ * separate caller-owned fixed capacities. Neither path allocates. */
+static void kiss_feed(uint8_t *buf,size_t cap,size_t *used,
+                      bool *active,bool *escape,bool *overflow,unsigned *dropped,
+                      const uint8_t *data,size_t n,
+                      rr_aprs_kiss_frame_fn callback,void *ctx) {
+   if (n && !data) return;
+   for (size_t i=0;i<n;i++) {
+      uint8_t c=data[i];
+      if (c==RR_APRS_KISS_FEND) {
+         if (*active && !*overflow && !*escape && *used>1 && callback)
+            callback(ctx,buf[0],buf+1,*used-1);
+         else if (*overflow || *escape) ++*dropped;
+         *active=true;*escape=false;*overflow=false;*used=0;
+         continue;
+      }
+      if (!*active || *overflow) continue;
+      if (*escape) {
+         *escape=false;
+         if (c==RR_APRS_KISS_TFEND) c=RR_APRS_KISS_FEND;
+         else if (c==RR_APRS_KISS_TFESC) c=RR_APRS_KISS_FESC;
+         else { *overflow=true;continue; }
+      } else if (c==RR_APRS_KISS_FESC) { *escape=true;continue; }
+      if (*used>=cap) { *overflow=true;continue; }
+      buf[(*used)++]=c;
+   }
+}
 void rr_aprs_kiss_reset(rr_aprs_kiss_decoder_t *d) {
-   if (d) {
-      memset(d, 0, sizeof(*d));
-   }
+   if (d) memset(d,0,sizeof(*d));
 }
-void rr_aprs_kiss_feed(rr_aprs_kiss_decoder_t *d, const uint8_t *data, size_t n, rr_aprs_kiss_frame_fn callback, void *ctx) {
-   if (!d || (n && !data)) {
-      return;
-   }
-   for (size_t i = 0; i < n; i++) {
-      uint8_t c = data[i];
-      if (c == RR_APRS_KISS_FEND) {
-         if (d->active && !d->overflow && !d->escape && d->len > 1 && callback) {
-            callback(ctx, d->buf[0], d->buf + 1, d->len - 1);
-         } else if (d->overflow || d->escape) {
-            d->dropped++;
-         }
-         d->active = true;
-         d->escape = false;
-         d->overflow = false;
-         d->len = 0;
-         continue;
-      }
-      if (!d->active || d->overflow) {
-         continue;
-      }
-      if (d->escape) {
-         d->escape = false;
-         if (c == RR_APRS_KISS_TFEND) {
-            c = RR_APRS_KISS_FEND;
-         } else if (c == RR_APRS_KISS_TFESC) {
-            c = RR_APRS_KISS_FESC;
-         } else {
-            d->overflow = true;
-            continue;
-         }
-      } else if (c == RR_APRS_KISS_FESC) {
-         d->escape = true;
-         continue;
-      }
-      if (d->len >= sizeof(d->buf)) {
-         d->overflow = true;
-         continue;
-      }
-      d->buf[d->len++] = c;
-   }
+void rr_aprs_kiss_feed(rr_aprs_kiss_decoder_t *d,const uint8_t *data,size_t n,
+                       rr_aprs_kiss_frame_fn callback,void *ctx) {
+   if (!d) return;
+   kiss_feed(d->buf,sizeof(d->buf),&d->len,&d->active,&d->escape,&d->overflow,
+             &d->dropped,data,n,callback,ctx);
 }
-size_t rr_aprs_kiss_encode(uint8_t cmd, const uint8_t *frame, size_t n, uint8_t *out, size_t capacity) {
-   if (!out || !frame || !n || n + 1 > RR_APRS_KISS_MAX_FRAME || capacity < 3) {
-      return 0;
+void rr_kiss_reset(rr_kiss_decoder_t *d) {
+   if (d) memset(d,0,sizeof(*d));
+}
+void rr_kiss_feed(rr_kiss_decoder_t *d,const uint8_t *data,size_t n,
+                  rr_aprs_kiss_frame_fn callback,void *ctx) {
+   if (!d) return;
+   kiss_feed(d->buf,sizeof(d->buf),&d->len,&d->active,&d->escape,&d->overflow,
+             &d->dropped,data,n,callback,ctx);
+}
+static size_t kiss_encode_bounded(uint8_t cmd,const uint8_t *frame,size_t n,
+                                 uint8_t *out,size_t cap,size_t max) {
+   if (!out || !frame || !n || n+1>max || cap<3) return 0;
+   size_t need=3;
+   if (cmd==RR_APRS_KISS_FEND || cmd==RR_APRS_KISS_FESC) need++;
+   for(size_t i=0;i<n;i++)
+      need+=frame[i]==RR_APRS_KISS_FEND || frame[i]==RR_APRS_KISS_FESC?2u:1u;
+   if (need>cap) return 0;
+   size_t k=0;
+   out[k++]=RR_APRS_KISS_FEND;
+   for(size_t i=0;i<=n;i++) {
+      uint8_t c=i?frame[i-1]:cmd;
+      if (c==RR_APRS_KISS_FEND || c==RR_APRS_KISS_FESC) {
+         out[k++]=RR_APRS_KISS_FESC;
+         out[k++]=c==RR_APRS_KISS_FEND?RR_APRS_KISS_TFEND:RR_APRS_KISS_TFESC;
+      } else out[k++]=c;
    }
-   /* Preflight to prevent partially written/invalid packets. */
-   size_t needed = 3;
-   if (cmd == RR_APRS_KISS_FEND || cmd == RR_APRS_KISS_FESC) {
-      needed++;
-   }
-   for (size_t i = 0; i < n; i++) {
-      needed += frame[i] == RR_APRS_KISS_FEND || frame[i] == RR_APRS_KISS_FESC ? 2u : 1u;
-   }
-   if (needed > capacity) {
-      return 0;
-   }
-   size_t j = 0;
-   out[j++] = RR_APRS_KISS_FEND;
-   for (size_t i = 0; i <= n; i++) {
-      uint8_t c = i ? frame[i - 1] : cmd;
-      if (c == RR_APRS_KISS_FEND || c == RR_APRS_KISS_FESC) {
-         out[j++] = RR_APRS_KISS_FESC;
-         out[j++] = c == RR_APRS_KISS_FEND ? RR_APRS_KISS_TFEND : RR_APRS_KISS_TFESC;
-      } else {
-         out[j++] = c;
-      }
-   }
-   out[j++] = RR_APRS_KISS_FEND;
-   return j;
+   out[k++]=RR_APRS_KISS_FEND;
+   return k;
+}
+size_t rr_aprs_kiss_encode(uint8_t cmd,const uint8_t *frame,size_t n,
+                           uint8_t *out,size_t capacity) {
+   return kiss_encode_bounded(cmd,frame,n,out,capacity,RR_APRS_KISS_MAX_FRAME);
+}
+size_t rr_kiss_encode(uint8_t cmd,const uint8_t *frame,size_t n,
+                      uint8_t *out,size_t capacity) {
+   return kiss_encode_bounded(cmd,frame,n,out,capacity,RR_KISS_GENERIC_MAX_FRAME);
 }
 
 /* AX.25 addresses carry shifted ASCII with the seventh octet holding

@@ -5,6 +5,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 #define RR_APRS_KISS_MAX_FRAME 2048u
+/* Packet modems (e.g. MODEM73's 6144-byte OFDM frames) require a larger
+ * bounded KISS stream. APRS retains its original 2 KiB limit and API. */
+#define RR_KISS_GENERIC_MAX_FRAME 8192u
 #define RR_APRS_KISS_FEND 0xc0u
 #define RR_APRS_KISS_FESC 0xdbu
 #define RR_APRS_KISS_TFEND 0xdcu
@@ -24,6 +27,19 @@ void rr_aprs_kiss_feed(rr_aprs_kiss_decoder_t *decoder, const uint8_t *bytes, si
 /* Encodes complete payload incl. KISS command, with standard escaping;
  * returns zero for insufficient output space or oversized frames. */
 size_t rr_aprs_kiss_encode(uint8_t command, const uint8_t *frame, size_t len, uint8_t *out, size_t capacity);
+/* Shared generic decoder with a larger frame cap. Same KISS escaping
+ * semantics as APRS, without assigning AX.25/APRS meaning to payloads. */
+typedef struct {
+   uint8_t buf[RR_KISS_GENERIC_MAX_FRAME];
+   size_t len;
+   bool active,escape,overflow;
+   unsigned dropped;
+} rr_kiss_decoder_t;
+void rr_kiss_reset(rr_kiss_decoder_t *decoder);
+void rr_kiss_feed(rr_kiss_decoder_t *decoder,const uint8_t *bytes,size_t len,
+                  rr_aprs_kiss_frame_fn callback,void *ctx);
+size_t rr_kiss_encode(uint8_t command,const uint8_t *packet,size_t len,
+                      uint8_t *out,size_t capacity);
 /* Convert a received AX.25 UI/APRS payload to a bounded TNC2 text line.
  * Reject non-UI/control or nonprintable frames; never invent a callsign. */
 bool rr_aprs_ax25_ui_text(const uint8_t *frame, size_t len, char *out, size_t capacity);

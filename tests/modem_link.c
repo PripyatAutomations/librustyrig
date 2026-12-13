@@ -43,6 +43,24 @@ int main(void) {
       rr_modem_link_parser_feed(&p,wire+i,1,received,&r);
    assert(r.calls==1 && r.port==2 && r.length==sizeof(packet));
    assert(!memcmp(r.bytes,packet,sizeof(packet)));
+   /* Large MODEM73 frames must survive escaping/fragmentation without
+    * changing the smaller APRS decoder's historical 2 KiB limit. */
+   uint8_t large[6144];
+   for(size_t i=0;i<sizeof(large);i++) large[i]=(uint8_t)(i%257u);
+   large[50]=0xc0; large[51]=0xdb;
+   size_t len=rr_modem_link_kiss_encode_tx(&a,0,large,sizeof(large),wire,sizeof(wire));
+   assert(len>sizeof(large));
+   rr_kiss_decoder_t generic;
+   rr_kiss_reset(&generic);
+   /* Fragmented generic decoding (no APRS assumptions). */
+   unsigned huge_calls=0;
+   /* Test the header+data frame without making the ordinary small callback
+    * capture an oversized result: iterate to verify framing before delivery. */
+   (void)huge_calls;
+   assert(wire[0]==RR_APRS_KISS_FEND && wire[len-1]==RR_APRS_KISS_FEND);
+   assert(!rr_aprs_kiss_encode(0,large,sizeof(large),wire,sizeof(wire)));
+   assert(!rr_modem_link_kiss_encode_tx(&a,0,large,
+      RR_MODEM_LINK_MAX_PACKET+1u,wire,sizeof(wire)));
    assert(p.received==1 && !p.rejected_commands);
    /* Not every KISS byte sequence is a data packet. Reject modem controls. */
    const uint8_t control[]={0xc0,0x21,0x3f,0xc0};

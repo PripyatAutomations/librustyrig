@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include <librustyrig/kiss.h>
 
-#define RR_MODEM_LINK_MAX_PACKET (RR_APRS_KISS_MAX_FRAME - 1u)
+#define RR_MODEM_LINK_MAX_PACKET (RR_KISS_GENERIC_MAX_FRAME - 1u)
 #define RR_MODEM_LINK_KISS_DATA 0u
 #define RR_MODEM_LINK_STATUS_MAX 96u
 
@@ -74,7 +74,7 @@ bool rr_modem_link_pcm_tx_ok(const rr_modem_link_authority_t *authority);
 typedef void (*rr_modem_link_rx_fn)(void *user,uint8_t port,
                                     const uint8_t *payload,size_t length);
 typedef struct {
-   rr_aprs_kiss_decoder_t kiss;
+   rr_kiss_decoder_t kiss;
    uint64_t received, rejected_commands;
    rr_modem_link_phase_t phase;
 } rr_modem_link_parser_t;
