@@ -24,8 +24,9 @@ bool rr_audio_graph_set_input_policy(rr_audio_graph_t *graph, const char *id, rr
 /* Optional typed PCM clocks on the shared graph. Zero means unspecified or
  * absent for the corresponding source/sink side. A processor is the only
  * node allowed to change sample rate. Once declared, every connected PCM
- * edge must match clocks and a path can cross at most one rate converter.
- * Failed changes leave the previous graph intact. */
+ * edge must match clocks. Multiple boundaries are valid when fixed-rate
+ * processing requires them; the separate negotiation planner minimizes
+ * unnecessary conversion. Failed changes leave the prior graph intact. */
 bool rr_audio_graph_set_pcm_rates(rr_audio_graph_t *graph, const char *id, guint32 input_rate_hz, guint32 output_rate_hz);
 void rr_audio_graph_free(rr_audio_graph_t *graph);
 bool rr_audio_graph_add_node(rr_audio_graph_t *graph, const char *id, rr_ag_node_type_t type);
