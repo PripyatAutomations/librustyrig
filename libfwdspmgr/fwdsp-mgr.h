@@ -22,7 +22,7 @@ enum fwdsp_io_type {
 
 enum fwdsp_pipeline_role { FWDSP_ROLE_NONE = 0, FWDSP_ROLE_CODEC, FWDSP_ROLE_PROCESSOR };
 
-enum fwdsp_processor_io { FWDSP_PROCESSOR_IO_BIDIRECTIONAL = 0, FWDSP_PROCESSOR_IO_CAPTURE, FWDSP_PROCESSOR_IO_PLAYBACK, FWDSP_PROCESSOR_IO_RESAMPLE };
+enum fwdsp_processor_io { FWDSP_PROCESSOR_IO_BIDIRECTIONAL = 0, FWDSP_PROCESSOR_IO_CAPTURE, FWDSP_PROCESSOR_IO_PLAYBACK, FWDSP_PROCESSOR_IO_RESAMPLE, FWDSP_PROCESSOR_IO_NATIVE };
 
 typedef void (*fwdsp_processor_output_cb)(const char *name, const void *samples, size_t len, void *user_data);
 /* Encoded frames from client-local TX encoders. The shared manager knows no rrclient connection; its owner forwards frames using negotiated media. */
@@ -175,6 +175,13 @@ extern int fwdsp_codec_stop_channel_immediate(const char *codec, bool is_tx, con
 // Output buffers are borrowed during the callback;
 // callbacks run on the manager/event-loop thread and should return promptly.
 extern bool fwdsp_processor_start(const char *name, const char *pipeline, fwdsp_processor_output_cb output_cb, void *user_data);
+/* Explicit native-clock bidirectional effect processor, for mono/stereo
+ * S16LE 16/44.1/48 kHz inputs and output. Both pipeline caps must
+ * declare the actual PCM clocks. Unlike legacy process mode, no implicit
+ * 16k radio/codec contract is applied; callers must register both ends. */
+extern bool fwdsp_audio_native_processor_start(const char *name, const char *pipeline,
+                                                fwdsp_processor_output_cb output_cb,
+                                                void *user_data);
 extern bool fwdsp_audio_capture_start(const char *name, const char *pipeline, fwdsp_processor_output_cb output_cb, void *user_data);
 extern bool fwdsp_audio_playback_start(const char *name, const char *pipeline);
 /* The rate applies to the physical device boundary. Playback's framed processor-src PCM uses the same rate; capture's framed appsink remains legacy 16 kHz mono
