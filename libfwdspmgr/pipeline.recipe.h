@@ -8,7 +8,8 @@ typedef enum {
    RR_PIPELINE_CAPTURE_MONO,
    RR_PIPELINE_PLAYBACK_STEREO,
    RR_PIPELINE_CAPTURE_STEREO,       /* Native 44.1/48 kHz RX PCM into HQ mixer */
-   RR_PIPELINE_PLAYBACK_MULTICHANNEL /* Native 4/6/8-channel physical output */
+   RR_PIPELINE_PLAYBACK_MULTICHANNEL, /* Native 4/6/8-channel physical output */
+   RR_PIPELINE_CAPTURE_NATIVE_MONO   /* Native 44.1/48k mono PCM; graph owns downstream SRC */
 } rr_pipeline_endpoint_t;
 typedef enum {
    RR_PIPELINE_BACKEND_PULSE = 0,
@@ -18,7 +19,7 @@ typedef enum {
 typedef struct {
    rr_pipeline_endpoint_t endpoint;
    unsigned device_rate_hz;       /* capture-side device hint, playback rate */
-   unsigned pcm_rate_hz;          /* Capture mono=16k; stereo capture/playback=device rate */
+   unsigned pcm_rate_hz;          /* Legacy mono=16k; native capture/playback=device rate */
    unsigned channels;             /* Multichannel playback: 4, 6 or 8; ignored otherwise */
    const char *device;            /* Backend-specific device; NULL = default */
    rr_pipeline_backend_t backend; /* Zero-initialized recipes use Pulse */
