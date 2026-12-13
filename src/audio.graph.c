@@ -372,6 +372,68 @@ bool rr_audio_graph_plan_rates(const rr_audio_graph_snapshot_t *topology,
       if (!masks[edge->src] || !masks[edge->dst])
          return false;
    }
+   /* Assign a whole connected group of rate-flexible processors first.
+    * Independent one-at-a-time optimization gets trapped if two 48k
+    * processors sit between 16k endpoints: neither can flip alone even
+    * though flipping both removes two needless converters. */
+   gboolean visited[RR_AUDIO_GRAPH_MAX_NODES] = {0};
+   for (guint start = 0; start < plan.node_count; start++) {
+      if (!supported_rates[start] || visited[start]) continue;
+      guint queue[RR_AUDIO_GRAPH_MAX_NODES], head = 0, count = 0;
+      queue[count++] = start;
+      visited[start] = TRUE;
+      guint8 common = masks[start];
+      while (head < count) {
+         guint n = queue[head++];
+         common &= masks[n];
+         for (guint e = 0; e < plan.link_count; e++) {
+            const rr_ag_view_link_t *edge = &topology->links[e];
+            if (!planned_pcm_link(edge)) continue;
+            guint other = G_MAXUINT;
+            if (edge->src == n) other = edge->dst;
+            else if (edge->dst == n) other = edge->src;
+            if (other < plan.node_count && supported_rates[other] &&
+                !visited[other]) {
+               visited[other] = TRUE;
+               queue[count++] = other;
+            }
+         }
+      }
+      if (!common) continue; /* Incompatible capabilities need boundary SRC. */
+      const guint32 candidates[] = {48000u, 44100u, 16000u};
+      guint cost_best = G_MAXUINT;
+      guint32 rate_best = 0;
+      for (guint k = 0; k < G_N_ELEMENTS(candidates); k++) {
+         const guint32 rate = candidates[k];
+         if (!(common & planned_mask(rate))) continue;
+         guint cost = 0;
+         for (guint e = 0; e < plan.link_count; e++) {
+            const rr_ag_view_link_t *edge = &topology->links[e];
+            if (!planned_pcm_link(edge)) continue;
+            gboolean a = FALSE, b = FALSE;
+            for (guint m = 0; m < count; m++) {
+               a |= edge->src == queue[m];
+               b |= edge->dst == queue[m];
+            }
+            if (a == b) continue;
+            const guint other = a ? edge->dst : edge->src;
+            guint32 other_rate = plan.node_rate_hz[other];
+            if (b && topology->nodes[other].resampling &&
+                topology->nodes[other].rate_hz &&
+                topology->nodes[other].downstream_rate_hz &&
+                topology->nodes[other].rate_hz != topology->nodes[other].downstream_rate_hz)
+               other_rate = topology->nodes[other].rate_hz;
+            cost += rate != other_rate;
+         }
+         if (cost < cost_best) {
+            cost_best = cost;
+            rate_best = rate;
+         }
+      }
+      if (rate_best)
+         for (guint m = 0; m < count; m++)
+            plan.node_rate_hz[queue[m]] = rate_best;
+   }
    /* Greedy domain coalescing. Iterations monotonically reduce mismatched
     * edge count and never downgrade a fixed-rate node. The initial HQ
     * choice breaks equal-cost ties toward higher fidelity. */
