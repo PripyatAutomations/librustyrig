@@ -86,7 +86,43 @@ static void test_iq_oscillator(void) {
    rr_audio_engine_free(e);
 }
 
+static void test_stream_bus_migration(void) {
+   rr_audio_engine_t *low = rr_audio_engine_new(NULL, NULL);
+   rr_audio_engine_t *hq = rr_audio_engine_new_rate(48000, NULL, NULL);
+   assert(low && hq);
+   const rr_pcm_stream_format_t mono = {16000, 1, RR_PCM_S16LE};
+   const rr_pcm_stream_format_t stereo = {48000, 2, RR_PCM_S16LE};
+   assert(rr_audio_engine_add_stream_format(low, "effect.a", &mono));
+   assert(rr_audio_engine_add_stream_format(low, "effect.b", &stereo));
+   assert(rr_audio_engine_route(low, "effect.a", 'L'));
+   assert(rr_audio_engine_input_gain(low, "effect.a", 0, -6.));
+   const char *ids[] = {"effect.a", "effect.b"};
+   /* A destination collision rejects the entire chain. */
+   assert(rr_audio_engine_add_stream_format(hq, "effect.b", &stereo));
+   assert(!rr_audio_engine_migrate_streams(low, hq, ids, 2));
+   assert(find_stream(low, "effect.a") && find_stream(low, "effect.b"));
+   assert(find_stream(hq, "effect.b") && !find_stream(hq, "effect.a"));
+   rr_audio_engine_remove_stream(hq, "effect.b");
+   const char *duplicate[] = {"effect.a", "effect.a"};
+   assert(!rr_audio_engine_migrate_streams(low, hq, duplicate, 2));
+   assert(rr_audio_engine_migrate_streams(low, hq, ids, 2));
+   assert(!find_stream(low, "effect.a") && !find_stream(low, "effect.b"));
+   rr_audio_stream_status_t state = {0};
+   assert(rr_audio_engine_stream_status(hq, "effect.a", &state));
+   assert(state.mixer_rate_hz == 48000 && state.resampling && state.route == 'L');
+   assert(fabs(rr_audio_engine_input_gain_get(hq, "effect.a", 0) - (-6.)) < 1e-5);
+   assert(rr_audio_engine_stream_status(hq, "effect.b", &state));
+   assert(!state.resampling && state.mixer_rate_hz == 48000);
+   /* Moving back recreates only the actually needed 48->16 converter. */
+   assert(rr_audio_engine_migrate_streams(hq, low, ids, 2));
+   assert(rr_audio_engine_stream_status(low, "effect.a", &state) && !state.resampling);
+   assert(rr_audio_engine_stream_status(low, "effect.b", &state) && state.resampling);
+   rr_audio_engine_free(low);
+   rr_audio_engine_free(hq);
+}
+
 int main(void) {
+   test_stream_bus_migration();
    test_iq_oscillator();
    rr_audio_engine_t *engine = rr_audio_engine_new(NULL, NULL);
    assert(engine && rr_audio_engine_add_stream(engine, "receiver-a"));
