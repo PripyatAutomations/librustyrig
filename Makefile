@@ -116,6 +116,8 @@ check test: test-directory-schema test-modem-link libfwdspmgr.so fwdsp-worker
 	./build/test-audio-engine-buffer
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) -o build/test-audio-fanout tests/audio_fanout.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
 	./build/test-audio-fanout
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) -o build/test-audio-rate-plan tests/audio_rate_plan.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
+	./build/test-audio-rate-plan
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-audio-processors tests/audio_processors.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) -lm
 	./build/test-audio-processors
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) -o build/test-script-pcm tests/script_pcm.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
