@@ -15,9 +15,14 @@ struct rr_ag_rate_transition {
    rr_ag_rate_release_processor_fn release_processor;
    gpointer prepare_user;
    gboolean published;
+   gint refs; /* A published executor retains its own lifetime reference. */
 };
+rr_ag_rate_transition_t *rr_audio_graph_rate_transition_ref(rr_ag_rate_transition_t *tx) {
+   if (tx) g_atomic_int_inc(&tx->refs);
+   return tx;
+}
 void rr_audio_graph_rate_transition_free(rr_ag_rate_transition_t *tx) {
-   if (!tx) return;
+   if (!tx || !g_atomic_int_dec_and_test(&tx->refs)) return;
    for (guint i = 0; i < RR_AUDIO_GRAPH_MAX_NODES; i++) {
       if (tx->processors[i] && tx->release_processor)
          tx->release_processor(tx->processors[i], tx->prepare_user);
@@ -37,6 +42,7 @@ rr_ag_rate_transition_t *rr_audio_graph_rate_transition_prepare(
    if (!topology || !supported_rates || (!!prepare_processor != !!release_processor))
       return NULL;
    rr_ag_rate_transition_t *tx = g_new0(rr_ag_rate_transition_t, 1);
+   tx->refs = 1;
    tx->compiled = g_new0(rr_audio_graph_snapshot_t, 1);
    tx->release_processor = release_processor;
    tx->prepare_user = user;

@@ -674,6 +674,101 @@ bool rr_audio_engine_stream_status(rr_audio_engine_t *e, const char *id, rr_audi
    return s != NULL;
 }
 
+
+/* Move an entire stream set between mixer clock domains under one
+ * two-engine critical section. The caller must hold its graph/producer edit
+ * gate so a dispatch cannot race an epoch switch. No allocation, DSP
+ * construction, or callback is performed while either mixer lock is held. */
+bool rr_audio_engine_migrate_streams_formats(rr_audio_engine_t *from, rr_audio_engine_t *to,
+                                             const char *const *ids,
+                                             const rr_pcm_stream_format_t *formats,
+                                             size_t count) {
+   if (!from || !to || from == to || !ids || !count || count > 1024)
+      return false;
+   typedef struct {
+      rr_pcm_stream_format_t format;
+      rr_pcm_stream_format_t original;
+      float *fir;
+   } staged_t;
+   staged_t *staged = g_try_new0(staged_t, count);
+   if (!staged) return false;
+   bool ok = true;
+   /* Probe immutable-by-contract formats, then stage the destination FIR
+    * outside the mixer locks. Revalidate all formats before committing. */
+   for (size_t i = 0; i < count && ok; i++) {
+      if (!ids[i] || !*ids[i]) { ok = false; break; }
+      for (size_t j = 0; j < i; j++)
+         if (!strcmp(ids[i], ids[j])) { ok = false; break; }
+      if (!ok || !rr_audio_engine_stream_format(from, ids[i], &staged[i].original)) {
+         ok = false;
+         break;
+      }
+      staged[i].format = formats ? formats[i] : staged[i].original;
+      if (!rr_pcm_stream_format_valid(&staged[i].format)) {
+         ok = false;
+         break;
+      }
+      if (staged[i].format.sample_rate_hz != to->sample_rate_hz) {
+         staged[i].fir = converter_coefficients(staged[i].format.sample_rate_hz,
+                                                to->sample_rate_hz);
+         if (!staged[i].fir) ok = false;
+      }
+   }
+   if (ok) {
+      /* Stable total ordering prevents two simultaneous reverse migrations
+       * from deadlocking; callbacks are always invoked after unlock. */
+      rr_audio_engine_t *first = (uintptr_t)from < (uintptr_t)to ? from : to;
+      rr_audio_engine_t *second = first == from ? to : from;
+      g_mutex_lock(&first->lock);
+      g_mutex_lock(&second->lock);
+      for (size_t i = 0; i < count; i++) {
+         stream_t *s = find_stream(from, ids[i]);
+         if (!s || find_stream(to, ids[i]) ||
+             s->source_format.sample_rate_hz != staged[i].original.sample_rate_hz ||
+             s->source_format.channels != staged[i].original.channels ||
+             s->source_format.format != staged[i].original.format) {
+            ok = false;
+            break;
+         }
+      }
+      if (ok) {
+         for (size_t i = 0; i < count; i++) {
+            stream_t **slot = &from->streams;
+            while (*slot && strcmp((*slot)->id, ids[i]))
+               slot = &(*slot)->next;
+            stream_t *s = *slot;
+            *slot = s->next;
+            float *old_fir = s->fir;
+            s->fir = staged[i].fir;
+            s->source_format = staged[i].format;
+            staged[i].fir = old_fir; /* free old filters after unlock */
+            /* The queued audio belongs to the old mixer clock. Never
+             * replay it at the new clock or reuse incompatible FIR state. */
+            s->head = s->count = 0;
+            s->received = 0;
+            s->source_position = 0.;
+            memset(s->history, 0, sizeof(s->history));
+            s->primed = s->ever_primed = s->starved = s->finishing = false;
+            s->fade_in = 0;
+            s->fanout_capture = NULL;
+            s->fanout_count = s->fanout_limit = 0;
+            s->next = to->streams;
+            to->streams = s;
+         }
+      }
+      g_mutex_unlock(&second->lock);
+      g_mutex_unlock(&first->lock);
+   }
+   for (size_t i = 0; i < count; i++) g_free(staged[i].fir);
+   g_free(staged);
+   return ok;
+}
+
+bool rr_audio_engine_migrate_streams(rr_audio_engine_t *from, rr_audio_engine_t *to,
+                                     const char *const *ids, size_t count) {
+   return rr_audio_engine_migrate_streams_formats(from, to, ids, NULL, count);
+}
+
 void rr_audio_engine_remove_stream(rr_audio_engine_t *e, const char *id) {
    if (!e || !id) {
       return;

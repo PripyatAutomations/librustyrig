@@ -246,6 +246,12 @@ typedef void (*rr_ag_rate_release_processor_fn)(gpointer prepared, gpointer user
 typedef bool (*rr_ag_rate_publish_fn)(const rr_audio_graph_snapshot_t *compiled,
                                       const rr_ag_rate_transition_t *transition,
                                       gpointer user);
+/* The caller owns one reference. A successful publication callback must
+ * retain another reference for its executor before returning TRUE, then
+ * release it only after every in-flight PCM callback has left that epoch.
+ * A failed publication must not retain any new reference. This controls
+ * lifetime, not quiescence: the host still performs the atomic swap. */
+rr_ag_rate_transition_t *rr_audio_graph_rate_transition_ref(rr_ag_rate_transition_t *transition);
 rr_ag_rate_transition_t *rr_audio_graph_rate_transition_prepare(
    const rr_audio_graph_snapshot_t *topology,
    const guint8 supported_rates[RR_AUDIO_GRAPH_MAX_NODES],
