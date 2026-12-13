@@ -83,6 +83,33 @@ bool rr_modem_link_status_feed(rr_modem_link_status_t *status,
    return accepted;
 }
 
+void rr_modem_link_status_stream_init(rr_modem_link_status_stream_t *stream) {
+   if (stream) memset(stream,0,sizeof(*stream));
+}
+void rr_modem_link_status_stream_feed(rr_modem_link_status_stream_t *stream,
+    rr_modem_link_status_t *status,const char *bytes,size_t length) {
+   if (!stream || !status || (!bytes && length)) return;
+   for (size_t i=0;i<length;i++) {
+      const char ch=bytes[i];
+      if (ch=='\n') {
+         if (!stream->discarding) {
+            size_t n=stream->used;
+            if (n && stream->line[n-1]=='\r') --n;
+            (void)rr_modem_link_status_feed(status,stream->line,n);
+         }
+         stream->used=0;
+         stream->discarding=false;
+      } else if (!stream->discarding) {
+         if (stream->used==RR_MODEM_LINK_STATUS_MAX) {
+            stream->discarding=true;
+            stream->discarded++;
+            status->rejected++;
+            stream->used=0;
+         } else stream->line[stream->used++]=ch;
+      }
+   }
+}
+
 bool rr_modem_link_ptt_request_ok(const rr_modem_link_authority_t *a) {
    return a && a->engine_tx_reviewed && a->operator_enabled &&
           a->audio_tx_wired && a->ptt_wired;
