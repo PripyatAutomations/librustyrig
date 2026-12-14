@@ -612,6 +612,29 @@ static void autonotch_test(void) {
    for (unsigned i = 0; i < 320; i++) assert(fabsf(out[i] - in[i]) < 1e-5f);
 }
 
+/* A corrupt IIR history must not latch the entire downstream voice path
+ * into silence.  The next broadband PCM frame must be forwarded. */
+static void autonotch_corrupt_state_failopen_test(void) {
+   rr_audio_autonotch_t notch;
+   rr_audio_autonotch_init(&notch);
+   float input[320], output[320];
+   for (unsigned i=0; i<320; i++)
+      input[i]=.15f*sinf(6.2831853f*720.f*(float)i/16000.f);
+   rr_audio_notch_track_t *t=&notch.tracks[0];
+   t->hz=1000.f;
+   t->mode=2;
+   t->hold_frames=16000;
+   t->blend=1.f;
+   t->b0=1.f;t->b1=-1.f;t->b2=1.f;
+   t->a1=-1.f;t->a2=.9f;
+   t->z1=INFINITY;
+   rr_audio_autonotch_process(&notch,input,output,320,60.f);
+   for(unsigned i=0;i<320;i++) {
+      assert(isfinite(output[i]));
+      assert(fabsf(output[i]-input[i])<1e-5f);
+   }
+   assert(t->hold_frames==0 && t->blend==0.f);
+}
 static void tone_detector_test(void) {
    static rr_audio_tone_detector_t d;
    float pcm[960];
@@ -692,6 +715,7 @@ int main(void) {
    shared_stereo_comfort_test();
    limiter_test();
    autonotch_test();
+   autonotch_corrupt_state_failopen_test();
    puts("PASS: audio gate, squelch, A/B switch, speech and adaptive CW notch");
    return 0;
 }

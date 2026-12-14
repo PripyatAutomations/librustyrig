@@ -656,12 +656,30 @@ void rr_audio_autonotch_process(rr_audio_autonotch_t *n,const float *in,float *o
          const float target=t->hold_frames && enabled && depth>0.f ? 1.f:0.f;
          t->blend+=(target-t->blend)*(target>t->blend ? .00623f:.00178f);
          if(t->blend<.00001f) continue;
+         /* A bad coefficient/history must never poison every subsequent
+          * PCM frame. Retire the offending track and pass the original
+          * sample through, rather than letting NaNs latch a silent chain. */
          const float notch=t->b0*filtered+t->z1;
-         t->z1=t->b1*filtered-t->a1*notch+t->z2;
-         t->z2=t->b2*filtered-t->a2*notch;
+         const float z1=t->b1*filtered-t->a1*notch+t->z2;
+         const float z2=t->b2*filtered-t->a2*notch;
+         if(!isfinite(notch) || !isfinite(z1) || !isfinite(z2) ||
+            fabsf(notch)>16.f || fabsf(z1)>16.f || fabsf(z2)>16.f) {
+            t->z1=t->z2=0.f;
+            t->hold_frames=0;
+            t->blend=0.f;
+            filtered=input;
+            continue;
+         }
+         t->z1=z1;t->z2=z2;
          filtered+=t->blend*(1.f-dry)*(notch-filtered);
+         if(!isfinite(filtered)) {
+            t->z1=t->z2=0.f;
+            t->hold_frames=0;
+            t->blend=0.f;
+            filtered=input;
+         }
       }
-      out[i]=bounded(filtered,-1.f,1.f);
+      out[i]=isfinite(filtered)?bounded(filtered,-1.f,1.f):input;
    }
    /* Legacy status for existing scripts/inspector clients. */
    n->active_count=0;n->hold_frames=0;n->blend=0.f;n->frequency_hz=0.f;
