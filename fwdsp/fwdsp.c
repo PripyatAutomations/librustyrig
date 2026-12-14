@@ -910,6 +910,18 @@ static bool processor_pcm_caps_rate(GstCaps *caps, bool native_rate, bool stereo
           (native_rate || rate == 16000 || channels == 2);
 }
 
+/* A capture -R selection is the actual PCM contract of the pipe, not
+ * merely a hardware hint. Reject a pipeline that delivers samples at a
+ * different clock instead of silently mislabeling framed PCM. */
+static bool processor_pcm_capture_rate_matches(GstCaps *caps) {
+   if (processor_io_mode != PCM_PROCESSOR_MODE_CAPTURE || !processor_device_rate_hz)
+      return true;
+   if (!caps || gst_caps_get_size(caps) != 1) return false;
+   gint actual = 0;
+   return gst_structure_get_int(gst_caps_get_structure(caps, 0), "rate", &actual) &&
+          actual == (gint)processor_device_rate_hz;
+}
+
 static bool processor_pcm_caps(GstCaps *caps, bool resampler_output) {
    return processor_pcm_caps_rate(caps, resampler_output, false);
 }
@@ -1397,8 +1409,13 @@ static void run_loop(struct audio_config *cfg) {
                if (buffer && gst_buffer_map(buffer, &map, GST_MAP_READ)) {
                   bool output_ok = true;
 
-                  if (processor_mode && (!processor_pcm_caps_rate(gst_sample_get_caps(sample), processor_io_mode == PCM_PROCESSOR_MODE_RESAMPLE || processor_io_mode == PCM_PROCESSOR_MODE_NATIVE,
-                                                                  processor_io_mode == PCM_PROCESSOR_MODE_BIDIRECTIONAL || processor_io_mode == PCM_PROCESSOR_MODE_NATIVE) ||
+                  if (processor_mode && (!processor_pcm_caps_rate(gst_sample_get_caps(sample),
+                                            processor_io_mode == PCM_PROCESSOR_MODE_RESAMPLE ||
+                                            processor_io_mode == PCM_PROCESSOR_MODE_NATIVE ||
+                                            (processor_io_mode == PCM_PROCESSOR_MODE_CAPTURE && processor_device_rate_hz),
+                                            processor_io_mode == PCM_PROCESSOR_MODE_BIDIRECTIONAL ||
+                                            processor_io_mode == PCM_PROCESSOR_MODE_NATIVE) ||
+                                         !processor_pcm_capture_rate_matches(gst_sample_get_caps(sample)) ||
                                          (map.size & 1U) != 0)) {
                      Log(LOG_CRIT, "fwdsp", "Audio pipeline %s produced unsupported S16LE output", processor_name);
                      output_ok = false;

@@ -215,10 +215,30 @@ with tempfile.TemporaryDirectory() as temp:
             f"HQ device PCM payload was changed by -R {rate}")
         hq_path.unlink()
 
-    # Capture uses the device clock before downsampling to legacy 16 kHz.
-    # The framed appsink must never start emitting 44.1 kHz radio PCM.
-    hq_capture = (
-        "audiotestsrc num-buffers=1 samplesperbuffer=882 do-timestamp=true ! "
+    # A native-rate capture contract MUST emit native-rate PCM. Legacy
+    # 16k capture remains available when -R is not selected; the caller's
+    # visible graph resampler is then responsible for any rate conversion.
+    for rate in (44100, 48000):
+        native_capture = (
+            "audiotestsrc num-buffers=1 samplesperbuffer=960 do-timestamp=true ! "
+            "audioconvert ! "
+            "capsfilter name=processor-device-caps caps=audio/x-raw,rate=48000 ! "
+            "audioresample ! "
+            f"audio/x-raw,format=S16LE,rate={rate},channels=1,layout=interleaved ! "
+            "appsink name=processor-sink emit-signals=false sync=false "
+            "max-buffers=8 drop=false"
+        )
+        result = run_fwdsp(work, config, native_capture, mode="capture", device_rate=rate)
+        assert len(result.stdout) >= 4, f"native {rate} Hz capture had no PCM"
+        pcm_bytes = int.from_bytes(result.stdout[:4], "big")
+        assert pcm_bytes > 0 and pcm_bytes % 2 == 0, (rate, pcm_bytes)
+
+    # A configuration that advertises a native-rate endpoint but still
+    # emits legacy 16k PCM must be refused rather than clocked at 48k.
+    legacy_capture = (
+        # Live multi-buffer source ensures appsink is actually sampled before
+        # EOS. A one-buffer non-live source can finish before the poll loop.
+        "audiotestsrc is-live=true num-buffers=8 samplesperbuffer=960 do-timestamp=true ! "
         "audioconvert ! "
         "capsfilter name=processor-device-caps caps=audio/x-raw,rate=48000 ! "
         "audioresample ! "
@@ -226,10 +246,15 @@ with tempfile.TemporaryDirectory() as temp:
         "appsink name=processor-sink emit-signals=false sync=false "
         "max-buffers=8 drop=false"
     )
-    result = run_fwdsp(work, config, hq_capture, mode="capture",
-                       device_rate=44100)
-    assert len(result.stdout) >= 4, "HQ capture produced no legacy PCM"
-    assert int.from_bytes(result.stdout[:4], "big") % 2 == 0
+    result = run_fwdsp(work, config, legacy_capture, mode="capture")
+    assert len(result.stdout) >= 4, "legacy capture failed its 16k PCM contract"
+    mismatched = subprocess.run(
+        [str(root / "fwdsp-worker"), "-f", str(work / "processor.cfg"),
+         "-T", "-M", "capture", "-R", "48000", "-p", legacy_capture],
+        capture_output=True, env=env, cwd=work, timeout=10)
+    assert b"produced unsupported S16LE output" in mismatched.stderr, (
+        "wrong-rate native capture was accepted", mismatched.stderr.decode(errors="replace"))
+    assert not mismatched.stdout, "wrong-rate capture leaked PCM frames"
 
     # Device rate arguments are never accepted for ordinary codec/transform
     # workers, or silently ignored when the required capsfilter is missing.
