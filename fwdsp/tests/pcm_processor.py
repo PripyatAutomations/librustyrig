@@ -236,7 +236,9 @@ with tempfile.TemporaryDirectory() as temp:
     # A configuration that advertises a native-rate endpoint but still
     # emits legacy 16k PCM must be refused rather than clocked at 48k.
     legacy_capture = (
-        "audiotestsrc num-buffers=1 samplesperbuffer=960 do-timestamp=true ! "
+        # Live multi-buffer source ensures appsink is actually sampled before
+        # EOS. A one-buffer non-live source can finish before the poll loop.
+        "audiotestsrc is-live=true num-buffers=8 samplesperbuffer=960 do-timestamp=true ! "
         "audioconvert ! "
         "capsfilter name=processor-device-caps caps=audio/x-raw,rate=48000 ! "
         "audioresample ! "
