@@ -475,22 +475,15 @@ void fwdsp_reap_children(void) {
 #endif
          }
 
-         /* Never call user handlers for deliberate teardown or clean exits.
-          * Copy the identity before destroy resets the reusable slot. */
+         /* A zero exit status is not evidence that the chain is still
+          * delivering PCM. Only an explicit owner stop is expected. */
          if (fwdsp_slot_active(sp) && !sp->destroying && worker_failure_callback) {
-#ifdef _WIN32
-            const bool failed = (((unsigned)status >> 8) & 255u) != 0;
-#else
-            const bool failed = WIFSIGNALED(status) || !WIFEXITED(status) || WEXITSTATUS(status) != 0;
-#endif
-            if (failed) {
-               char qualified[96];
-               if (sp->role == FWDSP_ROLE_PROCESSOR)
-                  snprintf(qualified, sizeof(qualified), "%s.%s", sp->processor_namespace, sp->processor_name);
-               else
-                  snprintf(qualified, sizeof(qualified), "%.4s.%s", sp->pl_id, sp->is_tx ? "tx" : "rx");
-               worker_failure_callback(qualified, status, worker_failure_user);
-            }
+            char qualified[96];
+            if (sp->role == FWDSP_ROLE_PROCESSOR)
+               snprintf(qualified, sizeof(qualified), "%s.%s", sp->processor_namespace, sp->processor_name);
+            else
+               snprintf(qualified, sizeof(qualified), "%.4s.%s", sp->pl_id, sp->is_tx ? "tx" : "rx");
+            worker_failure_callback(qualified, status, worker_failure_user);
          }
          if (on_fwdsp_exit) {
             on_fwdsp_exit(sp, status);
