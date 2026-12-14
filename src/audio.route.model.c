@@ -1167,14 +1167,10 @@ bool rr_audio_route_document_add_virtual_sound(rr_audio_route_document_t *doc, c
 }
 rr_audio_route_state_t rr_audio_route_document_state(const rr_audio_route_document_t *doc, const char *rig_uuid) {
    if (!doc) {
-      return (rr_audio_route_state_t){.remote_rx = true,
-                                      .serial_rx = true,
-                                      .capture_to_rx = true,
-                                      .tx_playback = true,
-                                      .playback_to_device = true,
-                                      .modem_input_enabled = true,
-                                      .ptt_control_enabled = true,
-                                      .talkback_to_codec = true,
+      /* An absent graph is not permission to enable any PCM connection.
+       * The server wrapper provides explicit non-audio defaults while the
+       * first routing document is being loaded. */
+      return (rr_audio_route_state_t){.ptt_control_enabled = true,
                                       .remote_gain_percent = 100,
                                       .serial_gain_percent = 100};
    }
