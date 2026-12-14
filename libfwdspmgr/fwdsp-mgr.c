@@ -257,6 +257,12 @@ static bool fwdsp_spawn_permitted(const struct fwdsp_subproc *sp) {
 
 extern const char *config_file; // librustyaxe/config.c
 static fwdsp_exit_cb_t on_fwdsp_exit = NULL;
+static fwdsp_worker_failure_cb worker_failure_callback;
+static void *worker_failure_user;
+void fwdsp_set_worker_failure_callback(fwdsp_worker_failure_cb cb, void *user) {
+   worker_failure_callback = cb;
+   worker_failure_user = user;
+}
 extern time_t now;
 
 /* Local subprocess descriptors are not network transports. They use the reusable GLib fd reactor directly, independently of WebSocket/TLS. */
@@ -469,6 +475,23 @@ void fwdsp_reap_children(void) {
 #endif
          }
 
+         /* Never call user handlers for deliberate teardown or clean exits.
+          * Copy the identity before destroy resets the reusable slot. */
+         if (fwdsp_slot_active(sp) && !sp->destroying && worker_failure_callback) {
+#ifdef _WIN32
+            const bool failed = (((unsigned)status >> 8) & 255u) != 0;
+#else
+            const bool failed = WIFSIGNALED(status) || !WIFEXITED(status) || WEXITSTATUS(status) != 0;
+#endif
+            if (failed) {
+               char qualified[96];
+               if (sp->role == FWDSP_ROLE_PROCESSOR)
+                  snprintf(qualified, sizeof(qualified), "%s.%s", sp->processor_namespace, sp->processor_name);
+               else
+                  snprintf(qualified, sizeof(qualified), "%.4s.%s", sp->pl_id, sp->is_tx ? "tx" : "rx");
+               worker_failure_callback(qualified, status, worker_failure_user);
+            }
+         }
          if (on_fwdsp_exit) {
             on_fwdsp_exit(sp, status);
          }
