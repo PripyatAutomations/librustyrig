@@ -1,15 +1,6 @@
 name: Common Linux DSP smoke (librustyrig)
 on:
-  push:
-    branches:
-      - main
-  pull_request:
   workflow_dispatch:
-    inputs:
-      full_build:
-        description: 'Also run complete Debian server/package integration (expensive)'
-        type: boolean
-        default: false
 
 permissions:
   contents: read

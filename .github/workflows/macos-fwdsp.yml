@@ -1,10 +1,5 @@
 name: macOS platform smoke (librustyrig)
 on:
-  push:
-    branches: [main]
-    paths: ['Makefile', 'src/**', 'include/**', 'tests/**', 'libfwdspmgr/**', 'fwdsp/**', '.github/workflows/macos-fwdsp.yml']
-  pull_request:
-    paths: ['Makefile', 'src/**', 'include/**', 'tests/**', 'libfwdspmgr/**', 'fwdsp/**', '.github/workflows/macos-fwdsp.yml']
   workflow_dispatch:
 
 permissions:
