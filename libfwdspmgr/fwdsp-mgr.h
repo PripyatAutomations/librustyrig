@@ -84,6 +84,14 @@ typedef struct {
 } fwdsp_worker_stats_t;
 /* Call on the manager/core thread. Frontends receive copied snapshots via core events, never by reading fwdsp instances directly. */
 size_t fwdsp_stats_snapshot(fwdsp_worker_stats_t *out, size_t capacity);
+/* Supervisor notification for an unexpected worker exit. Delivered on the
+ * manager/reactor thread before the slot is destroyed. The name is a
+ * qualified processor identity (src.*, sink.*, proc.*, recode.*), or a
+ * codec direction (ABCD.rx / ABCD.tx). Borrowed only for this callback.
+ * Clients must fail closed for TX/PTT and schedule graph reconciliation
+ * outside the callback; no restart is performed here. */
+typedef void (*fwdsp_worker_failure_cb)(const char *name, int status, void *user);
+void fwdsp_set_worker_failure_callback(fwdsp_worker_failure_cb cb, void *user);
 
 struct fwdsp_subproc {
    subproc_t process;
