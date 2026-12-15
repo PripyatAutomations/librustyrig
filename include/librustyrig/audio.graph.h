@@ -79,9 +79,9 @@ bool rr_audio_graph_add_numeric_link(rr_audio_graph_t *graph, const char *source
 bool rr_audio_graph_set_health(rr_audio_graph_t *graph, const char *id, rr_ag_health_t health);
 bool rr_audio_graph_set_route(rr_audio_graph_t *graph, const char *id, char route);
 /* Resolve a listener mix request into an existing, executable PCM bus.
- * 16 kHz sources requested on local.mix.rx.hq traverse local.mix.rx.16 -> local.resample.rx.hq ->
+ * 16 kHz sources requested on local.mix.rx.hq traverse local.mix.rx.lq -> local.resample.rx.hq ->
  * local.mix.rx.hq (the configured HQ output clock). There is currently no reverse
- * HQ-to-local.mix.rx.16 conversion; a NULL result means an unsupported route.
+ * HQ-to-local.mix.rx.lq conversion; a NULL result means an unsupported route.
  * This only resolves listening buses, not TX transport or LV2 inputs. */
 const char *rr_audio_graph_listen_bus(unsigned downstream_rate_hz, const char *requested_mixer);
 /* Resolve one selected input; NULL means muted/no usable route. The BYPASS input is only selected when the normal source is FAILED, never mixed with it. */
@@ -141,7 +141,7 @@ typedef struct {
 } rr_ag_view_node_t;
 /* Stable textual PCM pin identity. The graph stores a channel mask and
  * direction, never a fictitious stereo wire. Display captions may simply
- * say AUDIO; scripts and other frontends use e.g. local.mix.rx.16/input.left.
+ * say AUDIO; scripts and other frontends use e.g. local.mix.rx.lq/input.left.
  * Typed/plugin ports keep their separately registered socket IDs. */
 static inline gboolean rr_audio_graph_pcm_port_address(
    const rr_ag_view_node_t *node,gboolean output,unsigned channel,
