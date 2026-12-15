@@ -117,6 +117,10 @@ typedef struct {
 } rr_audio_notch_track_t;
 typedef struct {
    float window[320];
+   /* Prepared once at init; never evaluate trig functions from the PCM
+    * acquisition callback's 20 ms detection loop. */
+   float hann[320];
+   float goertzel_coeff[61];
    unsigned window_count;
    unsigned candidate_bin, candidate_frames; /* legacy diagnostic fields */
    unsigned cadence_bursts, cadence_off_frames;

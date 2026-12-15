@@ -465,6 +465,10 @@ void rr_audio_autonotch_init(rr_audio_autonotch_t *n) {
    n->carrier_detect_ms=400.f;
    n->max_cw=4;
    n->max_carriers=2;
+   for(unsigned i=0;i<AN_WIN;i++)
+      n->hann[i]=.5f-.5f*cosf(6.283185307179586f*i/(AN_WIN-1));
+   for(unsigned bin=7;bin<=60;bin++)
+      n->goertzel_coeff[bin]=2.f*cosf(6.283185307179586f*bin/AN_WIN);
 }
 static void autonotch_seen(rr_audio_autonotch_t *n,float hz,bool strong,float peak_power) {
    rr_audio_notch_track_t *t=NULL;
@@ -540,9 +544,9 @@ static void autonotch_detect(rr_audio_autonotch_t *n) {
    float total=0.f;
    float weighted[AN_WIN];
    for(unsigned i=0;i<AN_WIN;i++)
-      weighted[i]=n->window[i]*(.5f-.5f*cosf(6.283185307179586f*i/(AN_WIN-1)));
+      weighted[i]=n->window[i]*n->hann[i];
    for(unsigned bin=7;bin<=60;bin++) {
-      const float coeff=2.f*cosf(6.283185307179586f*bin/AN_WIN);
+      const float coeff=n->goertzel_coeff[bin];
       float q0=0.f,q1=0.f,q2=0.f;
       for(unsigned i=0;i<AN_WIN;i++) {
          q0=weighted[i]+coeff*q1-q2;q2=q1;q1=q0;
