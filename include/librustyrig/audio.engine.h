@@ -1,10 +1,8 @@
-//      This is part of rustyrig-fw. https://github.com/pripyatautomations/rustyrig-fw
-//
 // SPDX-License-Identifier: GPL-2.0-only
 /* RustyRig client audio clock and PCM engine. No GTK or GStreamer dependencies. The output callback runs on the audio thread and must not access GTK or
  * unsynchronized fwdsp registry state. */
-#ifndef RRCLIENT_AUDIO_ENGINE_H
-#define RRCLIENT_AUDIO_ENGINE_H
+#ifndef LIBRUSTYRIG_AUDIO_ENGINE_H
+#define LIBRUSTYRIG_AUDIO_ENGINE_H
 #include <glib.h>
 #include <stdint.h>
 #include <stdbool.h>
