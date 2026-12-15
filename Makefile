@@ -85,6 +85,14 @@ endif
 endif
 
 # Portable self-contained packet/TNC contract regression (no DSP dependencies).
+.PHONY: test-graph-rename
+test-graph-rename: $(LIB)
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -Iinclude $(GRAPH_CFLAGS) \
+		tests/audio_graph_rename.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) \
+		$(GRAPH_LIBS) -o build/test-graph-rename
+	./build/test-graph-rename
+
 .PHONY: test-modem-link
 test-modem-link:
 	@mkdir -p build
@@ -107,7 +115,7 @@ test-directory-schema: $(LIB)
 	  $(shell $(PKG_CONFIG) --libs glib-2.0 librustyaxe)
 	./build/test-directory-public
 
-check test: test-directory-schema test-modem-link libfwdspmgr.so fwdsp-worker
+check test: test-directory-schema test-modem-link test-graph-rename libfwdspmgr.so fwdsp-worker
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-iq tests/iq.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
 	./build/test-iq
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-aprs-kiss tests/aprs_kiss.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
