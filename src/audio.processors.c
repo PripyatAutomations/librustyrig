@@ -470,7 +470,7 @@ void rr_audio_autonotch_init(rr_audio_autonotch_t *n) {
    for(unsigned bin=7;bin<=60;bin++)
       n->goertzel_coeff[bin]=2.f*cosf(6.283185307179586f*bin/AN_WIN);
 }
-static void autonotch_seen(rr_audio_autonotch_t *n,float hz,bool strong,bool isolated,float peak_power) {
+static void autonotch_seen(rr_audio_autonotch_t *n,float hz,bool strong,float peak_power) {
    rr_audio_notch_track_t *t=NULL;
    for(unsigned i=0;i<RR_AUDIO_AUTONOTCH_TRACKS;i++) {
       rr_audio_notch_track_t *v=&n->tracks[i];
@@ -507,10 +507,6 @@ static void autonotch_seen(rr_audio_autonotch_t *n,float hz,bool strong,bool iso
    unsigned mode=0;
    const unsigned cw_windows=(unsigned)ceilf(bounded(n->cw_detect_ms,40.f,2000.f)/20.f);
    const unsigned carrier_windows=(unsigned)ceilf(bounded(n->carrier_detect_ms,100.f,10000.f)/20.f);
-   /* A short, spectrally isolated beep must be attenuated on its FIRST
-    * appearance, not after two CW bursts or 400 ms of steady carrier.
-    * Keep the long acquisition window for less distinctive tones. */
-   if(n->cw_enabled && isolated && t->on_windows>=cw_windows) mode=1;
    if(n->cw_enabled && t->bursts>=2 && t->on_windows>=cw_windows) mode=1;
    if(n->carrier_enabled && strong && t->steady_windows>=carrier_windows) mode=2;
    /* Remembered notch needs two consecutive windows at the same pitch,
@@ -563,18 +559,32 @@ static void autonotch_detect(rr_audio_autonotch_t *n) {
       t->observed=false;
       if(t->hz>0.f && t->age_windows<AN_HISTORY_WINDOWS) t->age_windows++;
    }
-   /* Local maxima allow several simultaneous carriers. Adjacent Goertzel
-    * bins are one spectral lobe, never separate notches. */
+   /* Unrecognized tones require strong evidence and repeated CW cadence.
+    * Once a CW carrier is learned, a weak recurrence at that same pitch
+    * can refresh the existing notch without competing with new peaks.
+    * Noise alone must not refresh the track. */
    if(total>.00001f) {
       for(unsigned bin=7;bin<=60;bin++) {
          const float peak=powers[bin];
          const float left=bin>7 ? powers[bin-1] : 0.f;
          const float right=bin<60 ? powers[bin+1] : 0.f;
-         if(peak<=left || peak<right || peak<.07f*total || peak<.001f)
-            continue;
+         if(peak<=left || peak<right) continue;
+         bool learned=false;
+         for(unsigned j=0;j<RR_AUDIO_AUTONOTCH_TRACKS;j++) {
+            const rr_audio_notch_track_t *t=&n->tracks[j];
+            if(t->mode==1 && t->hz>0.f &&
+               t->age_windows<AN_HISTORY_WINDOWS &&
+               fabsf(t->hz-50.f*bin)<=36.f) {
+               learned=true;
+               break;
+            }
+         }
+         if(learned ? (peak<fmaxf(.00002f,.006f*total))
+                    : (peak<.07f*total || peak<.001f)) continue;
          const float main=peak+left+right;
          const float background=fmaxf(0.f,total-main);
-         if(main<.18f*total || peak<.16f*background) continue;
+         if(!learned && (main<.18f*total || peak<.16f*background))
+            continue;
          float offset=0.f;
          if(bin>7 && bin<60) {
             const float curvature=left-2.f*peak+right;
@@ -590,8 +600,7 @@ static void autonotch_detect(rr_audio_autonotch_t *n) {
          }
          if(duplicate) continue;
          const bool strong=main>.35f*total && peak>.24f*total;
-         const bool isolated=main>.80f*total && peak>.55f*total;
-         autonotch_seen(n,hz,strong,isolated,peak);
+         autonotch_seen(n,hz,strong,peak);
       }
    }
    /* Shrinking either quota in Properties/RustyScript applies within the
