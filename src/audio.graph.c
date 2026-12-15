@@ -47,8 +47,8 @@ const char *rr_audio_graph_listen_bus(unsigned downstream_rate_hz, const char *r
    if (hq) {
       return strcmp(requested_mixer, "local.mix.rx.hq") ? NULL : "local.mix.rx.hq";
    }
-   if (!strcmp(requested_mixer, "local.mix.rx.16") || !strcmp(requested_mixer, "local.mix.rx.hq")) {
-      return "local.mix.rx.16"; /* existing local.resample.rx.hq -> HQ output */
+   if (!strcmp(requested_mixer, "local.mix.rx.lq") || !strcmp(requested_mixer, "local.mix.rx.hq")) {
+      return "local.mix.rx.lq"; /* existing local.resample.rx.hq -> HQ output */
    }
    return NULL;
 }
