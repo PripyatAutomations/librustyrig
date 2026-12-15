@@ -30,9 +30,20 @@ A plugin type is **never** the instance path. The instance path is **never** a G
 
 Stable port symbols are looked up from the plugin descriptor. Do not synthesize port names from the visible label or the ordinal position of a socket. Each port must describe direction, signal domain (PCM audio, complex IQ, number, bool, bytes, MIDI, message, etc.), channels, clock/rate constraints, and multiplicity. A connection stores endpoint `instance_id + port_id` and must be validated against the descriptor. Port symbols are stable across UI changes.
 
-## Migration rule
+## Breaking beta namespace cutover
 
-Existing deployed names such as `local.src.dsp0.hq`, `sink.client.dsp0`, `rx16.resample`, and rig-local `src.rx` are **currently live internal IDs**. Do not rewrite only the renderer or Splices and pretend these IDs have migrated. The final conversion must be one graph transaction: construct old→new ID and old→new port maps, check for collisions, rewrite persisted nodes and edges together, migrate SQLite presets/page layouts/scripts, and only then remove old aliases. No permanent compatibility layer is intended.
+The canonical client audio graph uses `local.dsp0.mic.16`,
+`local.dsp0.mic.hq`, `local.dsp0.speaker.hq`,
+`local.mix.rx.16`, `local.mix.rx.hq`, `local.resample.rx.hq`,
+and `local.mix.tx.16`. Server rig slots use `mic.rx.hq`,
+`resample.rx.16`, `resample.tx.hq`, and `speaker.tx.hq`.
+Default scripts and pipeline keys use the canonical forms.
+
+This is a **breaking public-beta change**. Old saved graph names and
+references are not accepted through compatibility aliases. Clear/recreate
+stale presets or routing settings rather than introducing another namespace.
+The core provides an atomic rename operation for applications that choose
+to update a graph in place.
 
 ## Next implementation milestones
 
