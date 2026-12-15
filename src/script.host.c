@@ -1741,7 +1741,7 @@ static bool activate_script(rrscript_host_t *host, const char *name, bool replac
       g_ptr_array_remove(host->scripts, script);
       return false;
    }
-   Log(LOG_INFO, "scripting", "%s %s (%zu bindings)", replacing ? "Reloaded" : "Loaded", relative, rrs_vm_binding_count(script->vm));
+   Log(LOG_DEBUG, "scripting", "%s %s (%zu bindings)", replacing ? "Reloaded" : "Loaded", relative, rrs_vm_binding_count(script->vm));
    return true;
 }
 bool rrscript_host_load(rrscript_host_t *host, const char *name, char **error) {
