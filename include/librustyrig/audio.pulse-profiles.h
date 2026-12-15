@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
-#ifndef RRCLIENT_AUDIO_PULSE_PROFILES_H
-#define RRCLIENT_AUDIO_PULSE_PROFILES_H
+#ifndef LIBRUSTYRIG_AUDIO_PULSE_PROFILES_H
+#define LIBRUSTYRIG_AUDIO_PULSE_PROFILES_H
 #include <stdbool.h>
 /* Called before opening physical audio fwdsp devices or, after all workers
  * are stopped, on an explicit Apply. Does not start a Pulse daemon.
