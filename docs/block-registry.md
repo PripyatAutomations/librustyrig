@@ -8,7 +8,7 @@ The **plugin type**, **graph instance**, **port symbol**, and **display title** 
 - External native provider: `org.example:filters/notch`
 - LV2: preserve the plugin's authoritative URI exactly (do not convert it into a `rr-core` ID).
 - GNU Radio: preserve upstream GRC block key and record the provider `gr`.
-- Graph instance: `local.dsp0.mic.hq`, `rig0.mix.rx.16`, `chat.mix`.
+- Graph instance: `local.dsp0.mic.hq`, `rig0.mix.rx.lq`, `chat.mix`.
 - Port symbol: `input.left`, `input.right`, `output.left`, `output.right`, `control.gain`, `control.ptt`, `control.key`.
 
 A plugin type is **never** the instance path. The instance path is **never** a GTK caption. An external provider URI is **never** rewritten to look like an instance path.
@@ -32,11 +32,11 @@ Stable port symbols are looked up from the plugin descriptor. Do not synthesize 
 
 ## Breaking beta namespace cutover
 
-The canonical client audio graph uses `local.dsp0.mic.16`,
+The canonical client audio graph uses `local.dsp0.mic.lq`,
 `local.dsp0.mic.hq`, `local.dsp0.speaker.hq`,
-`local.mix.rx.16`, `local.mix.rx.hq`, `local.resample.rx.hq`,
-and `local.mix.tx.16`. Server rig slots use `mic.rx.hq`,
-`resample.rx.16`, `resample.tx.hq`, and `speaker.tx.hq`.
+`local.mix.rx.lq`, `local.mix.rx.hq`, `local.resample.rx.hq`,
+and `local.mix.tx.lq`. Server rig slots use `mic.rx.hq`,
+`resample.rx.lq`, `resample.tx.hq`, and `speaker.tx.hq`.
 Default scripts and pipeline keys use the canonical forms.
 
 This is a **breaking public-beta change**. Old saved graph names and
