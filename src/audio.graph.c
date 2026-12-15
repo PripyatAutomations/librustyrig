@@ -86,6 +86,35 @@ bool rr_audio_graph_add_node(rr_audio_graph_t *g, const char *id, rr_ag_node_typ
    return true;
 }
 
+/* Validate the entire replacement set before changing any node. Old and new
+ * IDs may swap places; endpoint indices remain stable through the commit. */
+bool rr_audio_graph_rename_nodes(rr_audio_graph_t *g,
+                                 const rr_ag_node_rename_t *renames, size_t count) {
+   if (!g || (count && !renames)) return false;
+   if (!count) return true;
+   if (count > g->nodes->len) return false;
+   guint indices[RR_AUDIO_GRAPH_MAX_NODES];
+   char proposed[RR_AUDIO_GRAPH_MAX_NODES][64];
+   for (guint i = 0; i < g->nodes->len; ++i)
+      g_strlcpy(proposed[i], g_array_index(g->nodes, rr_ag_node_t, i).id, sizeof(proposed[i]));
+   for (size_t i = 0; i < count; ++i) {
+      if (!renames[i].from || !renames[i].to || !*renames[i].to ||
+          strlen(renames[i].to) >= sizeof(proposed[0])) return false;
+      gint idx = lookup(g, renames[i].from);
+      if (idx < 0) return false;
+      for (size_t j = 0; j < i; ++j)
+         if (indices[j] == (guint)idx) return false;
+      indices[i] = (guint)idx;
+      g_strlcpy(proposed[idx], renames[i].to, sizeof(proposed[idx]));
+   }
+   for (guint i = 0; i < g->nodes->len; ++i)
+      for (guint j = i + 1; j < g->nodes->len; ++j)
+         if (!strcmp(proposed[i], proposed[j])) return false;
+   for (guint i = 0; i < g->nodes->len; ++i)
+      g_strlcpy(g_array_index(g->nodes, rr_ag_node_t, i).id,
+                proposed[i], sizeof(proposed[i]));
+   return true;
+}
 static bool graph_reaches(const rr_audio_graph_t *g, guint start, guint target);
 static gint typed_port_lookup(const rr_audio_graph_t *g, guint32 node, guint32 socket) {
    for (guint i = 0; i < g->typed_ports->len; i++) {
