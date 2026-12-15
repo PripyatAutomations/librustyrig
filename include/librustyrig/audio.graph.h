@@ -29,6 +29,13 @@ bool rr_audio_graph_set_input_policy(rr_audio_graph_t *graph, const char *id, rr
 bool rr_audio_graph_set_pcm_rates(rr_audio_graph_t *graph, const char *id, guint32 input_rate_hz, guint32 output_rate_hz);
 void rr_audio_graph_free(rr_audio_graph_t *graph);
 bool rr_audio_graph_add_node(rr_audio_graph_t *graph, const char *id, rr_ag_node_type_t type);
+/* Atomically rename graph instance IDs; edges and typed socket references are
+ * index-based, so no connection is lost. The caller must migrate external
+ * saved profiles/scripts in the same larger application transaction. */
+typedef struct { const char *from; const char *to; } rr_ag_node_rename_t;
+bool rr_audio_graph_rename_nodes(rr_audio_graph_t *graph,
+                                 const rr_ag_node_rename_t *renames, size_t count);
+
 /* Headless, plugin-neutral typed connection model. Only explicit registered
  * sockets can be joined; NO signal is inferred from labels or node IDs.
  * The calling host remains responsible for activating DSP/hardware sinks. */
