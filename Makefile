@@ -58,8 +58,8 @@ build/directory.normalize.public.o: src/directory.normalize.public.c include/lib
 
 GRAPH_PKGS := glib-2.0 gthread-2.0 librustyaxe librustyscript
 GRAPH_OBJS := build/graph/audio.rate.transition.o build/graph/audio.rate.compile.o build/graph/audio.rate.plan.o build/graph/audio.graph.o build/graph/audio.route.model.o build/graph/audio.pulse-profiles.o build/graph/control.graph.codec.o build/graph/audio.engine.o build/graph/audio.processors.o build/graph/script.host.o build/graph/script.audio.o build/graph/script.sequence.o
-GRAPH_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(GRAPH_PKGS))
-GRAPH_LIBS := $(shell $(PKG_CONFIG) --libs $(GRAPH_PKGS))
+GRAPH_CFLAGS = $(shell $(PKG_CONFIG) --cflags $(GRAPH_PKGS))
+GRAPH_LIBS = $(shell $(PKG_CONFIG) --libs $(GRAPH_PKGS))
 
 build/graph/%.o: src/%.c Makefile
 	@mkdir -p $(dir $@)
@@ -195,8 +195,8 @@ else
 DSP_SOURCES := $(filter-out libfwdspmgr/dsp-worker.win32.c,$(DSP_SOURCES))
 endif
 DSP_OBJS := $(patsubst libfwdspmgr/%.c,build/dsp/%.o,$(DSP_SOURCES))
-DSP_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(DSP_PKGS) 2>/dev/null)
-DSP_LIBS := $(shell $(PKG_CONFIG) --libs $(DSP_PKGS) 2>/dev/null)
+DSP_CFLAGS = $(shell $(PKG_CONFIG) --cflags $(DSP_PKGS) 2>/dev/null)
+DSP_LIBS = $(shell $(PKG_CONFIG) --libs $(DSP_PKGS) 2>/dev/null)
 
 build/dsp/%.o: libfwdspmgr/%.c $(wildcard libfwdspmgr/*.h) fwdsp/default-pipelines.h
 	@mkdir -p $(dir $@)
@@ -220,8 +220,8 @@ libfwdspmgr.so: libfwdspmgr.so.0
 # The FWDSP worker and libfwdspmgr are owned by this shared source package,
 # not the server daemon. The executable retains its existing installation path.
 FWDSP_PKGS := gstreamer-1.0 gstreamer-app-1.0 glib-2.0 librustyaxe librrprotocol
-FWDSP_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(FWDSP_PKGS))
-FWDSP_LIBS := $(shell $(PKG_CONFIG) --libs $(FWDSP_PKGS))
+FWDSP_CFLAGS = $(shell $(PKG_CONFIG) --cflags $(FWDSP_PKGS))
+FWDSP_LIBS = $(shell $(PKG_CONFIG) --libs $(FWDSP_PKGS))
 FWDSP_VERSION := $(shell dpkg-parsechangelog -S Version 2>/dev/null || echo 1.1.2)
 FWDSP_WORKER_OBJS := build/fwdsp/fwdsp.o build/fwdsp/defconfig.o
 
