@@ -337,7 +337,7 @@
       {"pipeline:flaP.tx", FWDSP_FLAC_TX(FWDSP_NOISE_SOURCE), "Default flaP.tx audio pipeline"},                                                               \
       {"pipeline:src.host-mic", FWDSP_PCM_HOST_MIC, "Host microphone to canonical PCM"},                                                                       \
       {"pipeline:sink.host-speaker", FWDSP_PCM_HOST_SPEAKER, "Canonical PCM to host speaker"},                                                                 \
-      {"pipeline:local.dsp0.mic.16", FWDSP_PCM_HOST_MIC, "Client microphone to canonical PCM"},                                                                   \
+      {"pipeline:local.dsp0.mic.lq", FWDSP_PCM_HOST_MIC, "Client microphone to canonical PCM"},                                                                   \
       {"pipeline:local.dsp0.mix.speaker.hq", FWDSP_PCM_CLIENT_MIX, "Stereo client RX mixer to speaker"},                                                                 \
       {"pipeline:local.dsp0.speaker.hq", FWDSP_PCM_CLIENT_SPEAKER, "Canonical PCM to client speaker"},                                                              \
       {"pipeline:src.rig0", FWDSP_PCM_RIG_RX_TEST_SOURCE, "Temporary pink-noise rig RX source to canonical PCM"},                                              \
