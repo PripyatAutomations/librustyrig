@@ -18,7 +18,7 @@ int main(void) {
    assert(!rr_audio_graph_rename_nodes(g, invalid, 2));
    const rr_ag_node_rename_t names[] = {
       {"temp.input", "local.dsp0.mic.hq"},
-      {"temp.mixer", "local.mix.rx.16"},
+      {"temp.mixer", "local.mix.rx.lq"},
       {"temp.output", "local.dsp0.speaker.hq"}
    };
    assert(rr_audio_graph_rename_nodes(g, names, 3));
@@ -26,7 +26,7 @@ int main(void) {
    assert(rr_audio_graph_snapshot(g, &snapshot));
    assert(snapshot.node_count == 3 && snapshot.link_count == 2);
    assert(!strcmp(snapshot.nodes[snapshot.links[0].src].id, "local.dsp0.mic.hq"));
-   assert(!strcmp(snapshot.nodes[snapshot.links[0].dst].id, "local.mix.rx.16"));
+   assert(!strcmp(snapshot.nodes[snapshot.links[0].dst].id, "local.mix.rx.lq"));
    assert(!strcmp(snapshot.nodes[snapshot.links[1].dst].id, "local.dsp0.speaker.hq"));
    rr_audio_graph_free(g);
    return 0;
