@@ -21,7 +21,7 @@ A plugin type is **never** the instance path. The instance path is **never** a G
 - The scope establishes an ownership boundary (`local`, `rig0`, `chat`, `ui`, `sdr0`, etc.).
 - Keep hardware device identifiers (ALSA, Pulse, USB serial URI) as **properties**, not graph IDs.
 - Use `mic` / `speaker` for audio endpoint function, `mix` for mixer, `resample` for converters.
-- Directions are `rx` and `tx`, rate tags are `16` and `hq`; actual sample rate is a numeric property, not inferred from `hq`.
+- Directions are `rx` and `tx`, rate tags are `lq` and `hq`; `lq` is currently 16000 Hz and `hq` is 44100/48000 Hz. Actual sample rate remains numeric metadata, not inferred solely from the name.
 - Generated instance ordinals are allocated by the **graph owner**, never independently by GTK display order.
 - Titles can be localized or user edited without modifying the instance ID.
 - Instance IDs are immutable for the life of a graph node; renaming is an explicit graph transaction that atomically updates wires, script references, pages and saved presets.
