@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
-#ifndef RRCLIENT_AUDIO_ROUTE_MODEL_H
-#define RRCLIENT_AUDIO_ROUTE_MODEL_H
+#ifndef LIBRUSTYRIG_AUDIO_ROUTE_MODEL_H
+#define LIBRUSTYRIG_AUDIO_ROUTE_MODEL_H
 #include <stdbool.h>
 #include <stddef.h>
 #include <librustyrig/audio.graph.h>
