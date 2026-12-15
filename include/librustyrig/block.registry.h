@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Shared RustyRig block descriptor vocabulary.
+ * Plugin IDs identify implementations; instance IDs identify graph nodes.
+ * Labels are presentation only and MUST NOT be persisted as graph IDs.
+ * Registry data is intentionally GTK- and runtime-independent. */
+#ifndef LIBRUSTYRIG_BLOCK_REGISTRY_H
+#define LIBRUSTYRIG_BLOCK_REGISTRY_H
+#include <stddef.h>
+#include <stdbool.h>
+#include <string.h>
+#include <ctype.h>
+
+typedef enum {
+   RR_BLOCK_AUDIO_DEVICE,
+   RR_BLOCK_MIXER,
+   RR_BLOCK_RESAMPLER,
+   RR_BLOCK_SIGNAL_GENERATOR,
+   RR_BLOCK_AUDIO_EFFECT,
+   RR_BLOCK_DSP,
+   RR_BLOCK_RADIO,
+   RR_BLOCK_MODEM,
+   RR_BLOCK_CONTROL,
+   RR_BLOCK_LOGIC,
+   RR_BLOCK_MATH,
+   RR_BLOCK_DATA,
+   RR_BLOCK_NETWORK,
+   RR_BLOCK_INSTRUMENT,
+   RR_BLOCK_MIDI_SYNTH,
+   RR_BLOCK_STORAGE,
+   RR_BLOCK_ROUTING,
+   RR_BLOCK_UTILITY,
+   RR_BLOCK_CATEGORY_COUNT
+} rr_block_category_t;
+typedef struct {
+   const char *id;       /* stable category token, independent of UI language */
+   const char *label;    /* default display label */
+} rr_block_category_info_t;
+static const rr_block_category_info_t rr_block_categories[] = {
+   {"audio.device", "Audio Devices"}, {"audio.mixer", "Mixers"},
+   {"audio.resampler", "Resamplers"}, {"generator", "Signal Generators"},
+   {"audio.effect", "Audio Effects"}, {"dsp", "DSP"},
+   {"radio", "Radio"}, {"modem", "Modems"},
+   {"control", "Controls"}, {"logic", "Logic"},
+   {"math", "Math"}, {"data", "Data & Streams"},
+   {"network", "Network & Transport"}, {"instrument", "Instruments"},
+   {"midi", "MIDI & Synth"}, {"storage", "Storage"},
+   {"routing", "Routing"}, {"utility", "Utilities"}
+};
+typedef struct {
+   const char *plugin_id;  /* rr-core:*, rr-modems:*, LV2 URI, gr:* */
+   const char *label;
+   rr_block_category_t category;
+   const char *description;
+} rr_block_descriptor_t;
+
+/* Builtin descriptors. The registry describes plugin *types*, never specific
+ * instances; missing optional providers can register descriptors later. */
+static const rr_block_descriptor_t rr_core_blocks[] = {
+   {"rr-core:audio/device.capture", "Audio Capture", RR_BLOCK_AUDIO_DEVICE, "Physical or virtual audio input"},
+   {"rr-core:audio/device.playback", "Audio Playback", RR_BLOCK_AUDIO_DEVICE, "Physical or virtual audio output"},
+   {"rr-core:audio/mixer.mono", "Mono Mixer", RR_BLOCK_MIXER, "Summing mixer"},
+   {"rr-core:audio/mixer.stereo", "Stereo Mixer", RR_BLOCK_MIXER, "Stereo summing mixer"},
+   {"rr-core:audio/resampler", "Resampler", RR_BLOCK_RESAMPLER, "Explicit rate conversion"},
+   {"rr-core:generator/oscillator", "Oscillator", RR_BLOCK_SIGNAL_GENERATOR, "Audio and I/Q waveforms"},
+   {"rr-core:generator/noise", "Noise Generator", RR_BLOCK_SIGNAL_GENERATOR, "Comfort noise and noise sources"},
+   {"rr-core:audio/gate", "Noise Gate", RR_BLOCK_AUDIO_EFFECT, "Threshold gate"},
+   {"rr-core:audio/squelch", "Squelch", RR_BLOCK_AUDIO_EFFECT, "Audio squelch"},
+   {"rr-core:audio/limiter", "Limiter", RR_BLOCK_AUDIO_EFFECT, "Limiter and clipper"},
+   {"rr-core:dsp/filter", "Filter", RR_BLOCK_DSP, "Signal filtering"},
+   {"rr-core:dsp/tone-detector", "Tone Detector", RR_BLOCK_DSP, "Detect audio tone"},
+   {"rr-core:radio/rig", "Rig", RR_BLOCK_RADIO, "Radio control backend"},
+   {"rr-core:radio/sdr", "SDR", RR_BLOCK_RADIO, "Radio receiver"},
+   {"rr-core:control/ptt", "PTT", RR_BLOCK_CONTROL, "Push to talk signal"},
+   {"rr-core:control/value", "Numeric Value", RR_BLOCK_CONTROL, "Numeric control source"},
+   {"rr-core:logic/gate", "Logic Gate", RR_BLOCK_LOGIC, "Boolean combinator"},
+   {"rr-core:logic/timer", "Timer", RR_BLOCK_LOGIC, "Timed control event"},
+   {"rr-core:routing/trunk", "Trunk Pair", RR_BLOCK_ROUTING, "Cross-page connector"},
+   {"rr-core:routing/selector", "Selector", RR_BLOCK_ROUTING, "Multi-input selector"},
+   {"rr-core:routing/switch", "Switch", RR_BLOCK_ROUTING, "Input or output switching"},
+   {"rr-core:instrument/waterfall", "Waterfall", RR_BLOCK_INSTRUMENT, "Audio or RF waterfall"},
+   {"rr-core:instrument/vfo", "VFO", RR_BLOCK_INSTRUMENT, "Frequency control"},
+   {"rr-core:instrument/meter", "Meter", RR_BLOCK_INSTRUMENT, "Signal level or value display"},
+   {"rr-core:storage/recorder", "Recorder", RR_BLOCK_STORAGE, "PCM recording"},
+   {"rr-core:storage/soundboard", "Soundboard", RR_BLOCK_STORAGE, "Audio sample playback"},
+   {"rr-core:utility/note", "Note", RR_BLOCK_UTILITY, "Canvas annotation"}
+};
+static inline const rr_block_category_info_t *rr_block_category_get(rr_block_category_t category) {
+   return (unsigned)category < RR_BLOCK_CATEGORY_COUNT ? &rr_block_categories[category] : NULL;
+}
+static inline size_t rr_block_builtin_count(void) {
+   return sizeof(rr_core_blocks) / sizeof(rr_core_blocks[0]);
+}
+static inline const rr_block_descriptor_t *rr_block_builtin_at(size_t index) {
+   return index < rr_block_builtin_count() ? &rr_core_blocks[index] : NULL;
+}
+static inline const rr_block_descriptor_t *rr_block_builtin_find(const char *plugin_id) {
+   if (!plugin_id) return NULL;
+   for (size_t i=0; i<rr_block_builtin_count(); ++i)
+      if (!strcmp(plugin_id, rr_core_blocks[i].plugin_id)) return &rr_core_blocks[i];
+   return NULL;
+}
+/* Validates stable script/graph instance paths, not external LV2 URIs.
+ * Dot-delimited segments are nonempty and contain lowercase ASCII, digits,
+ * hyphens or underscores. Deliberately rejects spaces and translated labels. */
+static inline bool rr_block_instance_id_valid(const char *id) {
+   if (!id || !*id) return false;
+   bool segment_start = true;
+   for (const unsigned char *p=(const unsigned char *)id; *p; ++p) {
+      if (*p == '.') { if (segment_start) return false; segment_start=true; continue; }
+      if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') ||
+            (*p == '_' && !segment_start) || (*p == '-' && !segment_start))) return false;
+      segment_start=false;
+   }
+   return !segment_start;
+}
+/* Canonical connector segments: input.left, output.right, control.ptt, etc.
+ * A port symbol belongs to the block descriptor, never to its display label. */
+static inline bool rr_block_port_id_valid(const char *id) {
+   return rr_block_instance_id_valid(id);
+}
+#endif
