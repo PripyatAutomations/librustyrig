@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
-#ifndef RRCLIENT_DIRECTORY_SOURCES_EDIT_H
-#define RRCLIENT_DIRECTORY_SOURCES_EDIT_H
+#ifndef LIBRUSTYRIG_DIRECTORY_SOURCES_H
+#define LIBRUSTYRIG_DIRECTORY_SOURCES_H
 #include <glib.h>
 #include <stdbool.h>
 typedef struct {
