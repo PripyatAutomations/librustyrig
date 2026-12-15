@@ -1,6 +1,6 @@
 /* GTK-neutral, value-only RustyScript GUI messages. SPDX-License-Identifier: GPL-2.0-only */
-#ifndef RRCLIENT_SCRIPT_GUI_H
-#define RRCLIENT_SCRIPT_GUI_H
+#ifndef LIBRUSTYRIG_SCRIPT_GUI_H
+#define LIBRUSTYRIG_SCRIPT_GUI_H
 #include <stdint.h>
 #define RR_SCRIPT_GUI_COMMAND "client.script.gui.command"
 #define RR_SCRIPT_GUI_CHANGE "client.script.gui.change"
