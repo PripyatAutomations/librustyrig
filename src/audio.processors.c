@@ -470,7 +470,7 @@ void rr_audio_autonotch_init(rr_audio_autonotch_t *n) {
    for(unsigned bin=7;bin<=60;bin++)
       n->goertzel_coeff[bin]=2.f*cosf(6.283185307179586f*bin/AN_WIN);
 }
-static void autonotch_seen(rr_audio_autonotch_t *n,float hz,bool strong,float peak_power) {
+static void autonotch_seen(rr_audio_autonotch_t *n,float hz,bool strong,bool isolated,float peak_power) {
    rr_audio_notch_track_t *t=NULL;
    for(unsigned i=0;i<RR_AUDIO_AUTONOTCH_TRACKS;i++) {
       rr_audio_notch_track_t *v=&n->tracks[i];
@@ -507,6 +507,10 @@ static void autonotch_seen(rr_audio_autonotch_t *n,float hz,bool strong,float pe
    unsigned mode=0;
    const unsigned cw_windows=(unsigned)ceilf(bounded(n->cw_detect_ms,40.f,2000.f)/20.f);
    const unsigned carrier_windows=(unsigned)ceilf(bounded(n->carrier_detect_ms,100.f,10000.f)/20.f);
+   /* A short, spectrally isolated beep must be attenuated on its FIRST
+    * appearance, not after two CW bursts or 400 ms of steady carrier.
+    * Keep the long acquisition window for less distinctive tones. */
+   if(n->cw_enabled && isolated && t->on_windows>=cw_windows) mode=1;
    if(n->cw_enabled && t->bursts>=2 && t->on_windows>=cw_windows) mode=1;
    if(n->carrier_enabled && strong && t->steady_windows>=carrier_windows) mode=2;
    /* Remembered notch needs two consecutive windows at the same pitch,
@@ -586,7 +590,8 @@ static void autonotch_detect(rr_audio_autonotch_t *n) {
          }
          if(duplicate) continue;
          const bool strong=main>.35f*total && peak>.24f*total;
-         autonotch_seen(n,hz,strong,peak);
+         const bool isolated=main>.80f*total && peak>.55f*total;
+         autonotch_seen(n,hz,strong,isolated,peak);
       }
    }
    /* Shrinking either quota in Properties/RustyScript applies within the
