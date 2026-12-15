@@ -275,9 +275,9 @@ rr_audio_graph_t *rr_audio_route_fabric_create_rate(const rr_audio_route_state_t
       rr_ag_node_type_t type;
       unsigned input, output;
    } node_def_t;
-   const node_def_t nodes[] = {{"capture.hq", RR_AG_SOURCE, 0, hq_rate},       {"capture.16", RR_AG_SOURCE, 0, 16000},
-                               {"transport.pcm.out", RR_AG_SOURCE, 0, 16000},  {"capture.src.16", RR_AG_PROCESSOR, hq_rate, 16000},
-                               {"playback.mix.16", RR_AG_MIXER, 16000, 16000}, {"playback.src.hq", RR_AG_PROCESSOR, 16000, hq_rate},
+   const node_def_t nodes[] = {{"capture.hq", RR_AG_SOURCE, 0, hq_rate},       {"capture.lq", RR_AG_SOURCE, 0, 16000},
+                               {"transport.pcm.out", RR_AG_SOURCE, 0, 16000},  {"capture.src.lq", RR_AG_PROCESSOR, hq_rate, 16000},
+                               {"playback.mix.lq", RR_AG_MIXER, 16000, 16000}, {"playback.src.hq", RR_AG_PROCESSOR, 16000, hq_rate},
                                {"transport.pcm.in", RR_AG_SINK, 16000, 0},     {"aux.pcm.in", RR_AG_SINK, 16000, 0},
                                {"aux.pcm.out", RR_AG_SOURCE, 0, 16000},        {"playback.pcm.in", RR_AG_SINK, hq_rate, 0}};
    rr_audio_graph_t *graph = rr_audio_graph_new();
@@ -300,21 +300,21 @@ rr_audio_graph_t *rr_audio_route_fabric_create_rate(const rr_audio_route_state_t
    } while (0)
    if (valid && state->capture_to_rx) {
       /* No path through both converters: native HQ reaches PCM sinks only
-       * through capture.src.16 and never reaches playback.src.hq. */
+       * through capture.src.lq and never reaches playback.src.hq. */
       if (state->remote_rx || state->serial_rx) {
-         ROUTE_EDGE("capture.hq", "capture.src.16");
+         ROUTE_EDGE("capture.hq", "capture.src.lq");
       }
       if (state->remote_rx) {
-         ROUTE_EDGE("capture.src.16", "transport.pcm.in");
-         ROUTE_EDGE("capture.16", "transport.pcm.in");
+         ROUTE_EDGE("capture.src.lq", "transport.pcm.in");
+         ROUTE_EDGE("capture.lq", "transport.pcm.in");
       }
       if (state->serial_rx) {
-         ROUTE_EDGE("capture.src.16", "aux.pcm.in");
-         ROUTE_EDGE("capture.16", "aux.pcm.in");
+         ROUTE_EDGE("capture.src.lq", "aux.pcm.in");
+         ROUTE_EDGE("capture.lq", "aux.pcm.in");
       }
       if (state->capture_monitor) {
          ROUTE_EDGE("capture.hq", "playback.pcm.in");
-         ROUTE_EDGE("capture.16", "playback.mix.16");
+         ROUTE_EDGE("capture.lq", "playback.mix.lq");
       }
    }
    if (routes.enabled[RR_AUDIO_ROUTE_SOURCE_TRANSPORT][RR_AUDIO_ROUTE_SINK_TRANSPORT]) {
@@ -324,16 +324,16 @@ rr_audio_graph_t *rr_audio_route_fabric_create_rate(const rr_audio_route_state_t
       ROUTE_EDGE("aux.pcm.out", "transport.pcm.in");
    }
    if (routes.enabled[RR_AUDIO_ROUTE_SOURCE_AUX_PCM][RR_AUDIO_ROUTE_SINK_PLAYBACK]) {
-      ROUTE_EDGE("aux.pcm.out", "playback.mix.16");
+      ROUTE_EDGE("aux.pcm.out", "playback.mix.lq");
    }
    if (routes.enabled[RR_AUDIO_ROUTE_SOURCE_TRANSPORT][RR_AUDIO_ROUTE_SINK_AUX_PCM]) {
       ROUTE_EDGE("transport.pcm.out", "aux.pcm.in");
    }
    if (routes.enabled[RR_AUDIO_ROUTE_SOURCE_TRANSPORT][RR_AUDIO_ROUTE_SINK_PLAYBACK]) {
-      ROUTE_EDGE("transport.pcm.out", "playback.mix.16");
+      ROUTE_EDGE("transport.pcm.out", "playback.mix.lq");
    }
    if (valid && ((state->capture_to_rx && state->capture_monitor) || state->tx_playback || state->aux_to_playback)) {
-      ROUTE_EDGE("playback.mix.16", "playback.src.hq");
+      ROUTE_EDGE("playback.mix.lq", "playback.src.hq");
       ROUTE_EDGE("playback.src.hq", "playback.pcm.in");
    }
 #undef ROUTE_EDGE
@@ -503,7 +503,7 @@ static bool document_uuid_valid(const char *uuid) {
    return true;
 }
 static const char *const tone_bus_names[] = {
-   "rx.16", "rx.hq", "network.16", "aux.16", "tx.hq"
+   "rx.lq", "rx.hq", "network.lq", "aux.lq", "tx.hq"
 };
 const char *rr_audio_tone_bus_name(rr_audio_tone_bus_t bus) {
    return (unsigned)bus < G_N_ELEMENTS(tone_bus_names) ? tone_bus_names[bus] : NULL;
@@ -1076,14 +1076,14 @@ bool rr_audio_route_document_provision_rig(rr_audio_route_document_t *doc, const
       {"backend", 390., 290.},
       {"mic.rx.hq", 40., 40.},
       {"mix.rx.hq", 390., 40.},
-      {"resample.rx.16", 740., 40.},
-      {"mix.rx.16", 1090., 40.},
+      {"resample.rx.lq", 740., 40.},
+      {"mix.rx.lq", 1090., 40.},
       {"gain.codec", 1440., 40.},
       {"transport.rx", 1790., 40.},
       {"gain.modem", 1440., 290.},
       {"modem.audio", 1790., 290.},
       {"transport.tx", 40., 560.},
-      {"mix.tx.16", 390., 560.},
+      {"mix.tx.lq", 390., 560.},
       {"resample.tx.hq", 740., 560.},
       {"mix.tx.hq", 1090., 560.},
       {"speaker.tx.hq", 1440., 560.}
