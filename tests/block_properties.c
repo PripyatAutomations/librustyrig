@@ -91,8 +91,67 @@ static void test_document_property_provider(void) {
    assert(tone->threshold_dbfs==-50.f);
    free(doc);
 }
+static void test_other_server_document_blocks(void) {
+   rr_audio_route_document_t *doc=calloc(1,sizeof(*doc));
+   assert(doc);
+   rr_audio_route_document_init(doc);
+   const char *rig_uuid="7d0836f6-6314-45e0-a002-000000000001";
+   rr_audio_route_rig_t *rig=rr_audio_route_document_ensure(doc,rig_uuid);
+   assert(rig);
+   rr_audio_route_modem_t *modem=rr_audio_route_document_modem(doc,rig_uuid,"test-fwdsp",true);
+   assert(modem);
+   doc->sink_count=1;
+   strcpy(doc->sinks[0].name,"alsa_output.mock");
+   doc->sinks[0].sample_rate_hz=48000;
+   doc->sinks[0].channels=2;
+   doc->capture_count=1;
+   strcpy(doc->captures[0].name,"alsa_input.mock");
+   doc->captures[0].sample_rate_hz=48000;
+   doc->captures[0].channels=2;
+   char *initial=rr_audio_route_document_format(doc);
+   assert(initial);
+   g_free(initial);
+   const rr_block_property_provider_t *p=&rr_audio_route_document_property_provider;
+   char rig_id[80];
+   snprintf(rig_id,sizeof(rig_id),"rig.%s",rig_uuid);
+   rr_property_descriptor_t descriptor={0};
+   assert(p->describe(doc,rig_id,"remote_gain_percent",&descriptor));
+   assert(descriptor.type==VAL_UINT);
+   assert(descriptor.maximum.ui==200);
+   assert(rr_block_property_set(p,doc,rig_id,"remote_gain_percent",VAL_UINT,
+      &(dict_value_t){.ui=75},NULL,NULL)==RR_CONTROL_OK);
+   assert(rig->state.remote_gain_percent==75);
+   dict *bad=dict_new();
+   assert(bad);
+   assert(!dict_add_uint(bad,"remote_gain_percent",60));
+   assert(!dict_add_uint(bad,"playback_channels",3));
+   assert(rr_block_properties_configure(p,doc,rig_id,bad,NULL,NULL)==RR_CONTROL_INVALID);
+   assert(rig->state.remote_gain_percent==75);
+   dict_free(bad);
+   rr_property_snapshot_t state={0};
+   assert(p->read(doc,rig_id,"remote_gain_percent",&state));
+   assert(state.value_type==VAL_UINT && state.value.ui==75);
+   assert(rr_block_property_set(p,doc,"modem.0","playback",VAL_BOOL,
+      &(dict_value_t){.i=1},NULL,NULL)==RR_CONTROL_OK);
+   assert(modem->playback);
+   assert(rr_block_property_set(p,doc,"modem.0","name",VAL_STR,
+      &(dict_value_t){.s="another"},NULL,NULL)==RR_CONTROL_READ_ONLY);
+   assert(rr_block_property_set(p,doc,"sink.0","channels",VAL_UINT,
+      &(dict_value_t){.ui=6},NULL,NULL)==RR_CONTROL_OK);
+   assert(doc->sinks[0].channels==6);
+   assert(rr_block_property_set(p,doc,"capture.0","x",VAL_DOUBLE,
+      &(dict_value_t){.d=30.},NULL,NULL)==RR_CONTROL_OK);
+   assert(doc->captures[0].x==30.);
+   assert(!p->describe(doc,"sink.12","channels",&descriptor));
+   dict *snapshot=rr_block_properties_get(p,doc,"modem.0");
+   assert(snapshot && dict_get_type(snapshot,"network")==VAL_BOOL);
+   dict_free(snapshot);
+   free(doc);
+}
+
 int main(void) {
    test_document_property_provider();
+   test_other_server_document_blocks();
    state_t state={0};
    rr_block_property_provider_t provider={.foreach=foreach,.describe=describe,.read=read_value,.write=write_value};
    dict *snapshot=rr_block_properties_get(&provider,&state,"test");
