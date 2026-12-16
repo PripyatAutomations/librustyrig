@@ -146,6 +146,11 @@ rr_block_property_registration_t *rr_block_property_register(
    rr_block_property_resolver_fn resolver, void *userdata);
 void rr_block_property_unregister(rr_block_property_registration_t *registration);
 bool rr_block_property_resolve(const char *instance, rr_block_property_binding_t *out);
+/* For dispatch, begin keeps registration callbacks alive until end. Each
+ * successful begin MUST be balanced with end, including error paths. Other
+ * threads unregistering providers block until the access lease is released. */
+bool rr_block_property_access_begin(const char *instance, rr_block_property_binding_t *out);
+void rr_block_property_access_end(void);
 
 /* Owner is rr_audio_route_document_t*. Changes stage in that document;
  * callers must submit the complete snapshot via the versioned admin path. */
