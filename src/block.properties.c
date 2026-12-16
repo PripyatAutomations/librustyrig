@@ -309,6 +309,24 @@ static const graph_field_t graph_sink_fields[]={
    GF_DOUBLE(rr_audio_route_sink_node_t,x,"x","X position",0,100000),
    GF_DOUBLE(rr_audio_route_sink_node_t,y,"y","Y position",0,100000)
 };
+static const graph_field_t graph_sdr_fields[]={
+   GF_STRING(rr_audio_route_sdr_t,name,"name","SDR receiver",false),
+   GF_BOOL(rr_audio_route_sdr_t,edges[0],"source_to_mix","Source to mixer"),
+   GF_BOOL(rr_audio_route_sdr_t,edges[1],"mix_to_codec","Mixer to codec"),
+   GF_BOOL(rr_audio_route_sdr_t,edges[2],"codec_to_transport","Codec to transport"),
+   GF_STRING(rr_audio_route_sdr_t,frequency_source_rig,"frequency_source_rig","Frequency source",true),
+   GF_STRING(rr_audio_route_sdr_t,mode_source_rig,"mode_source_rig","Mode source",true)
+};
+static const graph_field_t graph_trunk_fields[]={
+   GF_STRING(rr_audio_route_trunk_t,id,"id","Pair ID",false),
+   GF_STRING(rr_audio_route_trunk_t,label,"label","Label",true),
+   GF_UINT(rr_audio_route_trunk_t,page[0],"page_a","Page A",1,RR_AUDIO_ROUTE_MAX_PAGES),
+   GF_UINT(rr_audio_route_trunk_t,page[1],"page_b","Page B",1,RR_AUDIO_ROUTE_MAX_PAGES),
+   GF_DOUBLE(rr_audio_route_trunk_t,x[0],"x_a","X position A",0,100000),
+   GF_DOUBLE(rr_audio_route_trunk_t,y[0],"y_a","Y position A",0,100000),
+   GF_DOUBLE(rr_audio_route_trunk_t,x[1],"x_b","X position B",0,100000),
+   GF_DOUBLE(rr_audio_route_trunk_t,y[1],"y_b","Y position B",0,100000)
+};
 static const graph_field_t graph_capture_fields[]={
    GF_STRING(rr_audio_route_capture_node_t,name,"name","Input device",true),
    GF_UINT(rr_audio_route_capture_node_t,sample_rate_hz,"sample_rate_hz","Sample rate",0,48000),
@@ -356,6 +374,8 @@ static bool graph_block_find(rr_audio_route_document_t *doc,const char *id,graph
    INDEX_BLOCK("modem.",modem_count,modems,graph_modem_fields)
    INDEX_BLOCK("sink.",sink_count,sinks,graph_sink_fields)
    INDEX_BLOCK("capture.",capture_count,captures,graph_capture_fields)
+   INDEX_BLOCK("sdr.",sdr_count,sdrs,graph_sdr_fields)
+   INDEX_BLOCK("trunk.",trunk_count,trunks,graph_trunk_fields)
 #undef INDEX_BLOCK
    return false;
 }
