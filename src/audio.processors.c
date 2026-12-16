@@ -483,7 +483,36 @@ static void autonotch_seen(rr_audio_autonotch_t *n,float hz,bool strong,float pe
          if(v->hz==0.f || v->age_windows>=AN_HISTORY_WINDOWS) {t=v;break;}
       }
    }
-   if(!t) return; /* Never evict a live notch to acquire another pitch. */
+   if(!t) {
+      /* The six detectors are also candidate/history slots. Without
+       * reclamation, six unrelated early peaks can monopolize the entire
+       * bank for the full 120-second history timeout, so later CW is
+       * detected in the waterfall but cannot acquire a working notch.
+       * Prefer forgotten candidates; only sacrifice a long-unobserved
+       * held notch if every other slot is occupied. Never steal a
+       * recently observed/active tone. */
+      unsigned best_age=0;
+      for(unsigned i=0;i<RR_AUDIO_AUTONOTCH_TRACKS;i++) {
+         rr_audio_notch_track_t *v=&n->tracks[i];
+         if(v->mode==0 && !v->hold_frames &&
+            v->age_windows>=50 && v->age_windows>=best_age) {
+            best_age=v->age_windows;
+            t=v;
+         }
+      }
+      if(!t) {
+         best_age=0;
+         for(unsigned i=0;i<RR_AUDIO_AUTONOTCH_TRACKS;i++) {
+            rr_audio_notch_track_t *v=&n->tracks[i];
+            if(!v->hold_frames && v->age_windows>=50 &&
+               v->age_windows>=best_age) {
+               best_age=v->age_windows;
+               t=v;
+            }
+         }
+      }
+      if(!t) return; /* All six held notches are still protected. */
+   }
    const bool remembered=t->hz>0.f && t->age_windows>2 &&
                           t->age_windows<AN_HISTORY_WINDOWS && !t->hold_frames;
    if(!t->hz || fabsf(t->hz-hz)>16.f || t->age_windows>=AN_HISTORY_WINDOWS) {
@@ -587,9 +616,17 @@ static void autonotch_detect(rr_audio_autonotch_t *n) {
             continue;
          float offset=0.f;
          if(bin>7 && bin<60) {
-            const float curvature=left-2.f*peak+right;
-            if(fabsf(curvature)>1e-6f)
-               offset=bounded(.5f*(left-right)/curvature,-.5f,.5f);
+            /* Hann-windowed log-power parabolic interpolation follows
+             * an off-bin CW tone much more accurately than linear-power
+             * interpolation (typically <1 Hz rather than 4-7 Hz error
+             * on 50 Hz bin spacing). The IIR notch is narrow enough that
+             * this error otherwise leaves a clearly audible beep. */
+            const float lp=logf(fmaxf(left,1.e-20f));
+            const float cp=logf(fmaxf(peak,1.e-20f));
+            const float rp=logf(fmaxf(right,1.e-20f));
+            const float curvature=lp-2.f*cp+rp;
+            if(fabsf(curvature)>1.e-6f)
+               offset=bounded(.5f*(lp-rp)/curvature,-.5f,.5f);
          }
          float hz=50.f*(bin+offset);
          /* Refuse nearly coincident duplicate peaks. */
