@@ -1053,7 +1053,7 @@ rr_audio_route_rig_t *rr_audio_route_document_ensure(rr_audio_route_document_t *
  * The initial *signal* routes come from the document defaults and remain
  * independent of every other rig. Physical soundcard ports are never
  * auto-connected merely because a backend was added. */
-bool rr_audio_route_document_provision_rig(rr_audio_route_document_t *doc, const char *rig_uuid, const char *alias, unsigned *page_id) {
+bool rr_audio_route_document_provision_rig_on_page(rr_audio_route_document_t *doc, const char *rig_uuid, const char *alias, unsigned requested_page, unsigned *page_id) {
    if (!doc || !document_uuid_valid(rig_uuid) || !alias || !*alias || strlen(alias) >= 64)
       return false;
    for (const unsigned char *p = (const unsigned char *)alias; *p; p++) {
@@ -1070,7 +1070,7 @@ bool rr_audio_route_document_provision_rig(rr_audio_route_document_t *doc, const
          return true;
       }
    }
-   if (doc->rig_count >= RR_AUDIO_ROUTE_MAX_RIGS || !doc->page_count)
+   if (doc->rig_count >= RR_AUDIO_ROUTE_MAX_RIGS || !doc->page_count || !rr_audio_route_page_valid(doc, requested_page))
       return false;
    static const struct { const char *name; double x, y; } slots[RR_AUDIO_ROUTE_RIG_BLOCKS] = {
       {"backend", 390., 290.},
@@ -1097,8 +1097,8 @@ bool rr_audio_route_document_provision_rig(rr_audio_route_document_t *doc, const
     * existing default page and let the operator move its connected chain
     * to another page later if desired. Offset each new chain vertically
     * so it doesn't obscure any existing rig. */
-   const unsigned page = 1; /* default page identity, not display order */
-   const double offset_y = 850. * candidate->rig_count;
+   const unsigned page = requested_page;
+   const double offset_y = 650. * candidate->rig_count;
    bool ok = true;
    rr_audio_route_rig_t *rig = rr_audio_route_document_ensure(candidate, rig_uuid);
    ok = ok && rig != NULL;
@@ -2903,4 +2903,8 @@ const void *rr_audio_route_pcm_gain(const void *pcm, size_t bytes, unsigned gain
       dst[i] = (int16_t)CLAMP(value, -32768, 32767);
    }
    return buffer->data;
+}
+
+bool rr_audio_route_document_provision_rig(rr_audio_route_document_t *doc, const char *rig_uuid, const char *alias, unsigned *page_id) {
+   return rr_audio_route_document_provision_rig_on_page(doc, rig_uuid, alias, 1, page_id);
 }
