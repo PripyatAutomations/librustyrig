@@ -209,8 +209,19 @@ typedef struct {
    double x, y;
 } rr_audio_route_tone_t;
 bool rr_audio_route_tone_valid(const rr_audio_route_tone_t *tone);
+/* Add-on nodes are inert unless their implementation is loaded and authorized.
+ * Opaque UTF-8 state is preserved verbatim across revisioned snapshots. */
+#define RR_AUDIO_ROUTE_MAX_ADDONS 64u
+typedef struct {
+   char id[96];          /* Stable, unique graph instance identifier */
+   char plugin_id[192];  /* Implementation ID, never a display label */
+   char state[2048];     /* Opaque serialized configuration */
+   double x, y;
+} rr_audio_route_addon_t;
 typedef struct {
    rr_audio_route_state_t defaults;
+   unsigned addon_count;
+   rr_audio_route_addon_t addons[RR_AUDIO_ROUTE_MAX_ADDONS];
    unsigned tone_count;
    rr_audio_route_tone_t tones[RR_AUDIO_ROUTE_MAX_TONES];
    unsigned trunk_count;
@@ -241,6 +252,9 @@ rr_audio_route_modem_t *rr_audio_route_document_modem(rr_audio_route_document_t 
 void rr_audio_route_document_modem_state(const rr_audio_route_document_t *doc, const char *rig_uuid, const char *name, bool *network, bool *playback);
 bool rr_audio_route_document_modem_hq_input(const rr_audio_route_document_t *doc, const char *rig_uuid, const char *name);
 void rr_audio_route_document_init(rr_audio_route_document_t *doc);
+bool rr_audio_route_document_addon_put(rr_audio_route_document_t *doc,
+   const rr_audio_route_addon_t *node);
+bool rr_audio_route_document_addon_remove(rr_audio_route_document_t *doc, const char *id);
 bool rr_audio_route_tone_remove(rr_audio_route_document_t *doc, unsigned index);
 bool rr_audio_route_key_source_valid(const rr_audio_route_document_t *doc, const char *source);
 /* Server page IDs survive save/reload. Legacy nodes are on Page 1. */
