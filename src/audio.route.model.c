@@ -578,6 +578,47 @@ bool rr_audio_route_tone_valid(const rr_audio_route_tone_t *tone) {
           rr_audio_tone_detector_config_valid(44100, tone->frequency_hz, tone->tolerance_hz, tone->threshold_dbfs, tone->purity) &&
           rr_audio_tone_detector_config_valid(48000, tone->frequency_hz, tone->tolerance_hz, tone->threshold_dbfs, tone->purity);
 }
+/* Unknown add-on types may be stored, but never gain execution authority
+ * from a snapshot. Validation is deliberately independent of loaded modules. */
+static bool document_addon_valid(const rr_audio_route_addon_t *node) {
+   if (!node || !node->id[0] || !node->plugin_id[0] ||
+       !memchr(node->id, 0, sizeof(node->id)) ||
+       !memchr(node->plugin_id, 0, sizeof(node->plugin_id)) ||
+       !memchr(node->state, 0, sizeof(node->state)) ||
+       !isfinite(node->x) || !isfinite(node->y) ||
+       !g_utf8_validate(node->state,-1,NULL)) return false;
+   for (const unsigned char *p=(const unsigned char *)node->id; *p; p++)
+      if (!(g_ascii_islower(*p) || g_ascii_isdigit(*p) ||
+            *p=='.' || *p=='_' || *p=='-')) return false;
+   for (const unsigned char *p=(const unsigned char *)node->plugin_id; *p; p++)
+      if (*p < 33 || *p > 126 || *p=='[' || *p==']') return false;
+   return true;
+}
+bool rr_audio_route_document_addon_put(rr_audio_route_document_t *doc,
+   const rr_audio_route_addon_t *node) {
+   if (!doc || !document_addon_valid(node) ||
+       doc->addon_count > RR_AUDIO_ROUTE_MAX_ADDONS) return false;
+   for (unsigned i=0;i<doc->addon_count;i++) {
+      if (!strcmp(doc->addons[i].id,node->id)) {
+         doc->addons[i]=*node;
+         return true;
+      }
+   }
+   if (doc->addon_count==RR_AUDIO_ROUTE_MAX_ADDONS) return false;
+   doc->addons[doc->addon_count++]=*node;
+   return true;
+}
+bool rr_audio_route_document_addon_remove(rr_audio_route_document_t *doc,
+   const char *id) {
+   if (!doc || !id || doc->addon_count > RR_AUDIO_ROUTE_MAX_ADDONS) return false;
+   for(unsigned i=0;i<doc->addon_count;i++) if(!strcmp(doc->addons[i].id,id)) {
+      memmove(&doc->addons[i],&doc->addons[i+1],
+         (doc->addon_count-i-1)*sizeof(doc->addons[0]));
+      memset(&doc->addons[--doc->addon_count],0,sizeof(doc->addons[0]));
+      return true;
+   }
+   return false;
+}
 void rr_audio_route_document_init(rr_audio_route_document_t *doc) {
    if (!doc) {
       return;
@@ -1964,6 +2005,20 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
       g_key_file_set_double(kf, group, "x", tone->x);
       g_key_file_set_double(kf, group, "y", tone->y);
    }
+   if(doc->addon_count > RR_AUDIO_ROUTE_MAX_ADDONS) valid=false;
+   for(unsigned i=0;valid && i<doc->addon_count;i++) {
+      const rr_audio_route_addon_t *node=&doc->addons[i];
+      valid=document_addon_valid(node);
+      for(unsigned j=0;valid && j<i;j++)
+         if(!strcmp(node->id,doc->addons[j].id)) valid=false;
+      if(!valid) break;
+      char group[112];
+      g_snprintf(group,sizeof(group),"addon.%s",node->id);
+      g_key_file_set_string(kf,group,"plugin_id",node->plugin_id);
+      g_key_file_set_string(kf,group,"state",node->state);
+      g_key_file_set_double(kf,group,"x",node->x);
+      g_key_file_set_double(kf,group,"y",node->y);
+   }
    gchar *out = valid ? g_key_file_to_data(kf, NULL, NULL) : NULL;
    g_key_file_unref(kf);
    return out;
@@ -1997,7 +2052,7 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
       gchar **groups = g_key_file_get_groups(kf, &count);
       if (count > RR_AUDIO_ROUTE_MAX_RIGS + RR_AUDIO_ROUTE_MAX_MODEMS + RR_AUDIO_ROUTE_MAX_SINKS + RR_AUDIO_ROUTE_MAX_SINK_EDGES + RR_AUDIO_ROUTE_MAX_CAPTURES +
                      RR_AUDIO_ROUTE_MAX_CAPTURE_EDGES + RR_AUDIO_ROUTE_MAX_SDR_SLICES + RR_AUDIO_ROUTE_MAX_PAGES + RR_AUDIO_ROUTE_MAX_PAGE_BLOCKS +
-                     RR_AUDIO_ROUTE_MAX_TRUNKS * (RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS + 1u) + RR_AUDIO_ROUTE_MAX_TONES + 1) {
+                     RR_AUDIO_ROUTE_MAX_TRUNKS * (RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS + 1u) + RR_AUDIO_ROUTE_MAX_TONES + RR_AUDIO_ROUTE_MAX_ADDONS + 1) {
          ok = false;
       }
       for (gsize i = 0; ok && i < count; i++) {
@@ -2005,6 +2060,33 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
          g_strlcpy(failed_group, group, sizeof(failed_group));
          failure_phase = "section";
          if (!strcmp(group, "audio-routing")) {
+            continue;
+         }
+         if (g_str_has_prefix(group,"addon.")) {
+            static const char *const keys[]={"plugin_id","state","x","y"};
+            if(staged->addon_count >= RR_AUDIO_ROUTE_MAX_ADDONS ||
+               !document_group_keys(kf,group,keys,G_N_ELEMENTS(keys))) {
+               ok=false;break;
+            }
+            rr_audio_route_addon_t node={0};
+            gchar *plugin=g_key_file_get_string(kf,group,"plugin_id",&e);
+            gchar *state=e?NULL:g_key_file_get_string(kf,group,"state",&e);
+            double x=e?0:g_key_file_get_double(kf,group,"x",&e);
+            double y=e?0:g_key_file_get_double(kf,group,"y",&e);
+            if(!e && strlen(group+6)<sizeof(node.id) &&
+               plugin && strlen(plugin)<sizeof(node.plugin_id) &&
+               state && strlen(state)<sizeof(node.state)) {
+               g_strlcpy(node.id,group+6,sizeof(node.id));
+               g_strlcpy(node.plugin_id,plugin,sizeof(node.plugin_id));
+               g_strlcpy(node.state,state,sizeof(node.state));
+               node.x=x;node.y=y;
+               for(unsigned j=0;j<staged->addon_count;j++)
+                  if(!strcmp(node.id,staged->addons[j].id)) ok=false;
+               if(ok) ok=rr_audio_route_document_addon_put(staged,&node);
+            } else ok=false;
+            g_free(plugin);g_free(state);
+            g_clear_error(&e);
+            if(!ok) break;
             continue;
          }
          if (g_str_has_prefix(group, "tone.")) {
