@@ -587,9 +587,18 @@ static bool document_addon_valid(const rr_audio_route_addon_t *node) {
        !memchr(node->state, 0, sizeof(node->state)) ||
        !isfinite(node->x) || !isfinite(node->y) ||
        !g_utf8_validate(node->state,-1,NULL)) return false;
-   for (const unsigned char *p=(const unsigned char *)node->id; *p; p++)
-      if (!(g_ascii_islower(*p) || g_ascii_isdigit(*p) ||
-            *p=='.' || *p=='_' || *p=='-')) return false;
+   bool segment_start=true;
+   for (const unsigned char *p=(const unsigned char *)node->id; *p; p++) {
+      if(*p=='.') {
+         if(segment_start) return false;
+         segment_start=true;
+         continue;
+      }
+      if(!(g_ascii_islower(*p) || g_ascii_isdigit(*p) ||
+           (!segment_start && (*p=='_' || *p=='-')))) return false;
+      segment_start=false;
+   }
+   if(segment_start) return false;
    for (const unsigned char *p=(const unsigned char *)node->plugin_id; *p; p++)
       if (*p < 33 || *p > 126 || *p=='[' || *p==']') return false;
    return true;
