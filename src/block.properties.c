@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <librustyrig/block.registry.h>
+#include <librustyrig/audio.route.model.h>
 #include <math.h>
 
 static bool scalar_type(val_type_t type) {
@@ -132,3 +133,107 @@ rr_control_result_t rr_block_properties_configure(const rr_block_property_provid
    if(count==1 && p->write) return p->write(owner,id,single_name,single_type,&single_value,complete,user);
    return RR_CONTROL_UNSUPPORTED;
 }
+
+/* Document-owned graph block properties. Mutation only changes the staged
+ * document. The server's authenticated, revisioned audio-routing-put path
+ * remains the sole way to activate and persist a changed document. */
+static rr_audio_route_tone_t *graph_tone(rr_audio_route_document_t *doc,const char *id) {
+   if(!doc || !id || strncmp(id,"tone.",5)) return NULL;
+   for(unsigned i=0;i<doc->tone_count;i++)
+      if(!strcmp(doc->tones[i].id,id+5)) return &doc->tones[i];
+   return NULL;
+}
+typedef struct {const char *name;double min,max,step;const char *unit;} tone_field_t;
+static const tone_field_t tone_fields[]={
+   {"frequency_hz",100.,7000.,1.,"Hz"},
+   {"tolerance_hz",5.,500.,1.,"Hz"},
+   {"threshold_dbfs",-100.,0.,1.,"dBFS"},
+   {"purity",0.,1.,.05,NULL}
+};
+static int tone_field(const char *name) {
+   if(!name) return -1;
+   for(unsigned i=0;i<sizeof(tone_fields)/sizeof(*tone_fields);i++)
+      if(!strcmp(name,tone_fields[i].name)) return (int)i;
+   return -1;
+}
+static bool tone_describe(void *owner,const char *id,const char *name,rr_property_descriptor_t *out) {
+   int n=tone_field(name);
+   if(!graph_tone(owner,id)||n<0||!out) return false;
+   *out=(rr_property_descriptor_t){.name=tone_fields[n].name,.type=VAL_DOUBLE,
+      .readable=true,.writable=true,.unit=tone_fields[n].unit,
+      .has_min=true,.has_max=true,.has_step=true};
+   out->minimum.d=tone_fields[n].min;
+   out->maximum.d=tone_fields[n].max;
+   out->step.d=tone_fields[n].step;
+   return true;
+}
+static bool tone_foreach(void *owner,const char *id,rr_property_iter_fn cb,void *user) {
+   if(!graph_tone(owner,id)||!cb) return false;
+   for(unsigned i=0;i<sizeof(tone_fields)/sizeof(*tone_fields);i++) {
+      rr_property_descriptor_t descriptor;
+      if(!tone_describe(owner,id,tone_fields[i].name,&descriptor)||!cb(&descriptor,user)) break;
+   }
+   return true;
+}
+static double tone_value(const rr_audio_route_tone_t *t,int field) {
+   switch(field) {
+      case 0:return t->frequency_hz;
+      case 1:return t->tolerance_hz;
+      case 2:return t->threshold_dbfs;
+      default:return t->purity;
+   }
+}
+static void tone_assign(rr_audio_route_tone_t *t,int field,double value) {
+   switch(field) {
+      case 0:t->frequency_hz=(float)value;break;
+      case 1:t->tolerance_hz=(float)value;break;
+      case 2:t->threshold_dbfs=(float)value;break;
+      case 3:t->purity=(float)value;break;
+   }
+}
+static bool tone_read(void *owner,const char *id,const char *name,rr_property_snapshot_t *out) {
+   rr_audio_route_tone_t *tone=graph_tone(owner,id);
+   int field=tone_field(name);
+   if(!tone||field<0||!out) return false;
+   *out=(rr_property_snapshot_t){.value_type=VAL_DOUBLE,.known=true,
+      .available=true,.observed=true};
+   out->value.d=tone_value(tone,field);
+   return true;
+}
+static rr_control_result_t tone_configure(void *owner,const char *id,const dict *changes,
+   rr_block_property_complete_fn complete,void *user) {
+   (void)complete;(void)user;
+   rr_audio_route_tone_t *tone=graph_tone(owner,id);
+   if(!tone||!changes) return RR_CONTROL_NOT_FOUND;
+   rr_audio_route_tone_t copy=*tone;
+   int rank=0;
+   const char *key=NULL;
+   dict_value_t v={0};
+   val_type_t type=VAL_END;
+   while((rank=dict_enumerate_typed((dict *)changes,rank,&key,&v,&type))>=0) {
+      rr_property_descriptor_t desc;
+      int field=tone_field(key);
+      if(field<0||!tone_describe(owner,id,key,&desc)) return RR_CONTROL_NOT_FOUND;
+      rr_control_result_t result=rr_block_property_validate(&desc,type,&v);
+      if(result!=RR_CONTROL_OK) return result;
+      tone_assign(&copy,field,v.d);
+   }
+   if(!rr_audio_route_tone_valid(&copy)) return RR_CONTROL_INVALID;
+   *tone=copy;
+   return RR_CONTROL_OK;
+}
+static rr_control_result_t tone_write(void *owner,const char *id,const char *name,
+   val_type_t type,const dict_value_t *v,rr_block_property_complete_fn complete,void *user) {
+   if(!name||!v) return RR_CONTROL_INVALID;
+   dict *changes=dict_new();
+   if(!changes) return RR_CONTROL_BACKEND_FAILED;
+   rr_control_result_t result=RR_CONTROL_TYPE_MISMATCH;
+   if(type==VAL_DOUBLE && !dict_add_double(changes,name,v->d))
+      result=tone_configure(owner,id,changes,complete,user);
+   dict_free(changes);
+   return result;
+}
+const rr_block_property_provider_t rr_audio_route_document_property_provider={
+   .foreach=tone_foreach,.describe=tone_describe,.read=tone_read,
+   .write=tone_write,.configure=tone_configure
+};

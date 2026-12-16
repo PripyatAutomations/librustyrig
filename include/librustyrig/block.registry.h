@@ -123,6 +123,10 @@ rr_control_result_t rr_block_property_set(const rr_block_property_provider_t *pr
 rr_control_result_t rr_block_properties_configure(const rr_block_property_provider_t *provider, void *owner,
    const char *instance, const dict *changes, rr_block_property_complete_fn complete, void *user);
 
+/* Owner is rr_audio_route_document_t*. Changes stage in that document;
+ * callers must submit the complete snapshot via the versioned admin path. */
+extern const rr_block_property_provider_t rr_audio_route_document_property_provider;
+
 /* Builtin descriptors. The registry describes plugin *types*, never specific
  * instances; missing optional providers can register descriptors later. */
 static const rr_block_descriptor_t rr_core_blocks[] = {
