@@ -143,6 +143,24 @@ static void test_other_server_document_blocks(void) {
    assert(rr_block_property_set(p,doc,"capture.0","x",VAL_DOUBLE,
       &(dict_value_t){.d=30.},NULL,NULL)==RR_CONTROL_OK);
    assert(doc->captures[0].x==30.);
+   /* SDR and trunk descriptors share the exact same document-backed path. */
+   doc->sdr_count=1;
+   strcpy(doc->sdrs[0].name,"sdr0.slice0");
+   doc->trunk_count=1;
+   strcpy(doc->trunks[0].id,"test_trunk");
+   strcpy(doc->trunks[0].label,"SPARE");
+   doc->trunks[0].page[0]=doc->trunks[0].page[1]=1;
+   assert(p->describe(doc,"sdr.0","source_to_mix",&descriptor));
+   assert(descriptor.type==VAL_BOOL);
+   assert(rr_block_property_set(p,doc,"sdr.0","source_to_mix",VAL_BOOL,
+      &(dict_value_t){.i=1},NULL,NULL)==RR_CONTROL_OK);
+   assert(doc->sdrs[0].edges[0]);
+   assert(p->describe(doc,"trunk.0","label",&descriptor));
+   assert(rr_block_property_set(p,doc,"trunk.0","label",VAL_STR,
+      &(dict_value_t){.s="Audio bus"},NULL,NULL)==RR_CONTROL_OK);
+   assert(!strcmp(doc->trunks[0].label,"Audio bus"));
+   assert(rr_block_property_set(p,doc,"trunk.0","page_a",VAL_UINT,
+      &(dict_value_t){.ui=1},NULL,NULL)==RR_CONTROL_READ_ONLY);
    assert(!p->describe(doc,"sink.12","channels",&descriptor));
    dict *snapshot=rr_block_properties_get(p,doc,"modem.0");
    assert(snapshot && dict_get_type(snapshot,"network")==VAL_BOOL);
