@@ -84,6 +84,12 @@ librustyrig.so: $(LIB)
 endif
 endif
 
+.PHONY: test-addon-graph
+test-addon-graph: $(LIB)
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) -o build/test-addon-graph tests/addon_graph.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
+	./build/test-addon-graph
+
 # Portable self-contained packet/TNC contract regression (no DSP dependencies).
 .PHONY: test-graph-rename
 test-graph-rename: $(LIB)
