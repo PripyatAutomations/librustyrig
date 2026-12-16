@@ -461,7 +461,7 @@ static rr_control_result_t graph_document_configure(void *owner,const char *id,c
       if(!serialized) result=RR_CONTROL_INVALID;
       else {
          memcpy(live.instance,block.instance,block.instance_size);
-         free(serialized);
+         g_free(serialized);
       }
    }
    free(staged);
