@@ -131,7 +131,7 @@ test-directory-schema: $(LIB)
 .PHONY: test-block-properties
 test-block-properties: $(LIB)
 	@mkdir -p build
-	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(GRAPH_CFLAGS) tests/block_properties.c src/block.properties.c $(GRAPH_LIBS) -lm -o build/test-block-properties
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(GRAPH_CFLAGS) -o build/test-block-properties tests/block_properties.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
 	./build/test-block-properties
 
 check test: test-block-properties test-addon-graph test-addon-loader test-directory-schema test-modem-link test-graph-rename libfwdspmgr.so fwdsp-worker
