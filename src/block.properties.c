@@ -320,8 +320,8 @@ static const graph_field_t graph_sdr_fields[]={
 static const graph_field_t graph_trunk_fields[]={
    GF_STRING(rr_audio_route_trunk_t,id,"id","Pair ID",false),
    GF_STRING(rr_audio_route_trunk_t,label,"label","Label",true),
-   GF_UINT(rr_audio_route_trunk_t,page[0],"page_a","Page A",1,RR_AUDIO_ROUTE_MAX_PAGES),
-   GF_UINT(rr_audio_route_trunk_t,page[1],"page_b","Page B",1,RR_AUDIO_ROUTE_MAX_PAGES),
+   {"page_a","Page A",NULL,VAL_UINT,offsetof(rr_audio_route_trunk_t,page[0]),0,1,RR_AUDIO_ROUTE_MAX_PAGES,1,false},
+   {"page_b","Page B",NULL,VAL_UINT,offsetof(rr_audio_route_trunk_t,page[1]),0,1,RR_AUDIO_ROUTE_MAX_PAGES,1,false},
    GF_DOUBLE(rr_audio_route_trunk_t,x[0],"x_a","X position A",0,100000),
    GF_DOUBLE(rr_audio_route_trunk_t,y[0],"y_a","Y position A",0,100000),
    GF_DOUBLE(rr_audio_route_trunk_t,x[1],"x_b","X position B",0,100000),
@@ -475,6 +475,13 @@ static rr_control_result_t graph_document_configure(void *owner,const char *id,c
          default: result=RR_CONTROL_TYPE_MISMATCH;break;
       }
       if(result!=RR_CONTROL_OK) break;
+   }
+   if(result==RR_CONTROL_OK && !strncmp(id,"trunk.",6)) {
+      /* Preserve the existing trunk label validator and all topology rules. */
+      unsigned index=0;
+      if(!graph_index(id,"trunk.",staged->trunk_count,&index) ||
+         !rr_audio_route_trunk_set_label(staged,index,staged->trunks[index].label))
+         result=RR_CONTROL_INVALID;
    }
    if(result==RR_CONTROL_OK) {
       char *serialized=rr_audio_route_document_format(staged);
