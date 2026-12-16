@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <librustyrig/audio.route.model.h>
+#include <librustyrig/block.registry.h>
 #include <glib.h>
 #include <assert.h>
 #include <stdlib.h>
@@ -22,6 +23,15 @@ int main(void) {
    assert(!strcmp(b->addons[0].plugin_id,node.plugin_id));
    assert(!strcmp(b->addons[0].state,node.state));
    assert(b->addons[0].x==node.x && b->addons[0].y==node.y);
+   const rr_block_property_provider_t *provider=&rr_audio_route_document_property_provider;
+   rr_property_descriptor_t descriptor={0};
+   assert(provider->describe(b,"addon.addon.test1","state",&descriptor));
+   assert(descriptor.type==VAL_STR && descriptor.writable);
+   assert(rr_block_property_set(provider,b,"addon.addon.test1","state",VAL_STR,
+      &(dict_value_t){.s="frequency=2400"},NULL,NULL)==RR_CONTROL_OK);
+   assert(!strcmp(b->addons[0].state,"frequency=2400"));
+   assert(rr_block_property_set(provider,b,"addon.addon.test1","plugin_id",VAL_STR,
+      &(dict_value_t){.s="org.other:processor"},NULL,NULL)==RR_CONTROL_READ_ONLY);
    g_free(snapshot);
    assert(rr_audio_route_document_addon_remove(b,node.id));
    assert(b->addon_count==0);
