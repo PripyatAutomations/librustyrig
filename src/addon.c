@@ -109,12 +109,12 @@ rr_addon_t *rr_addon_load(const char *path,char **error_message) {
    }
    /* Publish only after successful initialization and duplicate checks.
     * Modules are never dlclosed while a property callback can be borrowed. */
-   if(!loaded_addons) loaded_addons=g_ptr_array_new();
-   g_ptr_array_add(loaded_addons,addon);
    for(guint i=0;i<addon->resolvers->len;i++) {
       struct resolver_entry *res=g_ptr_array_index(addon->resolvers,i);
       res->registration=rr_block_property_register(res->resolver,res->userdata);
    }
+   if(!loaded_addons) loaded_addons=g_ptr_array_new();
+   g_ptr_array_add(loaded_addons,addon);
    g_mutex_unlock(&addon_lock);
    return addon;
 }
