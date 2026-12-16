@@ -84,6 +84,13 @@ librustyrig.so: $(LIB)
 endif
 endif
 
+.PHONY: test-addon-loader
+test-addon-loader: $(LIB)
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -fPIC -shared -Iinclude $(GRAPH_CFLAGS) -o build/addon-sample.so tests/addon_sample.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) -o build/test-addon-loader tests/addon_loader.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS)
+	./build/test-addon-loader $(CURDIR)/build/addon-sample.so
+
 .PHONY: test-addon-graph
 test-addon-graph: $(LIB)
 	@mkdir -p build
