@@ -520,8 +520,10 @@ static rr_control_result_t graph_document_write(void *owner,const char *id,const
 struct rr_block_property_registration {
    rr_block_property_resolver_fn resolver;
    void *userdata;
+   bool active;
 };
 static GList *property_registrations;
+static unsigned property_resolve_depth;
 static GRecMutex property_registration_lock;
 static gsize property_registration_initialized;
 static void property_registration_init(void) {
@@ -537,6 +539,7 @@ rr_block_property_registration_t *rr_block_property_register(
    if(!registration) return NULL;
    registration->resolver=resolver;
    registration->userdata=userdata;
+   registration->active=true;
    property_registration_init();
    g_rec_mutex_lock(&property_registration_lock);
    property_registrations=g_list_append(property_registrations,registration);
@@ -549,8 +552,11 @@ void rr_block_property_unregister(rr_block_property_registration_t *registration
    g_rec_mutex_lock(&property_registration_lock);
    GList *node=g_list_find(property_registrations,registration);
    if(node) {
-      property_registrations=g_list_delete_link(property_registrations,node);
-      g_free(registration);
+      registration->active=false;
+      if(!property_resolve_depth) {
+         property_registrations=g_list_delete_link(property_registrations,node);
+         g_free(registration);
+      }
    }
    g_rec_mutex_unlock(&property_registration_lock);
 }
@@ -561,8 +567,10 @@ bool rr_block_property_resolve(const char *instance,rr_block_property_binding_t 
    property_registration_init();
    g_rec_mutex_lock(&property_registration_lock);
    bool found=false;
+   property_resolve_depth++;
    for(GList *node=property_registrations;node;node=node->next) {
       rr_block_property_registration_t *registration=node->data;
+      if(!registration->active) continue;
       rr_block_property_binding_t candidate={0};
       if(registration->resolver(instance,registration->userdata,&candidate) &&
          candidate.provider && candidate.provider->foreach &&
@@ -570,6 +578,17 @@ bool rr_block_property_resolve(const char *instance,rr_block_property_binding_t 
          *out=candidate;
          found=true;
          break;
+      }
+   }
+   if(!--property_resolve_depth) {
+      for(GList *node=property_registrations;node;) {
+         GList *next=node->next;
+         rr_block_property_registration_t *registration=node->data;
+         if(!registration->active) {
+            property_registrations=g_list_delete_link(property_registrations,node);
+            g_free(registration);
+         }
+         node=next;
       }
    }
    g_rec_mutex_unlock(&property_registration_lock);
