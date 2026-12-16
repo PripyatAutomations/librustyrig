@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <librustyrig/block.registry.h>
+#include <librustyrig/audio.route.model.h>
 #include <assert.h>
+#include <stdlib.h>
+#include <string.h>
 #include <stdint.h>
 #include <math.h>
 
@@ -49,7 +52,47 @@ static rr_control_result_t configure(void *owner,const char *id,const dict *chan
    ((state_t *)owner)->transactions++;
    return RR_CONTROL_OK;
 }
+static void test_document_property_provider(void) {
+   rr_audio_route_document_t *doc=calloc(1,sizeof(*doc));
+   assert(doc);
+   rr_audio_route_document_init(doc);
+   doc->tone_count=1;
+   rr_audio_route_tone_t *tone=&doc->tones[0];
+   strcpy(tone->id,"test_tone");
+   tone->frequency_hz=2600.f;
+   tone->tolerance_hz=50.f;
+   tone->threshold_dbfs=-40.f;
+   tone->purity=.65f;
+   assert(rr_audio_route_tone_valid(tone));
+   const rr_block_property_provider_t *p=&rr_audio_route_document_property_provider;
+   rr_property_descriptor_t descriptor={0};
+   assert(p->describe(doc,"tone.test_tone","frequency_hz",&descriptor));
+   assert(descriptor.type==VAL_DOUBLE && descriptor.writable);
+   assert(descriptor.minimum.d==100. && descriptor.maximum.d==7000.);
+   assert(!p->describe(doc,"tone.missing","frequency_hz",&descriptor));
+   dict *values=rr_block_properties_get(p,doc,"tone.test_tone");
+   assert(values && dict_get_type(values,"frequency_hz")==VAL_DOUBLE);
+   assert(dict_get_double(values,"frequency_hz",0)==2600.);
+   dict_free(values);
+   dict *changes=dict_new();
+   assert(changes);
+   assert(!dict_add_double(changes,"frequency_hz",3100.));
+   assert(!dict_add_double(changes,"purity",.8));
+   assert(rr_block_properties_configure(p,doc,"tone.test_tone",changes,NULL,NULL)==RR_CONTROL_OK);
+   assert(tone->frequency_hz==3100.f);
+   assert(fabs(tone->purity-.8f)<.000001f);
+   assert(!dict_add_double(changes,"purity",2.));
+   assert(rr_block_properties_configure(p,doc,"tone.test_tone",changes,NULL,NULL)==RR_CONTROL_INVALID);
+   assert(tone->frequency_hz==3100.f);
+   assert(fabs(tone->purity-.8f)<.000001f);
+   dict_free(changes);
+   assert(rr_block_property_set(p,doc,"tone.test_tone","threshold_dbfs",VAL_DOUBLE,
+      &(dict_value_t){.d=-50.},NULL,NULL)==RR_CONTROL_OK);
+   assert(tone->threshold_dbfs==-50.f);
+   free(doc);
+}
 int main(void) {
+   test_document_property_provider();
    state_t state={0};
    rr_block_property_provider_t provider={.foreach=foreach,.describe=describe,.read=read_value,.write=write_value};
    dict *snapshot=rr_block_properties_get(&provider,&state,"test");
