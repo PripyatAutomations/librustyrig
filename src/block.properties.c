@@ -513,3 +513,65 @@ static rr_control_result_t graph_document_write(void *owner,const char *id,const
    dict_free(changes);
    return status;
 }
+
+/* Shared, unbounded provider registry. No per-family dispatch belongs in
+ * scripting or the GTK client. Resolve only while a component is loaded. */
+#include <glib.h>
+struct rr_block_property_registration {
+   rr_block_property_resolver_fn resolver;
+   void *userdata;
+};
+static GList *property_registrations;
+static GRecMutex property_registration_lock;
+static gsize property_registration_initialized;
+static void property_registration_init(void) {
+   if(g_once_init_enter(&property_registration_initialized)) {
+      g_rec_mutex_init(&property_registration_lock);
+      g_once_init_leave(&property_registration_initialized,1);
+   }
+}
+rr_block_property_registration_t *rr_block_property_register(
+   rr_block_property_resolver_fn resolver,void *userdata) {
+   if(!resolver) return NULL;
+   rr_block_property_registration_t *registration=g_new0(rr_block_property_registration_t,1);
+   if(!registration) return NULL;
+   registration->resolver=resolver;
+   registration->userdata=userdata;
+   property_registration_init();
+   g_rec_mutex_lock(&property_registration_lock);
+   property_registrations=g_list_append(property_registrations,registration);
+   g_rec_mutex_unlock(&property_registration_lock);
+   return registration;
+}
+void rr_block_property_unregister(rr_block_property_registration_t *registration) {
+   if(!registration) return;
+   property_registration_init();
+   g_rec_mutex_lock(&property_registration_lock);
+   GList *node=g_list_find(property_registrations,registration);
+   if(node) {
+      property_registrations=g_list_delete_link(property_registrations,node);
+      g_free(registration);
+   }
+   g_rec_mutex_unlock(&property_registration_lock);
+}
+bool rr_block_property_resolve(const char *instance,rr_block_property_binding_t *out) {
+   if(!out) return false;
+   *out=(rr_block_property_binding_t){0};
+   if(!instance||!*instance) return false;
+   property_registration_init();
+   g_rec_mutex_lock(&property_registration_lock);
+   bool found=false;
+   for(GList *node=property_registrations;node;node=node->next) {
+      rr_block_property_registration_t *registration=node->data;
+      rr_block_property_binding_t candidate={0};
+      if(registration->resolver(instance,registration->userdata,&candidate) &&
+         candidate.provider && candidate.provider->foreach &&
+         candidate.provider->describe && candidate.provider->read) {
+         *out=candidate;
+         found=true;
+         break;
+      }
+   }
+   g_rec_mutex_unlock(&property_registration_lock);
+   return found;
+}

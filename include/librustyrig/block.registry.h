@@ -123,6 +123,30 @@ rr_control_result_t rr_block_property_set(const rr_block_property_provider_t *pr
 rr_control_result_t rr_block_properties_configure(const rr_block_property_provider_t *provider, void *owner,
    const char *instance, const dict *changes, rr_block_property_complete_fn complete, void *user);
 
+/* Dynamic instance property resolver registry. Providers register once per
+ * component, not once per block or property. Resolver callbacks decide which
+ * live instances they own and supply current owner pointers. Registration
+ * tokens must be revoked before unloading a component. A binding is borrowed
+ * and must not outlive its provider/owner.
+ *
+ * This avoids a second values catalog and makes scripts/UI agnostic to
+ * block families. Returning false means "not one of my instances".
+ */
+typedef struct rr_block_property_registration rr_block_property_registration_t;
+typedef struct {
+   const rr_block_property_provider_t *provider;
+   void *owner;
+   bool (*can_write)(const char *instance, void *userdata);
+   void (*changed)(const char *instance, void *userdata);
+   void *userdata;
+} rr_block_property_binding_t;
+typedef bool (*rr_block_property_resolver_fn)(
+   const char *instance, void *userdata, rr_block_property_binding_t *out);
+rr_block_property_registration_t *rr_block_property_register(
+   rr_block_property_resolver_fn resolver, void *userdata);
+void rr_block_property_unregister(rr_block_property_registration_t *registration);
+bool rr_block_property_resolve(const char *instance, rr_block_property_binding_t *out);
+
 /* Owner is rr_audio_route_document_t*. Changes stage in that document;
  * callers must submit the complete snapshot via the versioned admin path. */
 extern const rr_block_property_provider_t rr_audio_route_document_property_provider;

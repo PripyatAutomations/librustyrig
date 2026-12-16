@@ -168,7 +168,40 @@ static void test_other_server_document_blocks(void) {
    free(doc);
 }
 
+typedef struct {
+   const char *instance;
+   const rr_block_property_provider_t *provider;
+   unsigned calls;
+} registry_fixture_t;
+static bool registry_fixture_resolve(const char *id,void *user,rr_block_property_binding_t *out) {
+   registry_fixture_t *fixture=user;
+   fixture->calls++;
+   if(strcmp(id,fixture->instance)) return false;
+   *out=(rr_block_property_binding_t){.provider=fixture->provider,.owner=fixture};
+   return true;
+}
+static void test_dynamic_property_registry(void) {
+   rr_block_property_provider_t provider={.foreach=foreach,.describe=describe,.read=read_value,.write=write_value};
+   registry_fixture_t a={.instance="addon.custom",.provider=&provider};
+   registry_fixture_t b={.instance="test",.provider=&provider};
+   rr_block_property_registration_t *first=rr_block_property_register(registry_fixture_resolve,&a);
+   rr_block_property_registration_t *second=rr_block_property_register(registry_fixture_resolve,&b);
+   assert(first && second);
+   rr_block_property_binding_t found={0};
+   assert(rr_block_property_resolve("addon.custom",&found));
+   assert(found.provider==&provider && found.owner==&a);
+   assert(rr_block_property_resolve("test",&found));
+   assert(found.owner==&b);
+   assert(!rr_block_property_resolve("unknown",&found));
+   assert(found.provider==NULL && found.owner==NULL);
+   rr_block_property_unregister(first);
+   assert(!rr_block_property_resolve("addon.custom",&found));
+   assert(rr_block_property_resolve("test",&found));
+   rr_block_property_unregister(second);
+   assert(!rr_block_property_resolve("test",&found));
+}
 int main(void) {
+   test_dynamic_property_registry();
    test_document_property_provider();
    test_other_server_document_blocks();
    state_t state={0};
