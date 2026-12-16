@@ -2027,7 +2027,7 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
    if (error && error_size) {
       error[0] = 0;
    }
-   if (!out || !text || !*text || strlen(text) > 131072) {
+   if (!out || !text || !*text || strlen(text) > 524288) {
       return false;
    }
    GKeyFile *kf = g_key_file_new();
