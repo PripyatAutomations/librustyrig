@@ -183,11 +183,14 @@ static bool registry_fixture_resolve(const char *id,void *user,rr_block_property
 typedef struct {
    rr_block_property_registration_t *self, *other;
    unsigned calls;
+   const rr_block_property_provider_t *provider;
 } unregister_fixture_t;
 static bool unregister_during_resolve(const char *id,void *user,rr_block_property_binding_t *out) {
    unregister_fixture_t *fixture=user;
-   (void)id;(void)out;
+   (void)id;
    fixture->calls++;
+   if(fixture->provider)
+      *out=(rr_block_property_binding_t){.provider=fixture->provider};
    if(fixture->self) {
       rr_block_property_unregister(fixture->self);
       fixture->self=NULL;
@@ -196,7 +199,7 @@ static bool unregister_during_resolve(const char *id,void *user,rr_block_propert
       rr_block_property_unregister(fixture->other);
       fixture->other=NULL;
    }
-   return false;
+   return fixture->provider != NULL;
 }
 static void test_unregister_during_resolution(void) {
    unregister_fixture_t first={0},second={0};
@@ -209,6 +212,12 @@ static void test_unregister_during_resolution(void) {
    assert(first.calls==1 && second.calls==0);
    assert(!rr_block_property_resolve("missing", &binding));
    assert(first.calls==1 && second.calls==0);
+   rr_block_property_provider_t provider={.foreach=foreach,.describe=describe,.read=read_value};
+   unregister_fixture_t third={.provider=&provider};
+   third.self=rr_block_property_register(unregister_during_resolve,&third);
+   assert(third.self);
+   assert(!rr_block_property_resolve("addon.unloading",&binding));
+   assert(third.calls==1 && !binding.provider);
 }
 static void test_dynamic_property_registry(void) {
    rr_block_property_provider_t provider={.foreach=foreach,.describe=describe,.read=read_value,.write=write_value};
