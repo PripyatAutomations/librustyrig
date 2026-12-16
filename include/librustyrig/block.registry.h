@@ -9,6 +9,9 @@
 #include <stdbool.h>
 #include <string.h>
 #include <ctype.h>
+#include <stdint.h>
+#include <time.h>
+#include <librustyaxe/dict.h>
 
 typedef enum {
    RR_BLOCK_AUDIO_DEVICE,
@@ -53,6 +56,53 @@ typedef struct {
    const char *description;
 } rr_block_descriptor_t;
 
+/* Shared typed property contract, extracted from rrserver's existing rig
+ * property API. A provider owns its instance state, permissions, persistence
+ * and execution thread. The catalog never stores a second copy of values.
+ * Enumerate with a visitor: no maximum descriptor count. All strings and
+ * snapshots are borrowed for the duration of the provider call/visitor.
+ * VAL_PTR and precision pseudo-types must never cross the property API. */
+typedef struct rr_property_descriptor {
+   const char *name;
+   val_type_t type;
+   bool readable, writable;
+   const char *unit;
+   bool has_min, has_max, has_step;
+   dict_value_t minimum, maximum, step;
+   const char *enum_values; /* space-separated stable string tokens */
+} rr_property_descriptor_t;
+typedef bool (*rr_property_iter_fn)(const rr_property_descriptor_t *, void *);
+typedef struct rr_property_snapshot {
+   val_type_t value_type;
+   dict_value_t value;
+   bool observed, known, available;
+   uint64_t version;
+   time_t changed_at;
+} rr_property_snapshot_t;
+typedef enum rr_control_result {
+   RR_CONTROL_OK = 0,
+   RR_CONTROL_INVALID,
+   RR_CONTROL_NOT_FOUND,
+   RR_CONTROL_READ_ONLY,
+   RR_CONTROL_TYPE_MISMATCH,
+   RR_CONTROL_UNSUPPORTED,
+   RR_CONTROL_BACKEND_FAILED,
+   RR_CONTROL_PENDING,
+} rr_control_result_t;
+/* A provider is scoped to one owner (local runtime or authenticated server
+ * session). Instance IDs are relative to that owner. A remote provider must
+ * enforce the same permissions as its existing native control handler.
+ * Pending means submitted, not applied; completion is called at most once
+ * by a provider returning PENDING. Input strings must be copied if queued. */
+typedef void (*rr_block_property_complete_fn)(rr_control_result_t, void *);
+typedef struct {
+   bool (*foreach)(void *owner, const char *instance, rr_property_iter_fn visit, void *user);
+   bool (*describe)(void *owner, const char *instance, const char *name, rr_property_descriptor_t *out);
+   bool (*read)(void *owner, const char *instance, const char *name, rr_property_snapshot_t *out);
+   rr_control_result_t (*write)(void *owner, const char *instance, const char *name,
+      val_type_t type, const dict_value_t *value, rr_block_property_complete_fn complete, void *user);
+} rr_block_property_provider_t;
+
 /* Builtin descriptors. The registry describes plugin *types*, never specific
  * instances; missing optional providers can register descriptors later. */
 static const rr_block_descriptor_t rr_core_blocks[] = {
@@ -71,6 +121,7 @@ static const rr_block_descriptor_t rr_core_blocks[] = {
    {"rr-core:radio/rig", "Rig", RR_BLOCK_RADIO, "Radio control backend"},
    {"rr-core:radio/sdr", "SDR", RR_BLOCK_RADIO, "Radio receiver"},
    {"rr-core:control/ptt", "PTT", RR_BLOCK_CONTROL, "Push to talk signal"},
+   {"rr-core:control/boolean-switch", "Boolean Switch", RR_BLOCK_CONTROL, "Latching or momentary Boolean source"},
    {"rr-core:control/value", "Numeric Value", RR_BLOCK_CONTROL, "Numeric control source"},
    {"rr-core:logic/gate", "Logic Gate", RR_BLOCK_LOGIC, "Boolean combinator"},
    {"rr-core:logic/timer", "Timer", RR_BLOCK_LOGIC, "Timed control event"},
