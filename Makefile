@@ -115,7 +115,13 @@ test-directory-schema: $(LIB)
 	  $(shell $(PKG_CONFIG) --libs glib-2.0 librustyaxe)
 	./build/test-directory-public
 
-check test: test-directory-schema test-modem-link test-graph-rename libfwdspmgr.so fwdsp-worker
+.PHONY: test-block-properties
+test-block-properties: $(LIB)
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(GRAPH_CFLAGS) tests/block_properties.c src/block.properties.c $(GRAPH_LIBS) -lm -o build/test-block-properties
+	./build/test-block-properties
+
+check test: test-block-properties test-directory-schema test-modem-link test-graph-rename libfwdspmgr.so fwdsp-worker
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-iq tests/iq.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
 	./build/test-iq
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-aprs-kiss tests/aprs_kiss.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
