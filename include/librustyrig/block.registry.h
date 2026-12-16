@@ -70,6 +70,9 @@ typedef struct rr_property_descriptor {
    bool has_min, has_max, has_step;
    dict_value_t minimum, maximum, step;
    const char *enum_values; /* space-separated stable string tokens */
+   const char *label, *description, *group, *editor;
+   bool has_default;
+   dict_value_t default_value;
 } rr_property_descriptor_t;
 typedef bool (*rr_property_iter_fn)(const rr_property_descriptor_t *, void *);
 typedef struct rr_property_snapshot {
@@ -101,7 +104,24 @@ typedef struct {
    bool (*read)(void *owner, const char *instance, const char *name, rr_property_snapshot_t *out);
    rr_control_result_t (*write)(void *owner, const char *instance, const char *name,
       val_type_t type, const dict_value_t *value, rr_block_property_complete_fn complete, void *user);
+   /* Optional atomic multi-property transaction. Provider validates cross-field
+    * constraints and authorization before committing; must clone if queued. */
+   rr_control_result_t (*configure)(void *owner, const char *instance, const dict *changes,
+      rr_block_property_complete_fn complete, void *user);
 } rr_block_property_provider_t;
+
+/* Caller owns returned dictionary. Unavailable readable values are omitted;
+ * failure to enumerate or copy returns NULL. No lossy type conversions. */
+dict *rr_block_properties_get(const rr_block_property_provider_t *provider, void *owner, const char *instance);
+rr_control_result_t rr_block_property_validate(const rr_property_descriptor_t *descriptor,
+   val_type_t type, const dict_value_t *value);
+rr_control_result_t rr_block_property_set(const rr_block_property_provider_t *provider, void *owner,
+   const char *instance, const char *name, val_type_t type, const dict_value_t *value,
+   rr_block_property_complete_fn complete, void *user);
+/* All fields are validated before dispatch. Multi-field changes require
+ * configure support; never silently fall back to partial sequential writes. */
+rr_control_result_t rr_block_properties_configure(const rr_block_property_provider_t *provider, void *owner,
+   const char *instance, const dict *changes, rr_block_property_complete_fn complete, void *user);
 
 /* Builtin descriptors. The registry describes plugin *types*, never specific
  * instances; missing optional providers can register descriptors later. */
