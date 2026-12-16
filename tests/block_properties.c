@@ -220,6 +220,10 @@ static void test_dynamic_property_registry(void) {
    rr_block_property_binding_t found={0};
    assert(rr_block_property_resolve("addon.custom",&found));
    assert(found.provider==&provider && found.owner==&a);
+   rr_block_property_binding_t leased={0};
+   assert(rr_block_property_access_begin("addon.custom",&leased));
+   assert(leased.provider==&provider && leased.owner==&a);
+   rr_block_property_access_end();
    assert(rr_block_property_resolve("test",&found));
    assert(found.owner==&b);
    assert(!rr_block_property_resolve("unknown",&found));
