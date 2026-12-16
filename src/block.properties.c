@@ -588,7 +588,7 @@ bool rr_block_property_resolve(const char *instance,rr_block_property_binding_t 
       if(!registration->active) continue;
       rr_block_property_binding_t candidate={0};
       if(registration->resolver(instance,registration->userdata,&candidate) &&
-         candidate.provider && candidate.provider->foreach &&
+         registration->active && candidate.provider && candidate.provider->foreach &&
          candidate.provider->describe && candidate.provider->read) {
          *out=candidate;
          found=true;
