@@ -143,12 +143,12 @@ static rr_audio_route_tone_t *graph_tone(rr_audio_route_document_t *doc,const ch
       if(!strcmp(doc->tones[i].id,id+5)) return &doc->tones[i];
    return NULL;
 }
-typedef struct {const char *name;double min,max,step;const char *unit;} tone_field_t;
+typedef struct {const char *name,*label;double min,max,step;const char *unit;} tone_field_t;
 static const tone_field_t tone_fields[]={
-   {"frequency_hz",100.,7000.,1.,"Hz"},
-   {"tolerance_hz",5.,500.,1.,"Hz"},
-   {"threshold_dbfs",-100.,0.,1.,"dBFS"},
-   {"purity",0.,1.,.05,NULL}
+   {"frequency_hz","Frequency",100.,7000.,1.,"Hz"},
+   {"tolerance_hz","Tolerance",5.,500.,1.,"Hz"},
+   {"threshold_dbfs","Threshold",-100.,0.,1.,"dBFS"},
+   {"purity","Minimum purity",0.,1.,.05,NULL}
 };
 static int tone_field(const char *name) {
    if(!name) return -1;
@@ -161,6 +161,7 @@ static bool tone_describe(void *owner,const char *id,const char *name,rr_propert
    if(!graph_tone(owner,id)||n<0||!out) return false;
    *out=(rr_property_descriptor_t){.name=tone_fields[n].name,.type=VAL_DOUBLE,
       .readable=true,.writable=true,.unit=tone_fields[n].unit,
+      .label=tone_fields[n].label,
       .has_min=true,.has_max=true,.has_step=true};
    out->minimum.d=tone_fields[n].min;
    out->maximum.d=tone_fields[n].max;
