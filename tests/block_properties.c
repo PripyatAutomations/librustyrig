@@ -180,6 +180,36 @@ static bool registry_fixture_resolve(const char *id,void *user,rr_block_property
    *out=(rr_block_property_binding_t){.provider=fixture->provider,.owner=fixture};
    return true;
 }
+typedef struct {
+   rr_block_property_registration_t *self, *other;
+   unsigned calls;
+} unregister_fixture_t;
+static bool unregister_during_resolve(const char *id,void *user,rr_block_property_binding_t *out) {
+   unregister_fixture_t *fixture=user;
+   (void)id;(void)out;
+   fixture->calls++;
+   if(fixture->self) {
+      rr_block_property_unregister(fixture->self);
+      fixture->self=NULL;
+   }
+   if(fixture->other) {
+      rr_block_property_unregister(fixture->other);
+      fixture->other=NULL;
+   }
+   return false;
+}
+static void test_unregister_during_resolution(void) {
+   unregister_fixture_t first={0},second={0};
+   first.self=rr_block_property_register(unregister_during_resolve,&first);
+   second.self=rr_block_property_register(unregister_during_resolve,&second);
+   assert(first.self && second.self);
+   first.other=second.self;
+   rr_block_property_binding_t binding={0};
+   assert(!rr_block_property_resolve("missing", &binding));
+   assert(first.calls==1 && second.calls==0);
+   assert(!rr_block_property_resolve("missing", &binding));
+   assert(first.calls==1 && second.calls==0);
+}
 static void test_dynamic_property_registry(void) {
    rr_block_property_provider_t provider={.foreach=foreach,.describe=describe,.read=read_value,.write=write_value};
    registry_fixture_t a={.instance="addon.custom",.provider=&provider};
@@ -202,6 +232,7 @@ static void test_dynamic_property_registry(void) {
 }
 int main(void) {
    test_dynamic_property_registry();
+   test_unregister_during_resolution();
    test_document_property_provider();
    test_other_server_document_blocks();
    state_t state={0};
