@@ -594,3 +594,32 @@ bool rr_block_property_resolve(const char *instance,rr_block_property_binding_t 
    g_rec_mutex_unlock(&property_registration_lock);
    return found;
 }
+
+bool rr_block_property_access_begin(const char *instance,rr_block_property_binding_t *out) {
+   property_registration_init();
+   g_rec_mutex_lock(&property_registration_lock);
+   if(!rr_block_property_resolve(instance,out)) {
+      g_rec_mutex_unlock(&property_registration_lock);
+      return false;
+   }
+   property_resolve_depth++;
+   return true;
+}
+void rr_block_property_access_end(void) {
+   property_registration_init();
+   /* Caller must own an acquired lease on this thread. */
+   if(property_resolve_depth) {
+      if(!--property_resolve_depth) {
+         for(GList *node=property_registrations;node;) {
+            GList *next=node->next;
+            rr_block_property_registration_t *registration=node->data;
+            if(!registration->active) {
+               property_registrations=g_list_delete_link(property_registrations,node);
+               g_free(registration);
+            }
+            node=next;
+         }
+      }
+   }
+   g_rec_mutex_unlock(&property_registration_lock);
+}
