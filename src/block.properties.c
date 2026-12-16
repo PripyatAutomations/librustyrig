@@ -327,6 +327,12 @@ static const graph_field_t graph_trunk_fields[]={
    GF_DOUBLE(rr_audio_route_trunk_t,x[1],"x_b","X position B",0,100000),
    GF_DOUBLE(rr_audio_route_trunk_t,y[1],"y_b","Y position B",0,100000)
 };
+static const graph_field_t graph_addon_fields[]={
+   GF_STRING(rr_audio_route_addon_t,plugin_id,"plugin_id","Implementation",false),
+   GF_STRING(rr_audio_route_addon_t,state,"state","Serialized state",true),
+   GF_DOUBLE(rr_audio_route_addon_t,x,"x","X position",0,100000),
+   GF_DOUBLE(rr_audio_route_addon_t,y,"y","Y position",0,100000)
+};
 static const graph_field_t graph_capture_fields[]={
    GF_STRING(rr_audio_route_capture_node_t,name,"name","Input device",true),
    GF_UINT(rr_audio_route_capture_node_t,sample_rate_hz,"sample_rate_hz","Sample rate",0,48000),
@@ -358,6 +364,15 @@ static bool graph_index(const char *id,const char *prefix,unsigned limit,unsigne
 static bool graph_block_find(rr_audio_route_document_t *doc,const char *id,graph_block_t *out) {
    if(!doc||!id||!out) return false;
    memset(out,0,sizeof(*out));
+   if(!strncmp(id,"addon.",6)) {
+      for(unsigned j=0;j<doc->addon_count;j++)
+         if(!strcmp(id+6,doc->addons[j].id)) {
+            *out=(graph_block_t){&doc->addons[j],graph_addon_fields,
+               sizeof(graph_addon_fields)/sizeof(*graph_addon_fields),
+               sizeof(doc->addons[j])};
+            return true;
+         }
+   }
    if(!strncmp(id,"rig.",4)) {
       for(unsigned i=0;i<doc->rig_count;i++) if(!strcmp(id+4,doc->rigs[i].uuid)) {
          *out=(graph_block_t){&doc->rigs[i],graph_rig_fields,
