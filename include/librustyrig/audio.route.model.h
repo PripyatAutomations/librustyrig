@@ -270,6 +270,7 @@ bool rr_audio_route_document_remove_rig(rr_audio_route_document_t *doc, const ch
  * organization; pages never partition the executable graph. This is
  * transactional and idempotent (existing rigs are not moved or rewired).
  * Runtime device selection stays explicit and cannot key a transmitter. */
+bool rr_audio_route_document_provision_rig_on_page(rr_audio_route_document_t *doc, const char *rig_uuid, const char *alias, unsigned requested_page, unsigned *page_id);
 bool rr_audio_route_document_provision_rig(rr_audio_route_document_t *doc, const char *rig_uuid, const char *alias, unsigned *page_id);
 /* Add a self-owned exported virtual PCM pair; no default TX/PTT links.
  * The host prefix is rrserver or rrclient, never a remote peer's device
