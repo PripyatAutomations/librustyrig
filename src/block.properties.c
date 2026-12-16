@@ -234,7 +234,255 @@ static rr_control_result_t tone_write(void *owner,const char *id,const char *nam
    dict_free(changes);
    return result;
 }
+static bool graph_document_foreach(void *,const char *,rr_property_iter_fn,void *);
+static bool graph_document_describe(void *,const char *,const char *,rr_property_descriptor_t *);
+static bool graph_document_read(void *,const char *,const char *,rr_property_snapshot_t *);
+static rr_control_result_t graph_document_write(void *,const char *,const char *,
+   val_type_t,const dict_value_t *,rr_block_property_complete_fn,void *);
+static rr_control_result_t graph_document_configure(void *,const char *,const dict *,
+   rr_block_property_complete_fn,void *);
 const rr_block_property_provider_t rr_audio_route_document_property_provider={
-   .foreach=tone_foreach,.describe=tone_describe,.read=tone_read,
-   .write=tone_write,.configure=tone_configure
+   .foreach=graph_document_foreach,.describe=graph_document_describe,
+   .read=graph_document_read,.write=graph_document_write,
+   .configure=graph_document_configure
 };
+
+/* Other server-document families use their serialized v6 block IDs. Field
+ * offsets refer to the authoritative graph document, not GTK widget state. */
+#include <stddef.h>
+#include <stdlib.h>
+#include <errno.h>
+#include <limits.h>
+typedef struct {
+   const char *name,*label,*unit;
+   val_type_t type;
+   size_t offset,capacity;
+   double minimum,maximum,step;
+   bool writable;
+} graph_field_t;
+#define GF_BOOL(T,member,name,label) {name,label,NULL,VAL_BOOL,offsetof(T,member),0,0,1,1,true}
+#define GF_UINT(T,member,name,label,min,max) {name,label,NULL,VAL_UINT,offsetof(T,member),0,min,max,1,true}
+#define GF_DOUBLE(T,member,name,label,min,max) {name,label,NULL,VAL_DOUBLE,offsetof(T,member),0,min,max,1,true}
+#define GF_STRING(T,member,name,label,write) {name,label,NULL,VAL_STR,offsetof(T,member),sizeof(((T *)0)->member),0,0,0,write}
+static const graph_field_t graph_rig_fields[]={
+   GF_BOOL(rr_audio_route_rig_t,state.remote_rx,"remote_rx","Remote RX"),
+   GF_BOOL(rr_audio_route_rig_t,state.serial_rx,"serial_rx","Serial RX"),
+   GF_UINT(rr_audio_route_rig_t,state.remote_gain_percent,"remote_gain_percent","Remote RX gain",0,200),
+   GF_UINT(rr_audio_route_rig_t,state.serial_gain_percent,"serial_gain_percent","Serial RX gain",0,200),
+   GF_BOOL(rr_audio_route_rig_t,state.capture_to_rx,"capture_to_rx","Capture to RX"),
+   GF_BOOL(rr_audio_route_rig_t,state.tx_playback,"tx_playback","TX playback"),
+   GF_BOOL(rr_audio_route_rig_t,state.playback_to_device,"playback_to_device","Playback to device"),
+   GF_BOOL(rr_audio_route_rig_t,state.modem_input_enabled,"modem_input_enabled","Modem input"),
+   GF_BOOL(rr_audio_route_rig_t,state.ptt_control_enabled,"ptt_control_enabled","PTT wiring enabled"),
+   GF_BOOL(rr_audio_route_rig_t,state.talkback_to_codec,"talkback_to_codec","Talkback to codec"),
+   GF_BOOL(rr_audio_route_rig_t,state.talkback_to_serial,"talkback_to_serial","Talkback to serial"),
+   GF_BOOL(rr_audio_route_rig_t,state.capture_monitor,"capture_monitor","Capture monitor"),
+   GF_BOOL(rr_audio_route_rig_t,state.aux_to_transport,"aux_to_transport","Auxiliary to transport"),
+   GF_BOOL(rr_audio_route_rig_t,state.aux_to_playback,"aux_to_playback","Auxiliary to playback"),
+   GF_UINT(rr_audio_route_rig_t,capture_channel,"capture_channel","Capture channel",0,2),
+   GF_UINT(rr_audio_route_rig_t,playback_channels,"playback_channels","Playback channels",0,8),
+   GF_UINT(rr_audio_route_rig_t,playback_left_channel,"playback_left_channel","Left playback channel",0,7),
+   GF_UINT(rr_audio_route_rig_t,playback_right_channel,"playback_right_channel","Right playback channel",0,7),
+   GF_STRING(rr_audio_route_rig_t,capture_device,"capture_device","Capture device",true),
+   GF_STRING(rr_audio_route_rig_t,playback_device,"playback_device","Playback device",true),
+   GF_STRING(rr_audio_route_rig_t,source_endpoint,"source_endpoint","Source endpoint",true),
+   GF_STRING(rr_audio_route_rig_t,sink_endpoint,"sink_endpoint","Sink endpoint",true),
+   GF_STRING(rr_audio_route_rig_t,frequency_source_rig,"frequency_source_rig","Frequency source",true),
+   GF_STRING(rr_audio_route_rig_t,mode_source_rig,"mode_source_rig","Mode source",true),
+   GF_STRING(rr_audio_route_rig_t,key_source,"key_source","KEY source",true)
+};
+static const graph_field_t graph_modem_fields[]={
+   GF_STRING(rr_audio_route_modem_t,rig_uuid,"rig_uuid","Rig UUID",false),
+   GF_STRING(rr_audio_route_modem_t,name,"name","Worker",false),
+   GF_BOOL(rr_audio_route_modem_t,network,"network","Network audio"),
+   GF_BOOL(rr_audio_route_modem_t,playback,"playback","Playback audio"),
+   GF_BOOL(rr_audio_route_modem_t,hq_input,"hq_input","HQ input"),
+   GF_BOOL(rr_audio_route_modem_t,inherit_routing,"inherit_routing","Inherit routing"),
+   GF_BOOL(rr_audio_route_modem_t,placed,"placed","Placed"),
+   GF_DOUBLE(rr_audio_route_modem_t,x,"x","X position",0,100000),
+   GF_DOUBLE(rr_audio_route_modem_t,y,"y","Y position",0,100000)
+};
+static const graph_field_t graph_sink_fields[]={
+   GF_STRING(rr_audio_route_sink_node_t,name,"name","Output device",true),
+   GF_UINT(rr_audio_route_sink_node_t,sample_rate_hz,"sample_rate_hz","Sample rate",0,48000),
+   GF_UINT(rr_audio_route_sink_node_t,channels,"channels","Channels",0,8),
+   GF_DOUBLE(rr_audio_route_sink_node_t,x,"x","X position",0,100000),
+   GF_DOUBLE(rr_audio_route_sink_node_t,y,"y","Y position",0,100000)
+};
+static const graph_field_t graph_capture_fields[]={
+   GF_STRING(rr_audio_route_capture_node_t,name,"name","Input device",true),
+   GF_UINT(rr_audio_route_capture_node_t,sample_rate_hz,"sample_rate_hz","Sample rate",0,48000),
+   GF_UINT(rr_audio_route_capture_node_t,channels,"channels","Channels",0,2),
+   GF_UINT(rr_audio_route_capture_node_t,sink_ref,"sink_ref","Output reference",0,RR_AUDIO_ROUTE_MAX_SINKS),
+   GF_UINT(rr_audio_route_capture_node_t,virtual_slot,"virtual_slot","Virtual slot",0,RR_AUDIO_ROUTE_MAX_VIRTUAL_DEVICES),
+   GF_DOUBLE(rr_audio_route_capture_node_t,x,"x","X position",0,100000),
+   GF_DOUBLE(rr_audio_route_capture_node_t,y,"y","Y position",0,100000)
+};
+#undef GF_BOOL
+#undef GF_UINT
+#undef GF_DOUBLE
+#undef GF_STRING
+typedef struct {
+   void *instance;
+   const graph_field_t *fields;
+   size_t count,instance_size;
+} graph_block_t;
+static bool graph_index(const char *id,const char *prefix,unsigned limit,unsigned *out) {
+   size_t size=strlen(prefix);
+   if(strncmp(id,prefix,size)||!id[size]) return false;
+   errno=0;
+   char *end=NULL;
+   unsigned long index=strtoul(id+size,&end,10);
+   if(errno||end==id+size||*end||index>=limit) return false;
+   *out=(unsigned)index;
+   return true;
+}
+static bool graph_block_find(rr_audio_route_document_t *doc,const char *id,graph_block_t *out) {
+   if(!doc||!id||!out) return false;
+   memset(out,0,sizeof(*out));
+   if(!strncmp(id,"rig.",4)) {
+      for(unsigned i=0;i<doc->rig_count;i++) if(!strcmp(id+4,doc->rigs[i].uuid)) {
+         *out=(graph_block_t){&doc->rigs[i],graph_rig_fields,
+            sizeof(graph_rig_fields)/sizeof(*graph_rig_fields),sizeof(doc->rigs[i])};
+         return true;
+      }
+   }
+   unsigned i;
+#define INDEX_BLOCK(prefix,count,array,fields) \
+   if(graph_index(id,prefix,doc->count,&i)) { \
+      *out=(graph_block_t){&doc->array[i],fields,sizeof(fields)/sizeof(*(fields)),sizeof(doc->array[i])}; \
+      return true; \
+   }
+   INDEX_BLOCK("modem.",modem_count,modems,graph_modem_fields)
+   INDEX_BLOCK("sink.",sink_count,sinks,graph_sink_fields)
+   INDEX_BLOCK("capture.",capture_count,captures,graph_capture_fields)
+#undef INDEX_BLOCK
+   return false;
+}
+static const graph_field_t *graph_field_find(const graph_block_t *block,const char *name) {
+   if(!name||!block) return NULL;
+   for(size_t i=0;i<block->count;i++)
+      if(!strcmp(block->fields[i].name,name)) return &block->fields[i];
+   return NULL;
+}
+static bool graph_document_describe(void *owner,const char *id,const char *name,rr_property_descriptor_t *out) {
+   if(tone_field(name)>=0 && graph_tone(owner,id)) return tone_describe(owner,id,name,out);
+   graph_block_t block;
+   if(!graph_block_find(owner,id,&block)||!out) return false;
+   const graph_field_t *field=graph_field_find(&block,name);
+   if(!field) return false;
+   *out=(rr_property_descriptor_t){.name=field->name,.label=field->label,
+      .unit=field->unit,.type=field->type,.readable=true,.writable=field->writable};
+   if(field->type==VAL_UINT || field->type==VAL_DOUBLE) {
+      out->has_min=out->has_max=out->has_step=true;
+      if(field->type==VAL_UINT) {
+         out->minimum.ui=(unsigned)field->minimum;
+         out->maximum.ui=(unsigned)field->maximum;
+         out->step.ui=(unsigned)field->step;
+      } else {
+         out->minimum.d=field->minimum;
+         out->maximum.d=field->maximum;
+         out->step.d=field->step;
+      }
+   }
+   return true;
+}
+static bool graph_document_foreach(void *owner,const char *id,rr_property_iter_fn cb,void *user) {
+   if(!owner||!id||!cb) return false;
+   if(graph_tone(owner,id)) return tone_foreach(owner,id,cb,user);
+   graph_block_t block;
+   if(!graph_block_find(owner,id,&block)) return false;
+   for(size_t i=0;i<block.count;i++) {
+      rr_property_descriptor_t d;
+      if(!graph_document_describe(owner,id,block.fields[i].name,&d)) return false;
+      if(!cb(&d,user)) break;
+   }
+   return true;
+}
+static bool graph_document_read(void *owner,const char *id,const char *name,rr_property_snapshot_t *out) {
+   if(graph_tone(owner,id)) return tone_read(owner,id,name,out);
+   graph_block_t block;
+   if(!graph_block_find(owner,id,&block)||!out) return false;
+   const graph_field_t *field=graph_field_find(&block,name);
+   if(!field) return false;
+   const char *base=(const char *)block.instance+field->offset;
+   *out=(rr_property_snapshot_t){.value_type=field->type,.known=true,
+      .available=true,.observed=true};
+   switch(field->type) {
+      case VAL_BOOL: out->value.i=*(const bool *)base;break;
+      case VAL_UINT: out->value.ui=*(const unsigned *)base;break;
+      case VAL_DOUBLE: out->value.d=*(const double *)base;break;
+      case VAL_STR: out->value.s=base;break;
+      default: return false;
+   }
+   return true;
+}
+static rr_control_result_t graph_document_configure(void *owner,const char *id,const dict *changes,
+   rr_block_property_complete_fn complete,void *user) {
+   if(graph_tone(owner,id)) return tone_configure(owner,id,changes,complete,user);
+   (void)complete;(void)user;
+   rr_audio_route_document_t *doc=owner;
+   graph_block_t live;
+   if(!graph_block_find(doc,id,&live)) return RR_CONTROL_NOT_FOUND;
+   if(!changes) return RR_CONTROL_INVALID;
+   rr_audio_route_document_t *staged=malloc(sizeof(*staged));
+   if(!staged) return RR_CONTROL_BACKEND_FAILED;
+   memcpy(staged,doc,sizeof(*staged));
+   graph_block_t block;
+   if(!graph_block_find(staged,id,&block)) {free(staged);return RR_CONTROL_NOT_FOUND;}
+   int rank=0;
+   const char *name=NULL;
+   dict_value_t value={0};
+   val_type_t type=VAL_END;
+   rr_control_result_t result=RR_CONTROL_OK;
+   while((rank=dict_enumerate_typed((dict *)changes,rank,&name,&value,&type))>=0) {
+      rr_property_descriptor_t desc;
+      const graph_field_t *field=graph_field_find(&block,name);
+      if(!field||!graph_document_describe(staged,id,name,&desc)) {
+         result=RR_CONTROL_NOT_FOUND;break;
+      }
+      result=rr_block_property_validate(&desc,type,&value);
+      if(result!=RR_CONTROL_OK) break;
+      char *base=(char *)block.instance+field->offset;
+      switch(type) {
+         case VAL_BOOL: *(bool *)base=value.i!=0;break;
+         case VAL_UINT: *(unsigned *)base=value.ui;break;
+         case VAL_DOUBLE: *(double *)base=value.d;break;
+         case VAL_STR:
+            if(!value.s||strlen(value.s)>=field->capacity) result=RR_CONTROL_INVALID;
+            else memcpy(base,value.s,strlen(value.s)+1);
+            break;
+         default: result=RR_CONTROL_TYPE_MISMATCH;break;
+      }
+      if(result!=RR_CONTROL_OK) break;
+   }
+   if(result==RR_CONTROL_OK) {
+      char *serialized=rr_audio_route_document_format(staged);
+      if(!serialized) result=RR_CONTROL_INVALID;
+      else {
+         memcpy(live.instance,block.instance,block.instance_size);
+         free(serialized);
+      }
+   }
+   free(staged);
+   return result;
+}
+static rr_control_result_t graph_document_write(void *owner,const char *id,const char *name,
+   val_type_t type,const dict_value_t *value,rr_block_property_complete_fn complete,void *user) {
+   if(graph_tone(owner,id)) return tone_write(owner,id,name,type,value,complete,user);
+   if(!value||!name) return RR_CONTROL_INVALID;
+   dict *changes=dict_new();
+   if(!changes) return RR_CONTROL_BACKEND_FAILED;
+   int result=-1;
+   switch(type) {
+      case VAL_BOOL: result=dict_add_bool(changes,name,value->i!=0);break;
+      case VAL_UINT: result=dict_add_uint(changes,name,value->ui);break;
+      case VAL_DOUBLE: result=dict_add_double(changes,name,value->d);break;
+      case VAL_STR: result=dict_add(changes,name,value->s);break;
+      default:break;
+   }
+   rr_control_result_t status=result==0?
+      graph_document_configure(owner,id,changes,complete,user):RR_CONTROL_TYPE_MISMATCH;
+   dict_free(changes);
+   return status;
+}
