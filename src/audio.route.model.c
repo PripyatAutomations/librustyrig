@@ -636,7 +636,8 @@ bool rr_audio_route_document_compounds_put(rr_audio_route_document_t *doc,
    const char *serialized, char *error, size_t capacity) {
    if (error && capacity) *error=0;
    if (!doc || !serialized ||
-       strlen(serialized)>=sizeof(doc->compound_catalog)) return false;
+       strnlen(serialized,sizeof(doc->compound_catalog))>=sizeof(doc->compound_catalog))
+      return false;
    if (*serialized) {
       rr_compound_catalog_t *catalog=rr_compound_catalog_parse(serialized,error,capacity);
       if (!catalog) return false;
