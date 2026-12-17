@@ -2,6 +2,7 @@
 /* Shared PCM routing model. No server database or GTK dependencies.
  * The server owns live state; the client only validates/describes copies. */
 #include <librustyrig/audio.route.model.h>
+#include <librustyrig/compound.graph.h>
 #include <librustyrig/audio.processors.h>
 #include <glib.h>
 #include <stdint.h>
@@ -627,6 +628,22 @@ bool rr_audio_route_document_addon_remove(rr_audio_route_document_t *doc,
       return true;
    }
    return false;
+}
+const char *rr_audio_route_document_compounds(const rr_audio_route_document_t *doc) {
+   return doc ? doc->compound_catalog : NULL;
+}
+bool rr_audio_route_document_compounds_put(rr_audio_route_document_t *doc,
+   const char *serialized, char *error, size_t capacity) {
+   if (error && capacity) *error=0;
+   if (!doc || !serialized ||
+       strlen(serialized)>=sizeof(doc->compound_catalog)) return false;
+   if (*serialized) {
+      rr_compound_catalog_t *catalog=rr_compound_catalog_parse(serialized,error,capacity);
+      if (!catalog) return false;
+      rr_compound_catalog_free(catalog);
+   }
+   g_strlcpy(doc->compound_catalog,serialized,sizeof(doc->compound_catalog));
+   return true;
 }
 void rr_audio_route_document_init(rr_audio_route_document_t *doc) {
    if (!doc) {
@@ -1445,7 +1462,8 @@ static bool document_keys_valid(GKeyFile *kf, const char *group, bool root) {
    }
    bool valid = true;
    for (gsize i = 0; i < count; i++) {
-      bool known = root && (!strcmp(keys[i], "version") || !strcmp(keys[i], "next-page-id"));
+      bool known = root && (!strcmp(keys[i], "version") || !strcmp(keys[i], "next-page-id") ||
+                            !strcmp(keys[i], "compound-catalog"));
       for (unsigned k = 0; k < G_N_ELEMENTS(allowed); k++) {
          if (!strcmp(keys[i], allowed[k])) {
             known = true;
@@ -2028,6 +2046,20 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
       g_key_file_set_double(kf,group,"x",node->x);
       g_key_file_set_double(kf,group,"y",node->y);
    }
+   /* Preserve hierarchy as one revisioned catalog, not a separate client
+    * preference or a base64 layout. Invalid drafts cannot be serialized. */
+   if (valid && doc->compound_catalog[0]) {
+      size_t length=strnlen(doc->compound_catalog,sizeof(doc->compound_catalog));
+      if (length==sizeof(doc->compound_catalog)) valid=false;
+      else {
+         rr_compound_catalog_t *catalog=rr_compound_catalog_parse(doc->compound_catalog,NULL,0);
+         if (!catalog) valid=false;
+         else {
+            g_key_file_set_string(kf,"audio-routing","compound-catalog",doc->compound_catalog);
+            rr_compound_catalog_free(catalog);
+         }
+      }
+   }
    gchar *out = valid ? g_key_file_to_data(kf, NULL, NULL) : NULL;
    g_key_file_unref(kf);
    return out;
@@ -2057,6 +2089,14 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
    rr_audio_route_document_init(staged);
    if (version == 6) {
       ok = document_keys_valid(kf, "audio-routing", true) && document_read_state(kf, "audio-routing", &staged->defaults);
+      if (ok && g_key_file_has_key(kf,"audio-routing","compound-catalog",NULL)) {
+         gchar *serialized=g_key_file_get_string(kf,"audio-routing","compound-catalog",&e);
+         ok=!e && serialized && rr_audio_route_document_compounds_put(
+            staged,serialized,error,error_size);
+         g_clear_error(&e);
+         g_free(serialized);
+         if (!ok) failure_phase="compound-catalog";
+      }
       gsize count = 0;
       gchar **groups = g_key_file_get_groups(kf, &count);
       if (count > RR_AUDIO_ROUTE_MAX_RIGS + RR_AUDIO_ROUTE_MAX_MODEMS + RR_AUDIO_ROUTE_MAX_SINKS + RR_AUDIO_ROUTE_MAX_SINK_EDGES + RR_AUDIO_ROUTE_MAX_CAPTURES +
