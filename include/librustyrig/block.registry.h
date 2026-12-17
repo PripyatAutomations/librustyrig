@@ -170,6 +170,8 @@ static const rr_block_descriptor_t rr_core_blocks[] = {
    {"rr-core:audio/squelch", "Squelch", RR_BLOCK_AUDIO_EFFECT, "Audio squelch"},
    {"rr-core:audio/limiter", "Limiter", RR_BLOCK_AUDIO_EFFECT, "Limiter and clipper"},
    {"rr-core:dsp/filter", "Filter", RR_BLOCK_DSP, "Signal filtering"},
+   {"rr-core:dsp/iq-splitter", "I/Q Splitter", RR_BLOCK_DSP, "Split complex I/Q into synchronized native-rate I and Q streams"},
+   {"rr-core:dsp/iq-combiner", "I/Q Combiner", RR_BLOCK_DSP, "Combine synchronized native-rate I and Q streams into complex I/Q"},
    {"rr-core:dsp/tone-detector", "Tone Detector", RR_BLOCK_DSP, "Detect audio tone"},
    {"rr-core:radio/rig", "Rig", RR_BLOCK_RADIO, "Radio control backend"},
    {"rr-core:radio/sdr", "SDR", RR_BLOCK_RADIO, "Radio receiver"},
