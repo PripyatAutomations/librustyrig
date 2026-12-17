@@ -243,6 +243,11 @@ typedef struct {
    unsigned capture_count, capture_edge_count;
    rr_audio_route_capture_node_t captures[RR_AUDIO_ROUTE_MAX_CAPTURES];
    rr_audio_route_capture_edge_t capture_edges[RR_AUDIO_ROUTE_MAX_CAPTURE_EDGES];
+   /* Owner-scoped, versioned compound definition catalog (plain escaped
+    * GKeyFile, not base64). Saved and activated with this routing revision.
+    * The host's sink/PTT authorization is unchanged by these definitions. */
+#define RR_AUDIO_ROUTE_COMPOUND_TEXT_MAX 65536u
+   char compound_catalog[RR_AUDIO_ROUTE_COMPOUND_TEXT_MAX];
 } rr_audio_route_document_t;
 /* Name is the serial/PCM worker name, not its display label or an fd.
  * This never conveys permission for PTT or physical rig transmission. */
@@ -252,6 +257,12 @@ rr_audio_route_modem_t *rr_audio_route_document_modem(rr_audio_route_document_t 
 void rr_audio_route_document_modem_state(const rr_audio_route_document_t *doc, const char *rig_uuid, const char *name, bool *network, bool *playback);
 bool rr_audio_route_document_modem_hq_input(const rr_audio_route_document_t *doc, const char *rig_uuid, const char *name);
 void rr_audio_route_document_init(rr_audio_route_document_t *doc);
+/* Validate and stage an entire compound definition catalog atomically.
+ * Empty text clears definitions. A successful edit is still a draft until
+ * the ordinary authenticated, revisioned server graph APPLY succeeds. */
+bool rr_audio_route_document_compounds_put(rr_audio_route_document_t *doc,
+   const char *serialized, char *error, size_t error_capacity);
+const char *rr_audio_route_document_compounds(const rr_audio_route_document_t *doc);
 bool rr_audio_route_document_addon_put(rr_audio_route_document_t *doc,
    const rr_audio_route_addon_t *node);
 bool rr_audio_route_document_addon_remove(rr_audio_route_document_t *doc, const char *id);
