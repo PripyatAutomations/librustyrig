@@ -7,6 +7,7 @@
 #include <stdarg.h>
 #include <ctype.h>
 #include <math.h>
+#include <glib.h>
 
 enum { MAX_DEFS=64, MAX_NODES=128, MAX_PORTS=512, MAX_WIRES=512,
        MAX_BINDINGS=128, MAX_PROPERTIES=128, PLAN_NODES=2048,
@@ -623,4 +624,253 @@ bool rr_compound_graph_collapse_selection(rr_compound_catalog_t *cat,
    rr_compound_graph_free(*graph);
    *graph=parent;
    return true;
+}
+
+/* Saved graph definitions are actual topology, not a UI layout snapshot.
+ * The GKeyFile codec is deterministic, versioned and strictly bounded.
+ * Forward references are allowed while loading; all are verified once
+ * the complete catalog is staged. Nothing is mutated on parse failure. */
+size_t rr_compound_catalog_definition_count(const rr_compound_catalog_t *cat) {
+   return cat?cat->count:0;
+}
+const char *rr_compound_catalog_definition_at(const rr_compound_catalog_t *cat,size_t i) {
+   return cat && i<cat->count?cat->defs[i].id:NULL;
+}
+void rr_compound_catalog_text_free(char *text) { g_free(text); }
+
+static void key_group(char *dst,size_t cap,const char *kind,
+                      size_t definition,size_t index) {
+   if (!strcmp(kind,"definition")) g_snprintf(dst,cap,"definition.%zu",definition);
+   else g_snprintf(dst,cap,"definition.%zu.%s.%zu",definition,kind,index);
+}
+char *rr_compound_catalog_format(const rr_compound_catalog_t *cat) {
+   if (!cat || cat->count>MAX_DEFS) return NULL;
+   GKeyFile *kf=g_key_file_new();
+   g_key_file_set_integer(kf,"compound-catalog","format",1);
+   g_key_file_set_integer(kf,"compound-catalog","definitions",(int)cat->count);
+   for (size_t d=0;d<cat->count;d++) {
+      const definition_t *def=&cat->defs[d];
+      const rr_compound_graph_t *g=def->graph;
+      if (!g || !name_ok(def->id,sizeof(def->id)) || !def->revision) goto bad;
+      char group[96];
+      key_group(group,sizeof(group),"definition",d,0);
+      g_key_file_set_string(kf,group,"id",def->id);
+      g_key_file_set_uint64(kf,group,"revision",def->revision);
+      g_key_file_set_integer(kf,group,"nodes",(int)g->nodes);
+      g_key_file_set_integer(kf,group,"ports",(int)g->ports);
+      g_key_file_set_integer(kf,group,"wires",(int)g->wires);
+      g_key_file_set_integer(kf,group,"bindings",(int)g->bindings);
+      g_key_file_set_integer(kf,group,"properties",(int)g->properties);
+      for (size_t i=0;i<g->nodes;i++) {
+         const node_t *n=&g->node[i];
+         key_group(group,sizeof(group),"node",d,i);
+         g_key_file_set_string(kf,group,"id",n->id);
+         g_key_file_set_boolean(kf,group,"compound",n->compound);
+         g_key_file_set_string(kf,group,"plugin",n->plugin);
+         g_key_file_set_string(kf,group,"provider",n->provider);
+         g_key_file_set_string(kf,group,"definition",n->definition);
+         g_key_file_set_double(kf,group,"x",n->x);
+         g_key_file_set_double(kf,group,"y",n->y);
+      }
+      for (size_t i=0;i<g->ports;i++) {
+         const port_t *p=&g->port[i];
+         key_group(group,sizeof(group),"port",d,i);
+         g_key_file_set_string(kf,group,"node",p->node);
+         g_key_file_set_string(kf,group,"id",p->id);
+         g_key_file_set_uint64(kf,group,"type",p->type);
+         g_key_file_set_uint64(kf,group,"rate",p->rate);
+         g_key_file_set_boolean(kf,group,"output",p->output);
+         g_key_file_set_boolean(kf,group,"mix",p->mix);
+      }
+      for (size_t i=0;i<g->wires;i++) {
+         const wire_t *w=&g->wire[i];
+         key_group(group,sizeof(group),"wire",d,i);
+         g_key_file_set_string(kf,group,"source",w->src);
+         g_key_file_set_string(kf,group,"output",w->out);
+         g_key_file_set_string(kf,group,"target",w->dst);
+         g_key_file_set_string(kf,group,"input",w->in);
+      }
+      for (size_t i=0;i<g->bindings;i++) {
+         const binding_t *b=&g->binding[i];
+         key_group(group,sizeof(group),"binding",d,i);
+         g_key_file_set_string(kf,group,"external",b->external);
+         g_key_file_set_string(kf,group,"node",b->node);
+         g_key_file_set_string(kf,group,"port",b->port);
+         g_key_file_set_uint64(kf,group,"type",b->type);
+         g_key_file_set_uint64(kf,group,"rate",b->rate);
+         g_key_file_set_boolean(kf,group,"output",b->output);
+         g_key_file_set_boolean(kf,group,"mix",b->mix);
+      }
+      for (size_t i=0;i<g->properties;i++) {
+         const property_t *p=&g->property[i];
+         key_group(group,sizeof(group),"property",d,i);
+         g_key_file_set_string(kf,group,"external",p->external);
+         g_key_file_set_string(kf,group,"node",p->node);
+         g_key_file_set_string(kf,group,"property",p->property);
+      }
+   }
+   char *serialized=g_key_file_to_data(kf,NULL,NULL);
+   g_key_file_unref(kf);
+   return serialized;
+bad:
+   g_key_file_unref(kf);
+   return NULL;
+}
+static bool codec_string(GKeyFile *kf,const char *group,const char *key,
+                         char *dst,size_t size,bool allow_empty) {
+   GError *e=NULL;
+   gchar *s=g_key_file_get_string(kf,group,key,&e);
+   bool valid=!e && s && strlen(s)<size && g_utf8_validate(s,-1,NULL) &&
+              (allow_empty || name_ok(s,size));
+   if (valid) put(dst,s);
+   g_clear_error(&e);g_free(s);
+   return valid;
+}
+static bool codec_flag(GKeyFile *kf,const char *group,const char *key,bool *value) {
+   GError *e=NULL;
+   gboolean v=g_key_file_get_boolean(kf,group,key,&e);
+   bool ok=!e;
+   if(ok) *value=!!v;
+   g_clear_error(&e);
+   return ok;
+}
+static bool codec_uint(GKeyFile *kf,const char *group,const char *key,uint64_t *value,
+                       uint64_t maximum) {
+   GError *e=NULL;
+   guint64 v=g_key_file_get_uint64(kf,group,key,&e);
+   bool ok=!e && v<=maximum;
+   if(ok) *value=v;
+   g_clear_error(&e);
+   return ok;
+}
+static bool codec_double(GKeyFile *kf,const char *group,const char *key,double *value) {
+   GError *e=NULL;
+   double v=g_key_file_get_double(kf,group,key,&e);
+   bool ok=!e && isfinite(v);
+   if(ok) *value=v;
+   g_clear_error(&e);
+   return ok;
+}
+rr_compound_catalog_t *rr_compound_catalog_parse(const char *text,
+   char *error,size_t capacity) {
+   if (error && capacity) *error=0;
+   if (!text || !*text || strlen(text)>524288) {
+      if(error && capacity) snprintf(error,capacity,"compound: text length invalid");
+      return NULL;
+   }
+   GKeyFile *kf=g_key_file_new();
+   GError *e=NULL;
+   rr_compound_catalog_t *cat=NULL;
+   if (!g_key_file_load_from_data(kf,text,-1,G_KEY_FILE_NONE,&e)) goto bad;
+   uint64_t n=0,version=0;
+   if (!codec_uint(kf,"compound-catalog","format",&version,1) || version!=1 ||
+       !codec_uint(kf,"compound-catalog","definitions",&n,MAX_DEFS)) goto bad;
+   cat=rr_compound_catalog_new();
+   if(!cat) goto bad;
+   cat->count=(size_t)n;
+   size_t expected_groups=1;
+   for (size_t d=0;d<cat->count;d++) {
+      definition_t *def=&cat->defs[d];
+      char group[96];uint64_t value=0;
+      key_group(group,sizeof(group),"definition",d,0);
+      expected_groups++;
+      if (!codec_string(kf,group,"id",def->id,sizeof(def->id),false) ||
+          !codec_uint(kf,group,"revision",&def->revision,UINT64_MAX) ||
+          !def->revision) goto bad;
+      for (size_t j=0;j<d;j++)
+         if (!strcmp(cat->defs[j].id,def->id)) goto bad;
+      rr_compound_graph_t *g=def->graph=rr_compound_graph_new();
+      if (!g) goto bad;
+#define READ_COUNT(member, limit) \
+      do { if (!codec_uint(kf,group,#member,&value,(limit))) goto bad; \
+           g->member=(size_t)value; expected_groups+=g->member; } while(0)
+      READ_COUNT(nodes,MAX_NODES);
+      READ_COUNT(ports,MAX_PORTS);
+      READ_COUNT(wires,MAX_WIRES);
+      READ_COUNT(bindings,MAX_BINDINGS);
+      READ_COUNT(properties,MAX_PROPERTIES);
+#undef READ_COUNT
+      for (size_t i=0;i<g->nodes;i++) {
+         node_t *v=&g->node[i];
+         key_group(group,sizeof(group),"node",d,i);
+         if (!codec_string(kf,group,"id",v->id,sizeof(v->id),false) ||
+             !codec_flag(kf,group,"compound",&v->compound) ||
+             !codec_string(kf,group,"plugin",v->plugin,sizeof(v->plugin),true) ||
+             !codec_string(kf,group,"provider",v->provider,sizeof(v->provider),true) ||
+             !codec_string(kf,group,"definition",v->definition,sizeof(v->definition),true) ||
+             !codec_double(kf,group,"x",&v->x) ||
+             !codec_double(kf,group,"y",&v->y) ||
+             (v->compound ? !name_ok(v->definition,sizeof(v->definition)) :
+                  !text_ok(v->plugin,sizeof(v->plugin)) ||
+                  !name_ok(v->provider,sizeof(v->provider)))) goto bad;
+         for (size_t j=0;j<i;j++) if (!strcmp(g->node[j].id,v->id)) goto bad;
+      }
+      for (size_t i=0;i<g->ports;i++) {
+         port_t *p=&g->port[i];
+         key_group(group,sizeof(group),"port",d,i);
+         if (!codec_string(kf,group,"node",p->node,sizeof(p->node),false) ||
+             !codec_string(kf,group,"id",p->id,sizeof(p->id),false) ||
+             !codec_uint(kf,group,"type",&value,UINT32_MAX) || !value) goto bad;
+         p->type=(uint32_t)value;
+         if (!codec_uint(kf,group,"rate",&value,UINT32_MAX)) goto bad;
+         p->rate=(uint32_t)value;
+         if (!codec_flag(kf,group,"output",&p->output) ||
+             !codec_flag(kf,group,"mix",&p->mix)) goto bad;
+         const node_t *owner=node_find(g,p->node);
+         if (!owner || owner->compound || (p->mix && p->output)) goto bad;
+         for(size_t j=0;j<i;j++)
+            if(!strcmp(g->port[j].node,p->node) && !strcmp(g->port[j].id,p->id)) goto bad;
+      }
+      for (size_t i=0;i<g->wires;i++) {
+         wire_t *w=&g->wire[i];
+         key_group(group,sizeof(group),"wire",d,i);
+         if (!codec_string(kf,group,"source",w->src,sizeof(w->src),false) ||
+             !codec_string(kf,group,"output",w->out,sizeof(w->out),false) ||
+             !codec_string(kf,group,"target",w->dst,sizeof(w->dst),false) ||
+             !codec_string(kf,group,"input",w->in,sizeof(w->in),false)) goto bad;
+      }
+      for (size_t i=0;i<g->bindings;i++) {
+         binding_t *b=&g->binding[i];
+         key_group(group,sizeof(group),"binding",d,i);
+         if (!codec_string(kf,group,"external",b->external,sizeof(b->external),false) ||
+             !codec_string(kf,group,"node",b->node,sizeof(b->node),false) ||
+             !codec_string(kf,group,"port",b->port,sizeof(b->port),false) ||
+             !codec_uint(kf,group,"type",&value,UINT32_MAX) || !value) goto bad;
+         b->type=(uint32_t)value;
+         if (!codec_uint(kf,group,"rate",&value,UINT32_MAX)) goto bad;
+         b->rate=(uint32_t)value;
+         if (!codec_flag(kf,group,"output",&b->output) ||
+             !codec_flag(kf,group,"mix",&b->mix)) goto bad;
+      }
+      for (size_t i=0;i<g->properties;i++) {
+         property_t *p=&g->property[i];
+         key_group(group,sizeof(group),"property",d,i);
+         if (!codec_string(kf,group,"external",p->external,sizeof(p->external),false) ||
+             !codec_string(kf,group,"node",p->node,sizeof(p->node),false) ||
+             !codec_string(kf,group,"property",p->property,sizeof(p->property),false)) goto bad;
+         for (size_t j=0;j<i;j++) if (!strcmp(g->property[j].external,p->external)) goto bad;
+      }
+   }
+   gsize group_count=0; gchar **groups=g_key_file_get_groups(kf,&group_count);
+   g_strfreev(groups);
+   if (group_count!=expected_groups) goto bad;
+   /* Validating every definition as a root catches cycles, stale properties,
+    * bad interfaces and typed/multiplicity errors across all dependencies. */
+   for (size_t i=0;i<cat->count;i++) {
+      rr_compound_graph_t *root=rr_compound_graph_new();
+      bool ok=root && rr_compound_graph_add_instance(root,"validate",cat->defs[i].id);
+      rr_compound_plan_t *plan=ok?rr_compound_plan_build(cat,root,error,capacity):NULL;
+      rr_compound_graph_free(root);
+      if (!plan) goto bad;
+      rr_compound_plan_free(plan);
+   }
+   g_key_file_unref(kf);
+   return cat;
+bad:
+   if(error && capacity && !*error)
+      snprintf(error,capacity,"compound: invalid catalog syntax or topology");
+   g_clear_error(&e);
+   rr_compound_catalog_free(cat);
+   g_key_file_unref(kf);
+   return NULL;
 }
