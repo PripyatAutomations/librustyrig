@@ -454,6 +454,33 @@ static void autonotch_test(void) {
    }
    assert(notch.frequency_hz > 955.f && notch.frequency_hz < 995.f);
    assert(after < before * .015);
+   /* A CW oscillator that wanders +/-15 Hz must stay suppressed after
+    * acquisition, without ducking a separate weak audio component.
+    * A static Q=45 notch with no center tracking loses this moving tone. */
+   rr_audio_autonotch_init(&notch);
+   double phase=0., tone_in=0., tone_out=0., useful_in=0., useful_out=0.;
+   for (unsigned frame=0;frame<160;frame++) {
+      float tone_reference[320], useful_reference[320];
+      for (unsigned i=0;i<320;i++) {
+         const double t=(double)(frame*320+i)/16000.;
+         const double hz=975. + 15.*sin(6.283185307179586*.7*t);
+         phase+=6.283185307179586*hz/16000.;
+         tone_reference[i]=(float)sin(phase);
+         useful_reference[i]=(float)sin(6.283185307179586*430.*t);
+         in[i]=.12f*tone_reference[i]+.018f*useful_reference[i];
+      }
+      rr_audio_autonotch_process(&notch,in,out,320,40.f);
+      if(frame>=120) for(unsigned i=0;i<320;i++) {
+         tone_in+=in[i]*tone_reference[i];
+         tone_out+=out[i]*tone_reference[i];
+         useful_in+=in[i]*useful_reference[i];
+         useful_out+=out[i]*useful_reference[i];
+      }
+   }
+   assert(notch.hold_frames>0);
+   assert(tone_in>0. && fabs(tone_out/tone_in)<.35);
+   assert(useful_in>0. && useful_out/useful_in>.85 &&
+          useful_out/useful_in<1.15);
    /* A strong 1000Hz interference tone must not suppress an unrelated
     * 400Hz signal. Compare coherent amplitudes after the detector settles. */
    rr_audio_autonotch_init(&notch);
