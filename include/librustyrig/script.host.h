@@ -29,6 +29,11 @@ rrscript_host_t *rrscript_host_open(const char *directory, bool client, rrscript
 rrscript_host_t *rrscript_host_open_full(const char *directory, bool client, rrscript_host_register_fn register_host,
                                        rrscript_host_release_fn release_owner);
 void rrscript_host_close(rrscript_host_t *host);
+/* Monotonic lifetime of the embedded script host and its console VM.
+ * This is application script-service uptime, not the OS machine's uptime.
+ * A new console returns zero until its first evaluation. */
+gint64 rrscript_host_uptime_seconds(const rrscript_host_t *host);
+gint64 rrscript_host_console_uptime_seconds(const rrscript_host_t *host);
 /* Unique generation-scoped script ID; never a VM or toolkit pointer. The
  * caller receives a copied token, or false when the VM is not active. */
 bool rrscript_host_vm_owner(rrs_vm_t *vm, char owner[32]);
