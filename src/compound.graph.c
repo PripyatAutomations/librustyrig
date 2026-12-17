@@ -6,6 +6,7 @@
 #include <string.h>
 #include <stdarg.h>
 #include <ctype.h>
+#include <math.h>
 
 enum { MAX_DEFS=64, MAX_NODES=128, MAX_PORTS=512, MAX_WIRES=512,
        MAX_BINDINGS=128, MAX_PROPERTIES=128, PLAN_NODES=2048,
@@ -13,6 +14,7 @@ enum { MAX_DEFS=64, MAX_NODES=128, MAX_PORTS=512, MAX_WIRES=512,
 typedef struct {
    char id[RR_COMPOUND_NAME_MAX], plugin[160], provider[64], definition[RR_COMPOUND_NAME_MAX];
    bool compound;
+   double x, y;
 } node_t;
 typedef struct {
    char node[RR_COMPOUND_NAME_MAX], id[RR_COMPOUND_NAME_MAX];
@@ -126,6 +128,65 @@ static bool compatible(uint32_t a, uint32_t ar, uint32_t b, uint32_t br) {
 }
 rr_compound_graph_t *rr_compound_graph_new(void) { return calloc(1,sizeof(rr_compound_graph_t)); }
 void rr_compound_graph_free(rr_compound_graph_t *graph) { free(graph); }
+rr_compound_graph_t *rr_compound_graph_clone(const rr_compound_graph_t *graph) {
+   if (!graph) return NULL;
+   rr_compound_graph_t *copy=malloc(sizeof(*copy));
+   if (copy) memcpy(copy,graph,sizeof(*copy));
+   return copy;
+}
+size_t rr_compound_graph_node_count(const rr_compound_graph_t *g) { return g?g->nodes:0; }
+bool rr_compound_graph_node_at(const rr_compound_graph_t *g, size_t i, rr_compound_node_view_t *v) {
+   if (!g || i>=g->nodes || !v) return false;
+   const node_t *n=&g->node[i];
+   *v=(rr_compound_node_view_t){.instance_id=n->id,.plugin_id=n->compound?NULL:n->plugin,
+      .provider=n->compound?NULL:n->provider,.definition_id=n->compound?n->definition:NULL,
+      .compound=n->compound,.x=n->x,.y=n->y};
+   return true;
+}
+bool rr_compound_graph_set_position(rr_compound_graph_t *g, const char *id, double x, double y) {
+   if (!g || !isfinite(x) || !isfinite(y)) return false;
+   for (size_t i=0;i<g->nodes;i++) if (!strcmp(g->node[i].id,id)) {
+      g->node[i].x=x; g->node[i].y=y; return true;
+   }
+   return false;
+}
+size_t rr_compound_graph_interface_count(const rr_compound_graph_t *g) {
+   if (!g) return 0;
+   size_t unique=0;
+   for (size_t i=0;i<g->bindings;i++) {
+      size_t j=0;
+      for (;j<i;j++) if (!strcmp(g->binding[i].external,g->binding[j].external)) break;
+      if (j==i) unique++;
+   }
+   return unique;
+}
+bool rr_compound_graph_interface_at(const rr_compound_graph_t *g, size_t index,
+   rr_compound_interface_view_t *v) {
+   if (!g || !v) return false;
+   for (size_t i=0;i<g->bindings;i++) {
+      size_t j=0;
+      for (;j<i;j++) if (!strcmp(g->binding[i].external,g->binding[j].external)) break;
+      if (j!=i) continue;
+      if (index--) continue;
+      const binding_t *b=&g->binding[i];
+      bool mix=b->mix;
+      for (size_t k=i+1;k<g->bindings;k++)
+         if (!strcmp(b->external,g->binding[k].external) && !g->binding[k].mix)
+            mix=false;
+      *v=(rr_compound_interface_view_t){.id=b->external,.signal_type=b->type,
+         .rate_hz=b->rate,.output=b->output,.allow_mix=mix};
+      return true;
+   }
+   return false;
+}
+size_t rr_compound_graph_wire_count(const rr_compound_graph_t *g) { return g?g->wires:0; }
+bool rr_compound_graph_wire_at(const rr_compound_graph_t *g, size_t i,
+   rr_compound_wire_view_t *v) {
+   if (!g || !v || i>=g->wires) return false;
+   const wire_t *w=&g->wire[i];
+   *v=(rr_compound_wire_view_t){.source=w->src,.output=w->out,.target=w->dst,.input=w->in};
+   return true;
+}
 bool rr_compound_graph_add_native(rr_compound_graph_t *g,
    const char *id, const char *plugin, const char *provider) {
    if (!g || g->nodes==MAX_NODES || !name_ok(id,RR_COMPOUND_NAME_MAX) ||
@@ -211,6 +272,11 @@ void rr_compound_catalog_free(rr_compound_catalog_t *catalog) {
    if (!catalog) return;
    for (size_t i=0;i<catalog->count;i++) rr_compound_graph_free(catalog->defs[i].graph);
    free(catalog);
+}
+const rr_compound_graph_t *rr_compound_catalog_graph(const rr_compound_catalog_t *cat,
+   const char *id) {
+   const definition_t *d=def_find(cat,id);
+   return d?d->graph:NULL;
 }
 uint64_t rr_compound_catalog_revision(const rr_compound_catalog_t *cat, const char *id) {
    const definition_t *d=def_find(cat,id);
