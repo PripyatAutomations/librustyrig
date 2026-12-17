@@ -222,6 +222,16 @@ bool rr_compound_graph_add_instance(rr_compound_graph_t *g,
    put(n->id,id); put(n->definition,definition_id); n->compound=true;
    return true;
 }
+bool rr_compound_graph_retarget_instance(rr_compound_graph_t *g,
+   const char *instance,const char *definition) {
+   if (!g || !name_ok(definition,RR_COMPOUND_NAME_MAX)) return false;
+   for (size_t i=0;i<g->nodes;i++)
+      if (g->node[i].compound && !strcmp(g->node[i].id,instance)) {
+         put(g->node[i].definition,definition);
+         return true;
+      }
+   return false;
+}
 bool rr_compound_graph_add_port(rr_compound_graph_t *g, const char *id,
    const char *port, uint32_t type, uint32_t rate, bool output, bool mix) {
    const node_t *n=node_find(g,id);
