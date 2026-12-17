@@ -334,6 +334,13 @@ static bool compile_graph(compile_t *c, const rr_compound_graph_t *g, const char
           b->type!=type || (b->rate && rate && b->rate!=rate))
          return fail(c,"compound: invalid interface %s",b->external);
    }
+   for (size_t i=0;i<g->properties;i++) {
+      const property_t *p=&g->property[i];
+      char resolved_path[RR_COMPOUND_PATH_MAX], resolved_property[RR_COMPOUND_NAME_MAX];
+      if (!rr_compound_resolve_property(c->catalog,g,p->node,p->property,
+             resolved_path,sizeof(resolved_path),resolved_property,sizeof(resolved_property)))
+         return fail(c,"compound: invalid promoted property %s",p->external);
+   }
    for (size_t i=0;i<g->nodes;i++) {
       const node_t *n=&g->node[i];
       char path[RR_COMPOUND_PATH_MAX];
