@@ -133,6 +133,7 @@ typedef struct {
    float cw_tail_ms, carrier_tail_ms;
    float cw_detect_ms, carrier_detect_ms;
    unsigned max_cw, max_carriers;
+   float sensitivity; /* 0..10, 5 retains original acquisition criteria. */
    rr_audio_notch_track_t tracks[RR_AUDIO_AUTONOTCH_TRACKS];
    unsigned active_count;
 } rr_audio_autonotch_t;
