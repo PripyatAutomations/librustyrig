@@ -480,6 +480,7 @@ void rr_audio_autonotch_init(rr_audio_autonotch_t *n) {
    n->carrier_detect_ms=400.f;
    n->max_cw=4;
    n->max_carriers=2;
+   n->sensitivity=5.f;
    for(unsigned i=0;i<AN_WIN;i++)
       n->hann[i]=.5f-.5f*cosf(6.283185307179586f*i/(AN_WIN-1));
    for(unsigned bin=7;bin<=60;bin++)
@@ -556,8 +557,11 @@ static void autonotch_seen(rr_audio_autonotch_t *n,float hz,bool strong,float pe
       t->steady_windows--;
    }
    unsigned mode=0;
-   const unsigned cw_windows=(unsigned)ceilf(bounded(n->cw_detect_ms,40.f,2000.f)/20.f);
-   const unsigned carrier_windows=(unsigned)ceilf(bounded(n->carrier_detect_ms,100.f,10000.f)/20.f);
+   /* Higher sensitivity acquires shorter interruptions and steadier
+    * carriers sooner, while retaining the existing mode/capacity rules. */
+   const float responsiveness=exp2f((5.f-bounded(n->sensitivity,0.f,10.f))*.20f);
+   const unsigned cw_windows=(unsigned)ceilf(bounded(n->cw_detect_ms*responsiveness,40.f,2000.f)/20.f);
+   const unsigned carrier_windows=(unsigned)ceilf(bounded(n->carrier_detect_ms*responsiveness,100.f,10000.f)/20.f);
    if(n->cw_enabled && t->bursts>=2 && t->on_windows>=cw_windows) mode=1;
    if(n->carrier_enabled && strong && t->steady_windows>=carrier_windows) mode=2;
    /* Remembered notch needs two consecutive windows at the same pitch,
@@ -614,7 +618,10 @@ static void autonotch_detect(rr_audio_autonotch_t *n) {
     * Once a CW carrier is learned, a weak recurrence at that same pitch
     * can refresh the existing notch without competing with new peaks.
     * Noise alone must not refresh the track. */
-   if(total>.00001f) {
+   /* Scale both relative spectral purity requirements and absolute
+    * power floor. The center value of five preserves prior behavior. */
+   const float selectivity=exp2f((5.f-bounded(n->sensitivity,0.f,10.f))*.40f);
+   if(total>.00001f*selectivity) {
       for(unsigned bin=7;bin<=60;bin++) {
          const float peak=powers[bin];
          const float left=bin>7 ? powers[bin-1] : 0.f;
@@ -630,11 +637,11 @@ static void autonotch_detect(rr_audio_autonotch_t *n) {
                break;
             }
          }
-         if(learned ? (peak<fmaxf(.00002f,.006f*total))
-                    : (peak<.07f*total || peak<.001f)) continue;
+         if(learned ? (peak<fmaxf(.00002f*selectivity,.006f*selectivity*total))
+                    : (peak<.07f*selectivity*total || peak<.001f*selectivity)) continue;
          const float main=peak+left+right;
          const float background=fmaxf(0.f,total-main);
-         if(!learned && (main<.18f*total || peak<.16f*background))
+         if(!learned && (main<.18f*selectivity*total || peak<.16f*selectivity*background))
             continue;
          float offset=0.f;
          if(bin>7 && bin<60) {
@@ -658,7 +665,7 @@ static void autonotch_detect(rr_audio_autonotch_t *n) {
             if(t->observed && fabsf(t->hz-hz)<45.f) duplicate=true;
          }
          if(duplicate) continue;
-         const bool strong=main>.35f*total && peak>.24f*total;
+         const bool strong=main>.35f*selectivity*total && peak>.24f*selectivity*total;
          autonotch_seen(n,hz,strong,peak);
       }
    }
