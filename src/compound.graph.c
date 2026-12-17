@@ -448,11 +448,18 @@ bool rr_compound_catalog_publish(rr_compound_catalog_t *cat, const char *id,
    definition_t old=cat->defs[i];
    if (!existing) { cat->count++; put(cat->defs[i].id,id); }
    cat->defs[i].graph=g; cat->defs[i].revision=revision;
-   rr_compound_graph_t *root=rr_compound_graph_new();
-   bool ok=root && rr_compound_graph_add_instance(root,"validate",id);
-   rr_compound_plan_t *plan=ok?rr_compound_plan_build(cat,root,error,capacity):NULL;
-   ok=plan!=NULL;
-   rr_compound_plan_free(plan); rr_compound_graph_free(root);
+   /* A published revision must keep the entire catalog compilable.
+    * Check all existing dependents against the candidate definition before
+    * releasing the previous version. Runtime roots still require a separate
+    * authorized activation transaction. */
+   bool ok=true;
+   for (size_t k=0;k<cat->count && ok;k++) {
+      rr_compound_graph_t *root=rr_compound_graph_new();
+      ok=root && rr_compound_graph_add_instance(root,"validate",cat->defs[k].id);
+      rr_compound_plan_t *plan=ok?rr_compound_plan_build(cat,root,error,capacity):NULL;
+      ok=plan!=NULL;
+      rr_compound_plan_free(plan); rr_compound_graph_free(root);
+   }
    if (!ok) {
       if (existing) cat->defs[i]=old;
       else { memset(&cat->defs[i],0,sizeof(cat->defs[i])); cat->count--; }
