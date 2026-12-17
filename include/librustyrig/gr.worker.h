@@ -50,6 +50,17 @@ typedef struct {
    bool input; /* outside -> island; false is island -> outside */
 } rr_gr_island_boundary_t;
 
+/* PREPARE manifest v1: bounded LE binary inventory of one island.
+ * Each name is length-prefixed UTF-8/ASCII text without an embedded NUL;
+ * readers MUST validate the complete buffer before instantiating plugins.
+ * Worker capability/permission checks remain separate from decoding. */
+#define RR_GR_MANIFEST_VERSION 1u
+size_t rr_gr_island_manifest_size(const rr_gr_island_t *island);
+bool rr_gr_island_manifest_encode(const rr_gr_island_t *island,
+                                 uint8_t *payload, size_t capacity);
+rr_gr_island_t *rr_gr_island_manifest_decode(const uint8_t *payload,
+   size_t length, char *error, size_t error_capacity);
+
 rr_gr_island_t *rr_gr_island_extract(const rr_compound_plan_t *plan,
    unsigned island, char *error, size_t error_capacity);
 void rr_gr_island_free(rr_gr_island_t *island);

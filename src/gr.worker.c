@@ -169,3 +169,220 @@ const rr_gr_island_wire_t *rr_gr_island_wire(const rr_gr_island_t *g,size_t i) {
 const rr_gr_island_boundary_t *rr_gr_island_boundary(const rr_gr_island_t *g,size_t i) {
    return g&&i<g->boundaries?&g->boundary[i]:NULL;
 }
+
+/* Native control manifest for an already validated island. It carries only
+ * descriptors; no shell command, executable path, device permission or
+ * worker activation is implied by a successful decode. */
+#define MANIFEST_HEADER 20u
+typedef struct { uint8_t *p; size_t left; } manifest_writer_t;
+typedef struct { const uint8_t *p; size_t left; } manifest_reader_t;
+static bool mwrite(manifest_writer_t *w,const void *p,size_t n) {
+   if(n>w->left) return false;
+   memcpy(w->p,p,n);w->p+=n;w->left-=n;return true;
+}
+static bool mread(manifest_reader_t *r,void *p,size_t n) {
+   if(n>r->left) return false;
+   memcpy(p,r->p,n);r->p+=n;r->left-=n;return true;
+}
+static bool mwrite_u16(manifest_writer_t *w,uint16_t n) {
+   uint8_t b[2];put16(b,n);return mwrite(w,b,2);
+}
+static bool mwrite_u32(manifest_writer_t *w,uint32_t n) {
+   uint8_t b[4];put32(b,n);return mwrite(w,b,4);
+}
+static bool mread_u16(manifest_reader_t *r,uint16_t *n) {
+   uint8_t b[2];if(!mread(r,b,2))return false;*n=get16(b);return true;
+}
+static bool mread_u32(manifest_reader_t *r,uint32_t *n) {
+   uint8_t b[4];if(!mread(r,b,4))return false;*n=get32(b);return true;
+}
+static size_t mtext_size(const char *s,size_t capacity) {
+   if(!s) return 0;
+   size_t n=0;
+   while(n<capacity && s[n]) {
+      if((unsigned char)s[n]<0x21 || (unsigned char)s[n]>0x7e)
+         return 0;
+      n++;
+   }
+   return n && n<capacity && n<=UINT16_MAX?n+2:0;
+}
+static bool mtext_write(manifest_writer_t *w,const char *s,size_t capacity) {
+   size_t n=mtext_size(s,capacity);
+   return n && mwrite_u16(w,(uint16_t)(n-2)) &&
+      mwrite(w,s,n-2);
+}
+static bool mtext_read(manifest_reader_t *r,char *s,size_t capacity) {
+   uint16_t n=0;
+   if(!mread_u16(r,&n) || !n || n>=capacity || n>r->left) return false;
+   /* Identity fields are restricted to printable 7-bit strings at this
+    * boundary. Unicode presentation labels belong to the higher-level
+    * property system, never executable worker node identities. */
+   for(size_t i=0;i<n;i++)
+      if(r->p[i]<0x21 || r->p[i]>0x7e) return false;
+   if(!mread(r,s,n)) return false;
+   s[n]=0;
+   return true;
+}
+static size_t manifest_string_bytes(const char *a,size_t ac,
+    const char *b,size_t bc,const char *c,size_t cc,
+    const char *d,size_t dc) {
+   size_t n=mtext_size(a,ac),m=mtext_size(b,bc);
+   if(!n||!m) return 0;
+   n+=m;
+   if(c) {
+      m=mtext_size(c,cc);
+      if(!m) return 0;
+      n+=m;
+   }
+   if(d) {
+      m=mtext_size(d,dc);
+      if(!m) return 0;
+      n+=m;
+   }
+   return n;
+}
+size_t rr_gr_island_manifest_size(const rr_gr_island_t *g) {
+   if(!g || !g->nodes || g->nodes>RR_GR_ISLAND_MAX_NODES ||
+      g->wires>RR_GR_ISLAND_MAX_WIRES ||
+      g->boundaries>RR_GR_ISLAND_MAX_WIRES) return 0;
+   size_t n=MANIFEST_HEADER;
+   for(size_t i=0;i<g->nodes;i++) {
+      size_t x=manifest_string_bytes(g->node[i].path,
+         sizeof(g->node[i].path),g->node[i].plugin_id,
+         sizeof(g->node[i].plugin_id),NULL,0,NULL,0);
+      if(!x) return 0;
+      n+=x;
+   }
+   for(size_t i=0;i<g->wires;i++) {
+      const rr_compound_plan_wire_t *w=&g->wire[i].wire;
+      size_t x=manifest_string_bytes(w->source,sizeof(w->source),
+                                    w->output,sizeof(w->output),
+                                    w->target,sizeof(w->target),
+                                    w->input,sizeof(w->input));
+      if(!x || !w->signal_type || !w->rate_hz) return 0;
+      n+=x+8;
+   }
+   for(size_t i=0;i<g->boundaries;i++) {
+      const rr_gr_island_boundary_t *b=&g->boundary[i];
+      size_t x=manifest_string_bytes(b->internal_path,sizeof(b->internal_path),
+                 b->internal_port,sizeof(b->internal_port),
+                 b->external_path,sizeof(b->external_path),
+                 b->external_port,sizeof(b->external_port));
+      if(!x || !b->signal_type || !b->rate_hz) return 0;
+      n+=x+12;
+   }
+   return n<=RR_GR_WIRE_MAX_PAYLOAD?n:0;
+}
+bool rr_gr_island_manifest_encode(const rr_gr_island_t *g,
+                                  uint8_t *out,size_t capacity) {
+   size_t total=rr_gr_island_manifest_size(g);
+   if(!total || !out || capacity<total) return false;
+   manifest_writer_t w={out,total};
+   if(!mwrite(&w,"RRGI",4) || !mwrite_u16(&w,RR_GR_MANIFEST_VERSION) ||
+      !mwrite_u16(&w,0) || !mwrite_u32(&w,g->id) ||
+      !mwrite_u16(&w,(uint16_t)g->nodes) ||
+      !mwrite_u16(&w,(uint16_t)g->wires) ||
+      !mwrite_u16(&w,(uint16_t)g->boundaries) ||
+      !mwrite_u16(&w,0)) return false;
+   for(size_t i=0;i<g->nodes;i++) {
+      if(!mtext_write(&w,g->node[i].path,sizeof(g->node[i].path)) ||
+         !mtext_write(&w,g->node[i].plugin_id,sizeof(g->node[i].plugin_id)))
+         return false;
+   }
+   for(size_t i=0;i<g->wires;i++) {
+      const rr_compound_plan_wire_t *e=&g->wire[i].wire;
+      if(!mtext_write(&w,e->source,sizeof(e->source)) ||
+         !mtext_write(&w,e->output,sizeof(e->output)) ||
+         !mtext_write(&w,e->target,sizeof(e->target)) ||
+         !mtext_write(&w,e->input,sizeof(e->input)) ||
+         !mwrite_u32(&w,e->signal_type) || !mwrite_u32(&w,e->rate_hz))
+         return false;
+   }
+   for(size_t i=0;i<g->boundaries;i++) {
+      const rr_gr_island_boundary_t *b=&g->boundary[i];
+      const uint8_t flags[4]={b->input?1u:0u,0,0,0};
+      if(!mtext_write(&w,b->internal_path,sizeof(b->internal_path)) ||
+         !mtext_write(&w,b->internal_port,sizeof(b->internal_port)) ||
+         !mtext_write(&w,b->external_path,sizeof(b->external_path)) ||
+         !mtext_write(&w,b->external_port,sizeof(b->external_port)) ||
+         !mwrite_u32(&w,b->signal_type) ||
+         !mwrite_u32(&w,b->rate_hz) || !mwrite(&w,flags,4))
+         return false;
+   }
+   return w.left==0;
+}
+static bool manifest_has_node(const rr_gr_island_t *g,const char *path) {
+   for(size_t i=0;i<g->nodes;i++)
+      if(!strcmp(g->node[i].path,path))return true;
+   return false;
+}
+rr_gr_island_t *rr_gr_island_manifest_decode(const uint8_t *buf,size_t size,
+                                              char *error,size_t capacity) {
+   if(error && capacity) *error=0;
+   if(!buf || size<MANIFEST_HEADER || size>RR_GR_WIRE_MAX_PAYLOAD ||
+      memcmp(buf,"RRGI",4)) {
+      set_error(error,capacity,"GNU Radio: invalid manifest header");
+      return NULL;
+   }
+   manifest_reader_t r={buf+4,size-4};
+   uint16_t version=0,flags=0,nodes=0,wires=0,boundaries=0,reserved=0;
+   uint32_t island=0;
+   if(!mread_u16(&r,&version) || !mread_u16(&r,&flags) ||
+      !mread_u32(&r,&island) || !mread_u16(&r,&nodes) ||
+      !mread_u16(&r,&wires) || !mread_u16(&r,&boundaries) ||
+      !mread_u16(&r,&reserved) ||
+      version!=RR_GR_MANIFEST_VERSION || flags || reserved ||
+      !nodes || nodes>RR_GR_ISLAND_MAX_NODES ||
+      wires>RR_GR_ISLAND_MAX_WIRES ||
+      boundaries>RR_GR_ISLAND_MAX_WIRES) {
+      set_error(error,capacity,"GNU Radio: unsupported or oversized manifest");
+      return NULL;
+   }
+   rr_gr_island_t *g=calloc(1,sizeof(*g));
+   if(!g) {set_error(error,capacity,"GNU Radio: out of memory");return NULL;}
+   g->id=island;g->nodes=nodes;g->wires=wires;g->boundaries=boundaries;
+   g->node=calloc(nodes,sizeof(*g->node));
+   g->wire=calloc(wires?wires:1,sizeof(*g->wire));
+   g->boundary=calloc(boundaries?boundaries:1,sizeof(*g->boundary));
+   if(!g->node||!g->wire||!g->boundary) goto bad;
+   for(size_t i=0;i<nodes;i++) {
+      if(!mtext_read(&r,g->node[i].path,sizeof(g->node[i].path)) ||
+         !mtext_read(&r,g->node[i].plugin_id,sizeof(g->node[i].plugin_id)) ||
+         strncmp(g->node[i].plugin_id,"gr:",3)) goto bad;
+      for(size_t j=0;j<i;j++)
+         if(!strcmp(g->node[i].path,g->node[j].path)) goto bad;
+   }
+   for(size_t i=0;i<wires;i++) {
+      rr_compound_plan_wire_t *w=&g->wire[i].wire;
+      if(!mtext_read(&r,w->source,sizeof(w->source)) ||
+         !mtext_read(&r,w->output,sizeof(w->output)) ||
+         !mtext_read(&r,w->target,sizeof(w->target)) ||
+         !mtext_read(&r,w->input,sizeof(w->input)) ||
+         !mread_u32(&r,&w->signal_type) || !mread_u32(&r,&w->rate_hz) ||
+         !w->signal_type || !w->rate_hz ||
+         !manifest_has_node(g,w->source) || !manifest_has_node(g,w->target))
+         goto bad;
+   }
+   for(size_t i=0;i<boundaries;i++) {
+      rr_gr_island_boundary_t *b=&g->boundary[i];
+      uint8_t direction[4];
+      if(!mtext_read(&r,b->internal_path,sizeof(b->internal_path)) ||
+         !mtext_read(&r,b->internal_port,sizeof(b->internal_port)) ||
+         !mtext_read(&r,b->external_path,sizeof(b->external_path)) ||
+         !mtext_read(&r,b->external_port,sizeof(b->external_port)) ||
+         !mread_u32(&r,&b->signal_type) || !mread_u32(&r,&b->rate_hz) ||
+         !mread(&r,direction,4) ||
+         (direction[0]!=0 && direction[0]!=1) ||
+         direction[1] || direction[2] || direction[3] ||
+         !b->signal_type || !b->rate_hz ||
+         !manifest_has_node(g,b->internal_path))
+         goto bad;
+      b->input=direction[0]!=0;
+   }
+   if(r.left) goto bad;
+   return g;
+bad:
+   set_error(error,capacity,"GNU Radio: malformed or untrusted island manifest");
+   rr_gr_island_free(g);
+   return NULL;
+}

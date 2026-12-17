@@ -48,10 +48,37 @@ formats, clocks and versions rather than guessing.
 PREPARE and ACTIVATE are deliberately separate; an executor must not
 begin processing based only on a new catalog/page edit.
 
+## PREPARE island manifest v1
+
+`rr_gr_island_manifest_size()`, `rr_gr_island_manifest_encode()` and
+`rr_gr_island_manifest_decode()` round-trip a complete **validated island
+inventory**. The exact manifest bytes become a PREPARE payload; no base64
+and no native structure memcpy over the pipe.
+
+The payload starts with a 20-byte little-endian header: ASCII `RRGI`,
+version 1 (u16), zero flags (u16), island ID (u32), node count (u16),
+wire count (u16), boundary count (u16), and zero reserved (u16). Nodes
+have length-prefixed instance path and plugin ID; wires have four
+length-prefixed endpoints plus type/rate u32; boundary records have
+four named endpoints, type/rate u32 and four bytes with direction in
+the first byte. All identity strings are nonempty printable 7-bit
+strings without embedded NUL; decoding rejects duplicates, unknown
+internal nodes, unsupported flags, trailing bytes and truncated data.
+
+The control message still needs to be wrapped in the existing 32-byte
+RRGR PREPARE frame header. The worker **must not** treat a valid manifest
+as permission to execute a plugin or open a device.
+
+This stays in GPL-2.0-only librustyrig, which does not link against GNU
+Radio. GNU Radio 3.x libraries are GPLv3-or-later: any actual C++
+GNU Radio worker must be independently licensed and launched as a
+separate executable using the protocol boundary.
+
 ## Pending execution work
 
-- Serialize the extracted island's nodes, properties, internal edges and
-  explicit typed stream boundaries into a bounded PREPARE manifest.
+- Extend the validated PREPARE manifest with provider-owned typed
+  property values and immutable block-descriptor versions; the current
+  binary manifest carries node/edge/boundary identities only.
 - Implement an *optional*, native-C++ GNU Radio 3.10 worker that validates
   and instantiates registered GNU Radio primitives; no Python is required
   at runtime. Keep adjacent GR primitives in one worker island.

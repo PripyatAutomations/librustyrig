@@ -2,6 +2,7 @@
 #include <librustyrig/gr.worker.h>
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static void test_frames(void) {
@@ -93,11 +94,41 @@ int main(void) {
    }
    assert(ingress==1 && egress==1);
    assert(!rr_gr_island_node(island,2));
+   size_t length=rr_gr_island_manifest_size(island);
+   assert(length>20 && length<RR_GR_WIRE_MAX_PAYLOAD);
+   uint8_t *encoded=malloc(length+1);
+   assert(encoded && !rr_gr_island_manifest_encode(island,encoded,length-1));
+   assert(rr_gr_island_manifest_encode(island,encoded,length));
+   assert(!memcmp(encoded,"RRGI",4));
+   rr_gr_island_t *decoded=rr_gr_island_manifest_decode(encoded,length,err,sizeof(err));
+   assert(decoded && rr_gr_island_id(decoded)==id);
+   assert(rr_gr_island_node_count(decoded)==2 &&
+          rr_gr_island_wire_count(decoded)==1 &&
+          rr_gr_island_boundary_count(decoded)==2);
+   assert(rr_gr_island_manifest_size(decoded)==length);
+   uint8_t *again=malloc(length);
+   assert(again && rr_gr_island_manifest_encode(decoded,again,length) &&
+          !memcmp(again,encoded,length));
+   free(again);
+   rr_gr_island_free(decoded);
+
+   /* Malformed payloads must fail before worker plugin instantiation. */
+   assert(!rr_gr_island_manifest_decode(encoded,length-1,err,sizeof(err)));
+   assert(!rr_gr_island_manifest_decode(encoded,length+1,err,sizeof(err)));
+   encoded[4]=2;
+   assert(!rr_gr_island_manifest_decode(encoded,length,err,sizeof(err)));
+   encoded[4]=RR_GR_MANIFEST_VERSION;
+   encoded[6]=1; /* unsupported header flags */
+   assert(!rr_gr_island_manifest_decode(encoded,length,err,sizeof(err)));
+   encoded[6]=0;
+   encoded[20]=0xff;encoded[21]=0xff; /* oversized first identity */
+   assert(!rr_gr_island_manifest_decode(encoded,length,err,sizeof(err)));
+   free(encoded);
    rr_gr_island_free(island);
    assert(!rr_gr_island_extract(plan,999999u,err,sizeof(err)));
    rr_compound_plan_free(plan);
    rr_compound_graph_free(graph);
    rr_compound_catalog_free(cat);
-   puts("PASS: GNU Radio island extraction, typed boundary inventory and LE worker frames");
+   puts("PASS: GNU Radio island extraction, manifest validation and LE worker frames");
    return 0;
 }
