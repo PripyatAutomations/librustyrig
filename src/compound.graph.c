@@ -180,6 +180,23 @@ bool rr_compound_graph_interface_at(const rr_compound_graph_t *g, size_t index,
    }
    return false;
 }
+size_t rr_compound_graph_port_count(const rr_compound_graph_t *g) {return g?g->ports:0;}
+bool rr_compound_graph_port_at(const rr_compound_graph_t *g,size_t i,rr_compound_port_view_t *v) {
+   if (!g || !v || i>=g->ports) return false;
+   const port_t *p=&g->port[i];
+   *v=(rr_compound_port_view_t){.node_id=p->node,.port_id=p->id,
+      .signal_type=p->type,.rate_hz=p->rate,.output=p->output,.allow_mix=p->mix};
+   return true;
+}
+size_t rr_compound_graph_binding_count(const rr_compound_graph_t *g) {return g?g->bindings:0;}
+bool rr_compound_graph_binding_at(const rr_compound_graph_t *g,size_t i,rr_compound_binding_view_t *v) {
+   if (!g || !v || i>=g->bindings) return false;
+   const binding_t *b=&g->binding[i];
+   *v=(rr_compound_binding_view_t){.external_id=b->external,.node_id=b->node,
+      .port_id=b->port,.signal_type=b->type,.rate_hz=b->rate,
+      .output=b->output,.allow_mix=b->mix};
+   return true;
+}
 size_t rr_compound_graph_wire_count(const rr_compound_graph_t *g) { return g?g->wires:0; }
 bool rr_compound_graph_wire_at(const rr_compound_graph_t *g, size_t i,
    rr_compound_wire_view_t *v) {
