@@ -39,6 +39,7 @@ struct script_file {
    char *name;
    bool client;
    bool activated; /* Lifecycle events run only for an installed script. */
+   gint64 started_monotonic_us; /* VM creation time; resets on script reload. */
    bool borrowed_gui_owner; /* Wizard page shares controller widgets. */
    char gui_owner[32];
    GRecMutex mutex; /* Nested synchronous event emissions must not deadlock. */
@@ -57,6 +58,7 @@ struct rrscript_host {
    GPtrArray *scripts;
    bool client;
    char *root;
+   gint64 started_monotonic_us; /* This script host's lifetime. */
    rrscript_host_register_fn register_host;
    rrscript_host_release_fn release_owner;
    GHashTable *namespaces; /* named shared state tables; live for host lifetime */
@@ -297,6 +299,9 @@ enum {
    UTIL_LINE,
    UTIL_LINES,
    UTIL_NOW,
+   UTIL_MONOTONIC,
+   UTIL_SYSTEM_UPTIME,
+   UTIL_SCRIPT_UPTIME,
    UTIL_STAMP,
    UTIL_DATA,
    UTIL_STR,
@@ -583,13 +588,34 @@ static gboolean timer_fire(gpointer data) {
 }
 static rrs_value_t *native_script_util(rrs_vm_t *vm, int argc, const rrs_value_t *const argv[], void *user) {
    int op = GPOINTER_TO_INT(user);
-   if (op == UTIL_NOW || op == UTIL_STAMP || op == UTIL_DATA) {
+   if (op == UTIL_NOW || op == UTIL_MONOTONIC ||
+       op == UTIL_SYSTEM_UPTIME || op == UTIL_SCRIPT_UPTIME ||
+       op == UTIL_STAMP || op == UTIL_DATA) {
       if (argc) {
          rrs_vm_raise(vm, "Utility takes no arguments");
          return NULL;
       }
       if (op == UTIL_NOW) {
          return rrs_integer(g_get_real_time() / 1000);
+      }
+      if (op == UTIL_MONOTONIC)
+         return rrs_integer(g_get_monotonic_time() / 1000);
+      if (op == UTIL_SYSTEM_UPTIME || op == UTIL_SCRIPT_UPTIME) {
+         /* No wall-clock dependence; a reloaded script starts at zero. */
+         gint64 started = 0;
+         g_mutex_lock(&script_vm_owners_mutex);
+         script_file_t *script = script_vm_owners ?
+            g_hash_table_lookup(script_vm_owners, vm) : NULL;
+         if (script)
+            started = op == UTIL_SCRIPT_UPTIME ? script->started_monotonic_us :
+                      script->host->started_monotonic_us;
+         g_mutex_unlock(&script_vm_owners_mutex);
+         if (!started) {
+            rrs_vm_raise(vm, "Uptime unavailable outside a script host");
+            return NULL;
+         }
+         gint64 elapsed = g_get_monotonic_time() - started;
+         return rrs_integer((elapsed > 0 ? elapsed : 0) / G_USEC_PER_SEC);
       }
       if (op == UTIL_DATA) {
          return rrs_string(g_get_user_data_dir());
@@ -1010,6 +1036,9 @@ static bool register_util_api(rrs_vm_t *vm) {
              REG("string.slice", native_script_util, UTIL_SLICE) && REG("string.str", native_script_util, UTIL_STR) &&
              REG("string.int", native_script_util, UTIL_INT) && REG("string.line", native_script_util, UTIL_LINE) &&
              REG("string.lines", native_script_util, UTIL_LINES) && REG("time.now", native_script_util, UTIL_NOW) &&
+             REG("time.monotonic", native_script_util, UTIL_MONOTONIC) &&
+             REG("system.uptime", native_script_util, UTIL_SYSTEM_UPTIME) &&
+             REG("script.uptime", native_script_util, UTIL_SCRIPT_UPTIME) &&
              REG("time.stamp", native_script_util, UTIL_STAMP) && REG("env.data_dir", native_script_util, UTIL_DATA) &&
              REG("state.get", native_script_state, UTIL_GET) && REG("state.set", native_script_state, UTIL_SET) &&
              REG("state.use", native_script_state, UTIL_USE) && REG("state.namespace", native_script_state, UTIL_NAMESPACE) &&
@@ -1667,6 +1696,7 @@ static bool activate_script(rrscript_host_t *host, const char *name, bool replac
    script->client = host->client;
    script->host = host;
    script->state_namespace = g_strdup("global");
+   script->started_monotonic_us = g_get_monotonic_time();
    g_rec_mutex_init(&script->mutex);
    script->vm = rrs_vm_new();
    if (!script->vm || !rrs_vm_load(script->vm, source)) {
@@ -1888,6 +1918,7 @@ rrscript_host_t *rrscript_host_open_full(const char *directory, bool client, rrs
                                        rrscript_host_release_fn release_owner) {
    rrscript_host_t *host = g_new0(rrscript_host_t, 1);
    host->client = client;
+   host->started_monotonic_us = g_get_monotonic_time();
    g_rec_mutex_init(&host->state_mutex);
    host->register_host = register_host;
    host->release_owner = release_owner;
@@ -2054,6 +2085,7 @@ bool rrscript_host_console_eval(rrscript_host_t *host, const char *source, char 
       script_file_t *script = g_new0(script_file_t, 1);
       script->host = host;
       script->state_namespace = g_strdup("global");
+      script->started_monotonic_us = g_get_monotonic_time();
       script->client = true;
       script->name = g_strdup("<console>");
       script->filename = g_strdup("<console>");
