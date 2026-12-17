@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <librustyrig/audio.graph.h>
+#include <librustyscript/signal.gate.h>
 #include <assert.h>
 #include <string.h>
 
@@ -37,7 +38,7 @@ int main(void) {
    /* A typed HQ input at the first downstream node wins over the legacy
     * 16 kHz node-wide rate, even if another downstream mixer exists. */
    g.typed_ports[g.typed_port_count++] = (rr_ag_view_port_t){
-      .node=fx,.socket_id=23,.signal_type=3,.rate_hz=48000,.output=FALSE
+      .node=fx,.socket_id=23,.signal_type=RR_SIGNAL_PCM,.rate_hz=48000,.output=FALSE
    };
    assert(rr_audio_graph_snapshot_find_downstream_pcm(&g,"sdr",48000,&found));
    assert(found.node==fx && found.socket_id==23 && found.typed);
