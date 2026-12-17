@@ -154,7 +154,7 @@ test-directory-schema: $(LIB)
 .PHONY: test-compound-graph
 test-compound-graph:
 	@mkdir -p build
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude \\
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude \
 		src/compound.graph.c tests/compound_graph.c -o build/test-compound-graph
 	./build/test-compound-graph
 
