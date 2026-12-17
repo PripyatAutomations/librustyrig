@@ -1,10 +1,24 @@
 # Hierarchical compound graphs (core foundation)
 
-Status: **model and planner implementation on `main`**. The GTK Routing and
-SrvRouting editors, revisioned client/server persistence, live graph activation
-and the proposed `rrgnuradio` worker have **not** yet been wired to this API.
-Do not display a compound as executable until the host has activated a validated
-plan with its normal permissions and backend checks.
+Status (December 17, 2026): **model, versioned catalog codec, common GTK
+compound workbench, local database save and revisioned server-document staging
+are committed on `main`**. In Routing and SrvRouting, open
+**Add → Routing → Compound Library / Schematics…**. Both surfaces use the same
+`rrclient/gtk/gtk.compound-editor.h` workbench and
+`librustyui/gtk.patchbay.editor.h` navigation/selection controller.
+It renders virtual input and output glue blocks using the common GTK painter.
+The workbench supports nested navigation, exposed ports/properties, reusable
+definitions, independent copies, and collapsing blocks **inside the compound
+editor**.
+
+**Important boundary:** This is not yet a complete live parent-graph
+integration. Compound instances are not yet regular executable/patchable
+blocks in the main Routing/SrvRouting canvases. Collapsing a selection of
+ordinary live routing blocks and converting it into a runtime compound requires
+authority-specific graph adapters and activation. The proposed `rrgnuradio`
+worker is not yet present. Do not display a compound as executable until the
+host has activated a validated plan with its usual sink/PTT authorization,
+clocks, provider capabilities and backend health checks.
 
 ## Model
 
@@ -101,3 +115,38 @@ recursive-definition rejection, and transactional selection collapse.
 These tests are added to `make check`. They must be run on a configured
 build host; compilation and a live UI test have not been verified in this
 repository-editing environment.
+
+## GTK workbench, persistence and safety
+
+The shared workbench uses `rrui_gtk_patch_editor_new()`,
+`rr_gtk_graph_draw()` and `rr_gtk_graph_hit()` from RustyUI. A compound
+node receives an IC-style glyph with the ordinary typed named pins.
+The two glue faceplates exist in the schematic view only; they never
+allocate DSP nodes or grant authority. Double-click a nested compound to
+enter it; choose **Return to Parent** to navigate outward. Both local and
+server menus use the same implementation and typed property alias contract.
+
+The catalog serializer in `compound.graph.c` writes a bounded, versioned
+GLib keyfile. The client stores the text in
+`audio.graph.compounds.v1` in the local settings database. SrvRouting stores
+it in the `audio-routing` section as the escaped `compound-catalog` field
+of the existing revisioned server routing document (v6); it must still be
+committed via the existing authorized **APPLY** workflow. No base64 and no
+separate graph revision are introduced.
+
+Workbench saves reject edits from another window which changed the same
+catalog after opening. SrvRouting also pins the editor to its selected server,
+document identity and graph revision to avoid cross-server writes. Read-only
+server viewers can inspect compound definitions, but not edit them.
+Closing a workbench without Save discards its current unsaved definition
+draft; server Save only stages the definition catalog until APPLY.
+
+### Known outstanding integration
+
+The core execution planner's provider islands are **not** yet connected
+to actual fwdsp/modem/GNU Radio worker lifetime. Ordinary Routing block
+selection, parent live canvas pins/cables, live-graph collapsing, and
+per-instance provider values still need host-level integration and tests.
+Do not treat catalog publication as permission to transmit or activate any
+stream or worker. Unit tests are committed but native compilation has
+not been verified in the repository editing environment.
