@@ -177,6 +177,7 @@ typedef struct {
    guint8 src_channels; /* output pin channel mask */
    guint8 dst_channels; /* input pin channel mask */
    guint8 control_pin;  /* RR_AG_NUMBER: 0 frequency, 1 level, 2 waveform */
+   gboolean inactive; /* Saved/display-only cable; never an executable PCM edge. */
 } rr_ag_view_link_t;
 typedef struct {
    guint32 node_count, link_count;
