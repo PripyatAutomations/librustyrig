@@ -100,6 +100,8 @@ typedef struct stream {
    int16_t *fanout_capture;
    size_t fanout_count, fanout_limit;
    size_t head, count;
+   size_t queue_min_frames, queue_max_frames;
+   bool queue_range_valid;
    bool primed, ever_primed, starved, finishing;
    unsigned fade_in;
    double input_gain[2];
@@ -123,6 +125,17 @@ struct rr_audio_engine {
    double mix_gain[2], sink_gain[2];
    double mix_db[2], sink_db[2];
 };
+/* O(1) accounting under the existing mixer lock; no allocations, changes
+ * to buffering thresholds, or additional threads. */
+static void stream_queue_observe(stream_t *s) {
+   if (!s->queue_range_valid) {
+      s->queue_min_frames = s->queue_max_frames = s->count;
+      s->queue_range_valid = true;
+   } else {
+      s->queue_min_frames = MIN(s->queue_min_frames, s->count);
+      s->queue_max_frames = MAX(s->queue_max_frames, s->count);
+   }
+}
 static stream_t *find_stream(rr_audio_engine_t *e, const char *id) {
    for (stream_t *s = e->streams; s; s = s->next) {
       if (!strcmp(s->id, id)) {
@@ -183,6 +196,7 @@ static void tick(rr_audio_engine_t *e, int16_t *stereo, bool *active) {
          s->fade_in = AUDIO_FADE_IN;
       }
 
+      stream_queue_observe(s); /* Highest backlog before this tick. */
       size_t take = MIN(s->count, block);
       if (take > 0) {
          *active = true;
@@ -229,6 +243,7 @@ static void tick(rr_audio_engine_t *e, int16_t *stereo, bool *active) {
 
       s->head = (s->head + take) % AUDIO_CAPACITY;
       s->count -= take;
+      stream_queue_observe(s); /* Lowest remaining buffer after consumption. */
 
       if (!s->count && s->finishing) {
          s->primed = false;
@@ -618,6 +633,7 @@ bool rr_audio_engine_replace_stream_format(rr_audio_engine_t *e, const char *id,
     * came from a different stream epoch. Reset this stream alone while
     * keeping operator-controlled routing and gain settings intact. */
    s->head = s->count = 0;
+   s->queue_range_valid = false;
    s->received = 0;
    s->source_position = 0.;
    memset(s->history, 0, sizeof(s->history));
@@ -665,6 +681,9 @@ bool rr_audio_engine_stream_status(rr_audio_engine_t *e, const char *id, rr_audi
       *status = (rr_audio_stream_status_t){.source = s->source_format,
                                            .mixer_rate_hz = e->sample_rate_hz,
                                            .queued_frames = s->count,
+                                           .queue_min_frames = s->queue_min_frames,
+                                           .queue_max_frames = s->queue_max_frames,
+                                           .queue_range_valid = s->queue_range_valid,
                                            .dropped_frames = s->dropped_frames,
                                            .starvation_events = s->starvation_events,
                                            .resampling = s->fir != NULL,
@@ -818,6 +837,7 @@ static void enqueue_stereo(rr_audio_engine_t *e, stream_t *s, float l, float r) 
       s->fanout_capture[at + 1] = s->samples[2 * index + 1];
    }
    s->count++;
+   if (s->queue_range_valid) stream_queue_observe(s);
    e->stats.max_queued_samples = MAX(e->stats.max_queued_samples, s->count);
 }
 
