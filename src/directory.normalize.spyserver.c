@@ -9,9 +9,10 @@
 #include <string.h>
 #include <stdlib.h>
 
-/* Airspy's status.json is a metadata-only directory, not an API bridge.
- * Never contact individual hosts during import. Reject malformed endpoint
- * identities, cap output, and retain existing snapshots on a bad response. */
+/* Airspy's status.json publishes public SpyServer endpoints. Listing one
+ * permits a normal receive connection attempt, not unrestricted hardware
+ * control. Never probe stations during import; the upstream server still
+ * enforces client limits and retuning permissions. */
 /* json_escape() returns a quoted JSON literal; these builders already
  * include quotes in their format strings, so retain only its escaped data. */
 static char *directory_json_fragment(const char *value) {
@@ -97,7 +98,7 @@ char *rr_directory_spyserver_normalize(const char *data) {
                                 "%s{\"url\":\"spyserver://%s:%lld\",\"driver\":\"spyserver\","
                                 "\"name\":\"%s\",\"sdr_hw\":\"%s\",\"antenna\":\"%s\","
                                 "\"users\":%lld,\"users_max\":%lld,\"offline\":%s,"
-                                "\"ext_api\":0,\"full_control_allowed\":%s",
+                                "\"ext_api\":1,\"full_control_allowed\":%s",
                                 count ? "," : "", host, port, n, h, a, clients, maximum, online ? "false" : "true", control ? "true" : "false");
          if (coords) {
             g_string_append_printf(out, ",\"loc\":\"%s, %s\",\"latitude\":%s,\"longitude\":%s", lat_text, lon_text, lat_text, lon_text);
