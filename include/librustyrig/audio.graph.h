@@ -195,6 +195,22 @@ typedef struct {
 } rr_ag_trace_visit_t;
 size_t rr_audio_graph_snapshot_walk(const rr_audio_graph_snapshot_t *snapshot, const char *start, bool upstream, unsigned max_depth, unsigned link_kind_mask,
                                     rr_ag_trace_visit_t *out, size_t capacity);
+/* Find the nearest downstream PCM input that accepts a new source clock.
+ * This intentionally follows INACTIVE saved PCM wires: a 16 kHz route
+ * remains available as a template when an SDR switches to HQ.
+ * Traversal is read-only; the host must validate channels, sample format,
+ * permission, DSP availability and instantiate the route transactionally.
+ * Typed PCM input ports take precedence over a node's legacy rate.
+ * A zero required rate means unconstrained, not an implicit converter.
+ * The result identifies the destination and its stable socket (zero for
+ * legacy L/R inputs). No eligible target leaves result untouched. */
+typedef struct {
+   guint32 node, socket_id, depth;
+   gboolean typed;
+} rr_ag_pcm_candidate_t;
+bool rr_audio_graph_snapshot_find_downstream_pcm(
+   const rr_audio_graph_snapshot_t *snapshot, const char *source,
+   guint32 rate_hz, rr_ag_pcm_candidate_t *result);
 /* Candidate origin collection is bounded and pure (no network, GUI, or
  * graph mutation). Explicitly separates ambiguity from unknown boundaries. */
 typedef enum { RR_AG_ORIGIN_UNKNOWN = 0, RR_AG_ORIGIN_SINGLE_CANDIDATE, RR_AG_ORIGIN_AMBIGUOUS } rr_ag_origin_status_t;
