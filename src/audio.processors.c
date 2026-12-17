@@ -448,11 +448,26 @@ const char *rr_speech_level_name(rr_speech_level_t level) {
 #define AN_HISTORY_WINDOWS 6000u
 static void autonotch_coeff(rr_audio_notch_track_t *t,float hz) {
    const float omega=6.283185307179586f*hz/(float)AN_RATE;
-   const float cs=cosf(omega),alpha=sinf(omega)/90.f,inv=1.f/(1.f+alpha);
+   /* A slightly wider pole spacing covers real-world chirp/drift without
+    * ducking the surrounding audio. Notch depth is still set by the
+    * reduction control, not the filter bandwidth. */
+   const float cs=cosf(omega),alpha=sinf(omega)/70.f,inv=1.f/(1.f+alpha);
    t->b0=inv;t->b1=-2.f*cs*inv;t->b2=inv;
    t->a1=-2.f*cs*inv;t->a2=(1.f-alpha)*inv;
    t->z1=t->z2=0.f;
    t->hz=hz;
+}
+/* Retune a held notch gradually as the detected CW pitch wanders.
+ * Rebuilding from a fresh center on every 20ms detection window reset
+ * the IIR history and let the beeps leak through during each reacquisition.
+ * Limit the step and retain finite filter history; the existing fail-open
+ * guard still retires a track if its IIR becomes unstable. */
+static void autonotch_follow(rr_audio_notch_track_t *t,float hz) {
+   const float delta=bounded(hz-t->hz,-4.f,4.f);
+   if(fabsf(delta)<1.5f) return;
+   const float z1=t->z1,z2=t->z2;
+   autonotch_coeff(t,t->hz+delta);
+   t->z1=z1;t->z2=z2;
 }
 void rr_audio_autonotch_init(rr_audio_autonotch_t *n) {
    if (!n) return;
@@ -475,7 +490,7 @@ static void autonotch_seen(rr_audio_autonotch_t *n,float hz,bool strong,float pe
    for(unsigned i=0;i<RR_AUDIO_AUTONOTCH_TRACKS;i++) {
       rr_audio_notch_track_t *v=&n->tracks[i];
       if(v->hz>0.f && v->age_windows<AN_HISTORY_WINDOWS &&
-         fabsf(v->hz-hz)<=16.f) { t=v;break; }
+         fabsf(v->hz-hz)<=32.f) { t=v;break; }
    }
    if(!t) {
       for(unsigned i=0;i<RR_AUDIO_AUTONOTCH_TRACKS;i++) {
@@ -519,7 +534,9 @@ static void autonotch_seen(rr_audio_autonotch_t *n,float hz,bool strong,float pe
       memset(t,0,sizeof(*t));
       autonotch_coeff(t,hz);
    }
-   /* Do not retune an active IIR without resetting its state. */
+   /* Slowly track the nuisance pitch instead of leaving a narrow fixed
+    * notch behind as it drifts. A new candidate is already centered. */
+   if(t->hold_frames && t->mode) autonotch_follow(t,hz);
    if(remembered) t->history_reacquire=true;
    t->observed=true;
    t->age_windows=0;
