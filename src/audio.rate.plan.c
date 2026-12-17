@@ -18,7 +18,8 @@ static guint8 planned_mask(guint32 rate) {
           : rate == 48000u ? RR_AG_RATE_48K : 0;
 }
 static gboolean planned_pcm_link(const rr_ag_view_link_t *edge) {
-   return edge->kind == RR_AG_NORMAL || edge->kind == RR_AG_BYPASS;
+   return edge && !edge->inactive &&
+      (edge->kind == RR_AG_NORMAL || edge->kind == RR_AG_BYPASS);
 }
 bool rr_audio_graph_plan_rates(const rr_audio_graph_snapshot_t *topology,
                                const guint8 supported_rates[RR_AUDIO_GRAPH_MAX_NODES],
