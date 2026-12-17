@@ -943,6 +943,12 @@ bool rr_audio_route_trunk_add(rr_audio_route_document_t *doc, unsigned page, dou
    doc->trunk_count++;
    return true;
 }
+static bool audio_compound_face_valid(const rr_audio_route_face_control_t *c) {
+   return c && *c->id && document_page_text_valid(c->id,sizeof(c->id)) &&
+      document_page_text_valid(c->label,sizeof(c->label)) && c->kind<=5 &&
+      isfinite(c->x) && isfinite(c->y) &&
+      c->x>=0. && c->y>=0. && c->x<=100000. && c->y<=100000.;
+}
 static bool audio_trunk_label_valid(const char *label) {
    if (!label || !g_utf8_validate(label, -1, NULL) || strlen(label) >= sizeof(((rr_audio_route_trunk_t *)0)->label))
       return false;
@@ -960,6 +966,9 @@ bool rr_audio_route_trunk_move(rr_audio_route_document_t *doc, unsigned index, u
       return false;
    }
    rr_audio_route_trunk_t *t = &doc->trunks[index];
+   /* Compound A/B ownership is edited only by its page transaction.
+    * Ordinary Send to Page must never orphan the inner schematic. */
+   if (t->compound_page) return false;
    /* Existing local wires must stay on their page. */
    for (unsigned i = 0; i < t->circuits; i++) {
       const rr_audio_route_trunk_circuit_t *ch = &t->channel[i];
@@ -977,6 +986,8 @@ bool rr_audio_route_trunk_remove(rr_audio_route_document_t *doc, unsigned index)
    if (!doc || index >= doc->trunk_count) {
       return false;
    }
+   /* Do not orphan a named compound by deleting its ordinary trunk pair. */
+   if (doc->trunks[index].compound_page) return false;
    /* The caller must disconnect executing routes before destroying a pair. */
    for (unsigned i = 0; i < doc->trunks[index].circuits; i++) {
       if (doc->trunks[index].channel[i].source[0] && doc->trunks[index].channel[i].destination[0]) {
@@ -987,6 +998,104 @@ bool rr_audio_route_trunk_remove(rr_audio_route_document_t *doc, unsigned index)
    memmove(&doc->trunks[index], &doc->trunks[index + 1], remain * sizeof(doc->trunks[0]));
    memset(&doc->trunks[doc->trunk_count], 0, sizeof(doc->trunks[0]));
    return true;
+}
+
+bool rr_audio_route_compound_shape_set(rr_audio_route_document_t *doc,
+                                        unsigned index,unsigned shape) {
+   if (!doc || index>=doc->trunk_count ||
+       !doc->trunks[index].compound_page || shape>11) return false;
+   doc->trunks[index].compound_shape=shape;
+   return true;
+}
+bool rr_audio_route_compound_control_put(rr_audio_route_document_t *doc,
+   unsigned index,const rr_audio_route_face_control_t *control) {
+   if (!doc || index>=doc->trunk_count ||
+       !doc->trunks[index].compound_page || !audio_compound_face_valid(control))
+      return false;
+   rr_audio_route_trunk_t *t=&doc->trunks[index];
+   for (unsigned i=0;i<t->face_control_count;i++)
+      if (!strcmp(t->face_controls[i].id,control->id)) {
+         t->face_controls[i]=*control;return true;
+      }
+   if (t->face_control_count>=RR_AUDIO_ROUTE_COMPOUND_MAX_CONTROLS)
+      return false;
+   t->face_controls[t->face_control_count++]=*control;
+   return true;
+}
+bool rr_audio_route_compound_control_remove(rr_audio_route_document_t *doc,
+   unsigned index,const char *id) {
+   if (!doc || index>=doc->trunk_count || !id ||
+       !doc->trunks[index].compound_page) return false;
+   rr_audio_route_trunk_t *t=&doc->trunks[index];
+   for (unsigned i=0;i<t->face_control_count;i++)
+      if (!strcmp(t->face_controls[i].id,id)) {
+         memmove(&t->face_controls[i],&t->face_controls[i+1],
+            (t->face_control_count-i-1)*sizeof(t->face_controls[0]));
+         memset(&t->face_controls[--t->face_control_count],0,
+            sizeof(t->face_controls[0]));
+         return true;
+      }
+   return false;
+}
+bool rr_audio_route_compound_page(rr_audio_route_document_t *doc,
+   unsigned parent_page,const char *name,
+   const char *const *block_ids,size_t block_count,
+   double x,double y,unsigned *child_page,unsigned *trunk_index,
+   char *error,size_t error_capacity) {
+   if (error && error_capacity) error[0]=0;
+   if (!doc || !name || !*name ||
+       !document_page_text_valid(name,sizeof(doc->pages[0].title)) ||
+       !rr_audio_route_page_valid(doc,parent_page) ||
+       (block_count && !block_ids) ||
+       doc->page_count>=RR_AUDIO_ROUTE_MAX_PAGES ||
+       doc->trunk_count>=RR_AUDIO_ROUTE_MAX_TRUNKS ||
+       !isfinite(x) || !isfinite(y) || x<0. || y<0. ||
+       x>99000. || y>99000.) return false;
+   rr_audio_route_document_t *draft=g_memdup2(doc,sizeof(*doc));
+   if (!draft) return false;
+   unsigned child=0,pair=0;
+   bool ok=rr_audio_route_page_add(draft,name,"",&child);
+   /* Move existing placements, even for temporarily invisible blocks. */
+   for (unsigned i=0;ok && i<draft->page_block_count;i++)
+      if (draft->page_blocks[i].page_id==parent_page)
+         draft->page_blocks[i].page_id=child;
+   /* The view enumerates otherwise implicit Page 1 node IDs. */
+   for (size_t i=0;ok && i<block_count;i++) {
+      const char *id=block_ids[i];
+      if (!id || !*id ||
+          strlen(id)>=sizeof(draft->page_blocks[0].block_id)) {
+         ok=false;break;
+      }
+      if (rr_audio_route_page_of(doc,id)==parent_page)
+         ok=rr_audio_route_page_move(draft,id,child);
+   }
+   /* Existing trunk ends follow their nodes; keep an enclosing B on
+    * its parent page so nesting cannot strand the outer interface. */
+   for (unsigned i=0;ok && i<draft->trunk_count;i++)
+      for (unsigned end=0;end<2;end++)
+         if (draft->trunks[i].page[end]==parent_page &&
+             !(end==1 && draft->trunks[i].compound_page==parent_page))
+            draft->trunks[i].page[end]=child;
+   if (ok) ok=rr_audio_route_trunk_add(draft,parent_page,x,y,&pair);
+   if (ok) {
+      rr_audio_route_trunk_t *t=&draft->trunks[pair];
+      t->page[1]=child;t->x[1]=80.;t->y[1]=90.;
+      t->compound_page=child;
+   }
+   char *serialized=ok?rr_audio_route_document_format(draft):NULL;
+   rr_audio_route_document_t *verified=
+      serialized?g_new0(rr_audio_route_document_t,1):NULL;
+   ok=serialized && verified &&
+      rr_audio_route_document_parse(serialized,verified,error,error_capacity);
+   if (ok) {
+      *doc=*draft;
+      if (child_page) *child_page=child;
+      if (trunk_index) *trunk_index=pair;
+   } else if (error && error_capacity && !*error)
+      g_snprintf(error,error_capacity,
+         "Compound would exceed graph limits or strand an existing cable");
+   g_free(verified);g_free(serialized);g_free(draft);
+   return ok;
 }
 static bool rig_owns_block(const char *id, const char *alias) {
    if (!id || !alias || !*alias) {
@@ -1685,7 +1794,11 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
       const rr_audio_route_trunk_t *t = &doc->trunks[i];
       if (!*t->id || !memchr(t->label, 0, sizeof(t->label)) || !audio_trunk_label_valid(t->label) ||
           t->circuits > RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS || !rr_audio_route_page_valid(doc, t->page[0]) ||
-          !rr_audio_route_page_valid(doc, t->page[1])) {
+          !rr_audio_route_page_valid(doc, t->page[1]) ||
+          (t->compound_page && (t->compound_page!=t->page[1] ||
+             t->page[0]==t->page[1] || t->compound_shape>11)) ||
+          t->face_control_count>RR_AUDIO_ROUTE_COMPOUND_MAX_CONTROLS ||
+          (!t->compound_page && t->face_control_count)) {
          g_key_file_unref(kf);
          return NULL;
       }
@@ -1693,6 +1806,10 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
       g_snprintf(group, sizeof(group), "trunk.%u", i);
       g_key_file_set_string(kf, group, "id", t->id);
       g_key_file_set_string(kf, group, "label", t->label);
+      if (t->compound_page) {
+         g_key_file_set_integer(kf,group,"compound_page",(gint)t->compound_page);
+         g_key_file_set_integer(kf,group,"compound_shape",(gint)t->compound_shape);
+      }
       for (unsigned end = 0; end < 2; end++) {
          char key[24];
          g_snprintf(key, sizeof(key), "page%u", end);
@@ -1701,6 +1818,23 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
          g_key_file_set_double(kf, group, key, t->x[end]);
          g_snprintf(key, sizeof(key), "y%u", end);
          g_key_file_set_double(kf, group, key, t->y[end]);
+      }
+      for (unsigned k=0;k<t->face_control_count;k++) {
+         const rr_audio_route_face_control_t *ctl=&t->face_controls[k];
+         if (!t->compound_page || !audio_compound_face_valid(ctl)) {
+            g_key_file_unref(kf);return NULL;
+         }
+         for (unsigned j=0;j<k;j++)
+            if (!strcmp(ctl->id,t->face_controls[j].id)) {
+               g_key_file_unref(kf);return NULL;
+            }
+         char face_group[64];
+         g_snprintf(face_group,sizeof(face_group),"trunk-face.%u.%u",i,k);
+         g_key_file_set_string(kf,face_group,"id",ctl->id);
+         g_key_file_set_string(kf,face_group,"label",ctl->label);
+         g_key_file_set_integer(kf,face_group,"kind",(gint)ctl->kind);
+         g_key_file_set_double(kf,face_group,"x",ctl->x);
+         g_key_file_set_double(kf,face_group,"y",ctl->y);
       }
       for (unsigned k = 0; k < t->circuits; k++) {
          const rr_audio_route_trunk_circuit_t *ch = &t->channel[k];
@@ -2102,7 +2236,9 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
       gchar **groups = g_key_file_get_groups(kf, &count);
       if (count > RR_AUDIO_ROUTE_MAX_RIGS + RR_AUDIO_ROUTE_MAX_MODEMS + RR_AUDIO_ROUTE_MAX_SINKS + RR_AUDIO_ROUTE_MAX_SINK_EDGES + RR_AUDIO_ROUTE_MAX_CAPTURES +
                      RR_AUDIO_ROUTE_MAX_CAPTURE_EDGES + RR_AUDIO_ROUTE_MAX_SDR_SLICES + RR_AUDIO_ROUTE_MAX_PAGES + RR_AUDIO_ROUTE_MAX_PAGE_BLOCKS +
-                     RR_AUDIO_ROUTE_MAX_TRUNKS * (RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS + 1u) + RR_AUDIO_ROUTE_MAX_TONES + RR_AUDIO_ROUTE_MAX_ADDONS + 1) {
+                     RR_AUDIO_ROUTE_MAX_TRUNKS * (RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS + 1u +
+                         RR_AUDIO_ROUTE_COMPOUND_MAX_CONTROLS) +
+                     RR_AUDIO_ROUTE_MAX_TONES + RR_AUDIO_ROUTE_MAX_ADDONS + 1) {
          ok = false;
       }
       for (gsize i = 0; ok && i < count; i++) {
@@ -2181,6 +2317,43 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
             g_clear_error(&e);
             continue;
          }
+         if (g_str_has_prefix(group,"trunk-face.")) {
+            gchar **parts=g_strsplit(group+11,".",3);
+            char *e0=NULL,*e1=NULL;
+            guint64 ti=parts[0]&&*parts[0]?g_ascii_strtoull(parts[0],&e0,10):G_MAXUINT64;
+            guint64 ci=parts[1]&&*parts[1]?g_ascii_strtoull(parts[1],&e1,10):G_MAXUINT64;
+            static const char *const keys[]={"id","label","kind","x","y"};
+            if (!parts[0] || !parts[1] || parts[2] || !e0 || *e0 ||
+                !e1 || *e1 || ti>=RR_AUDIO_ROUTE_MAX_TRUNKS ||
+                ci>=RR_AUDIO_ROUTE_COMPOUND_MAX_CONTROLS ||
+                !document_group_keys(kf,group,keys,G_N_ELEMENTS(keys))) {
+               g_strfreev(parts);ok=false;break;
+            }
+            gchar *id=g_key_file_get_string(kf,group,"id",&e);
+            gchar *label=e?NULL:g_key_file_get_string(kf,group,"label",&e);
+            gint kind=e?-1:g_key_file_get_integer(kf,group,"kind",&e);
+            double x=e?0.:g_key_file_get_double(kf,group,"x",&e);
+            double y=e?0.:g_key_file_get_double(kf,group,"y",&e);
+            rr_audio_route_face_control_t *ctl=
+               &staged->trunks[(unsigned)ti].face_controls[(unsigned)ci];
+            if (e || !id || !label || kind<0 ||
+                strlen(id)>=sizeof(ctl->id) ||
+                strlen(label)>=sizeof(ctl->label)) ok=false;
+            else {
+               g_strlcpy(ctl->id,id,sizeof(ctl->id));
+               g_strlcpy(ctl->label,label,sizeof(ctl->label));
+               ctl->kind=(unsigned)kind;ctl->x=x;ctl->y=y;
+               ok=audio_compound_face_valid(ctl);
+               if (ok) {
+                  staged->trunks[(unsigned)ti].face_control_count=
+                     MAX(staged->trunks[(unsigned)ti].face_control_count,(unsigned)ci+1u);
+                  staged->trunk_count=MAX(staged->trunk_count,(unsigned)ti+1u);
+               }
+            }
+            g_free(id);g_free(label);g_clear_error(&e);g_strfreev(parts);
+            if (!ok) break;
+            continue;
+         }
          if (g_str_has_prefix(group, "trunk-wire.")) {
             gchar **parts = g_strsplit(group + 11, ".", 3);
             char *end0 = NULL, *end1 = NULL;
@@ -2232,12 +2405,18 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
                ok = false;
                break;
             }
-            static const char *const keys[] = {"id", "page0", "page1", "x0", "y0", "x1", "y1", "label"};
-            /* The label was added after v5 trunks shipped. Older saved
-             * trunks have seven keys; preserve them rather than rejecting
-             * the entire live graph on startup. */
-            const gboolean has_label = g_key_file_has_key(kf, group, "label", NULL);
-            if (!document_group_keys(kf, group, keys, has_label ? G_N_ELEMENTS(keys) : G_N_ELEMENTS(keys) - 1)) {
+            const gboolean has_label=g_key_file_has_key(kf,group,"label",NULL);
+            const gboolean has_compound=g_key_file_has_key(kf,group,"compound_page",NULL);
+            const gboolean has_shape=g_key_file_has_key(kf,group,"compound_shape",NULL);
+            const char *keys[10]={"id","page0","page1","x0","y0","x1","y1"};
+            size_t key_count=7;
+            if (has_label) keys[key_count++]="label";
+            if (has_compound) {
+               keys[key_count++]="compound_page";
+               keys[key_count++]="compound_shape";
+            }
+            if (has_compound!=has_shape ||
+                !document_group_keys(kf,group,keys,key_count)) {
                ok = false;
                break;
             }
@@ -2250,6 +2429,10 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
             double y0 = e ? 0 : g_key_file_get_double(kf, group, "y0", &e);
             double x1 = e ? 0 : g_key_file_get_double(kf, group, "x1", &e);
             double y1 = e ? 0 : g_key_file_get_double(kf, group, "y1", &e);
+            gint compound_page=has_compound && !e ?
+               g_key_file_get_integer(kf,group,"compound_page",&e) : 0;
+            gint compound_shape=has_compound && !e ?
+               g_key_file_get_integer(kf,group,"compound_shape",&e) : 0;
             const char *reason = NULL;
             if (e)
                reason = e->message;
@@ -2259,6 +2442,9 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
                reason = "invalid trunk label (UTF-8, length or control characters)";
             else if (page0 < 1 || page1 < 1)
                reason = "invalid trunk page0/page1";
+            else if (has_compound && (compound_page!=page1 ||
+                      page0==page1 || compound_shape<0 || compound_shape>11))
+               reason = "invalid compound inside page or shape";
             else if (!isfinite(x0) || !isfinite(y0) || !isfinite(x1) || !isfinite(y1) ||
                      x0 < 0 || y0 < 0 || x1 < 0 || y1 < 0 ||
                      x0 > 100000 || y0 > 100000 || x1 > 100000 || y1 > 100000)
@@ -2273,6 +2459,8 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
                if (label) g_strlcpy(t->label, label, sizeof(t->label));
                t->page[0] = (unsigned)page0;
                t->page[1] = (unsigned)page1;
+               t->compound_page=(unsigned)compound_page;
+               t->compound_shape=(unsigned)compound_shape;
                t->x[0] = x0;
                t->y[0] = y0;
                t->x[1] = x1;
@@ -2808,7 +2996,11 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
       for (unsigned i = 0; ok && i < staged->trunk_count; i++) {
          const rr_audio_route_trunk_t *t = &staged->trunks[i];
          if (!*t->id || !audio_trunk_label_valid(t->label) ||
-             !rr_audio_route_page_valid(staged, t->page[0]) || !rr_audio_route_page_valid(staged, t->page[1])) {
+             !rr_audio_route_page_valid(staged, t->page[0]) || !rr_audio_route_page_valid(staged, t->page[1]) ||
+             (t->compound_page && (t->compound_page!=t->page[1] ||
+               t->page[0]==t->page[1] || t->compound_shape>11)) ||
+             t->face_control_count>RR_AUDIO_ROUTE_COMPOUND_MAX_CONTROLS ||
+             (!t->compound_page && t->face_control_count)) {
             if (error && error_size)
                g_snprintf(error, error_size, "Invalid PCM graph (trunk %u: invalid id, label or page)", i);
             ok = false;
@@ -2821,6 +3013,12 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
                ok = false;
                break;
             }
+         }
+         for (unsigned k=0;ok && k<t->face_control_count;k++) {
+            const rr_audio_route_face_control_t *ctl=&t->face_controls[k];
+            if (!audio_compound_face_valid(ctl)) ok=false;
+            for (unsigned j=0;ok && j<k;j++)
+               if (!strcmp(ctl->id,t->face_controls[j].id)) ok=false;
          }
          for (unsigned k = 0; ok && k < t->circuits; k++) {
             const rr_audio_route_trunk_circuit_t *ch = &t->channel[k];

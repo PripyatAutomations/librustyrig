@@ -171,6 +171,13 @@ typedef struct {
 /* A trunk pair is visual graph topology; successful second-end wiring
  * resolves to an existing validated route policy. No extra DSP channel. */
 #define RR_AUDIO_ROUTE_MAX_TRUNKS 32u
+/* Compound face controls are references to existing provider identities. */
+#define RR_AUDIO_ROUTE_COMPOUND_MAX_CONTROLS 16u
+typedef struct {
+   char id[128], label[128];
+   unsigned kind; /* knob, slider, toggle, meter, LED, text: 0..5 */
+   double x, y;
+} rr_audio_route_face_control_t;
 #define RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS 31u
 typedef struct {
    unsigned type, role;
@@ -185,6 +192,10 @@ typedef struct {
    double x[2], y[2];
    unsigned circuits;
    rr_audio_route_trunk_circuit_t channel[RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS];
+   unsigned compound_page;  /* 0=ordinary trunk, else B-side child page ID */
+   unsigned compound_shape; /* outer A-side silhouette, 0..11 */
+   unsigned face_control_count;
+   rr_audio_route_face_control_t face_controls[RR_AUDIO_ROUTE_COMPOUND_MAX_CONTROLS];
 } rr_audio_route_trunk_t;
 /* Independent named detector instances. The current server executor accepts
  * an explicit rig RX pre-gain 16 kHz bus binding. Empty source means
@@ -287,6 +298,17 @@ bool rr_audio_route_trunk_move(rr_audio_route_document_t *doc, unsigned index, u
 bool rr_audio_route_trunk_remove(rr_audio_route_document_t *doc, unsigned index);
 /* Pair-wide description; edits are graph metadata and never change PCM flow. */
 bool rr_audio_route_trunk_set_label(rr_audio_route_document_t *doc, unsigned index, const char *label);
+bool rr_audio_route_compound_page(rr_audio_route_document_t *doc,
+   unsigned parent_page, const char *name,
+   const char *const *block_ids, size_t block_count,
+   double x, double y, unsigned *child_page, unsigned *trunk_index,
+   char *error, size_t error_capacity);
+bool rr_audio_route_compound_shape_set(rr_audio_route_document_t *doc,
+   unsigned trunk_index, unsigned shape);
+bool rr_audio_route_compound_control_put(rr_audio_route_document_t *doc,
+   unsigned trunk_index, const rr_audio_route_face_control_t *control);
+bool rr_audio_route_compound_control_remove(rr_audio_route_document_t *doc,
+   unsigned trunk_index, const char *id);
 rr_audio_route_rig_t *rr_audio_route_document_ensure(rr_audio_route_document_t *doc, const char *rig_uuid);
 /* Remove the rig and every dependent route, keeping shared physical cards. */
 bool rr_audio_route_document_remove_rig(rr_audio_route_document_t *doc, const char *uuid, const char *alias);

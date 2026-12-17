@@ -151,6 +151,14 @@ test-directory-schema: $(LIB)
 	  $(shell $(PKG_CONFIG) --libs glib-2.0 librustyaxe)
 	./build/test-directory-public
 
+.PHONY: test-audio-route-compounds
+test-audio-route-compounds: $(LIB)
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) \
+		tests/audio_route_compounds.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) \
+		$(GRAPH_LIBS) -lm -o build/test-audio-route-compounds
+	./build/test-audio-route-compounds
+
 .PHONY: test-compound-graph
 test-compound-graph:
 	@mkdir -p build
@@ -166,7 +174,7 @@ test-block-properties: $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(GRAPH_CFLAGS) -o build/test-block-properties tests/block_properties.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
 	./build/test-block-properties
 
-check test: test-compound-graph test-script-uptime test-graph-downstream test-iq-graph test-block-properties test-addon-graph test-addon-loader test-directory-schema test-modem-link test-graph-rename libfwdspmgr.so fwdsp-worker
+check test: test-audio-route-compounds test-compound-graph test-script-uptime test-graph-downstream test-iq-graph test-block-properties test-addon-graph test-addon-loader test-directory-schema test-modem-link test-graph-rename libfwdspmgr.so fwdsp-worker
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-iq tests/iq.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
 	./build/test-iq
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-aprs-kiss tests/aprs_kiss.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
