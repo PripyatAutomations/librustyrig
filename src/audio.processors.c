@@ -487,10 +487,15 @@ void rr_audio_autonotch_init(rr_audio_autonotch_t *n) {
 }
 static void autonotch_seen(rr_audio_autonotch_t *n,float hz,bool strong,float peak_power) {
    rr_audio_notch_track_t *t=NULL;
+   float nearest=33.f;
    for(unsigned i=0;i<RR_AUDIO_AUTONOTCH_TRACKS;i++) {
       rr_audio_notch_track_t *v=&n->tracks[i];
+      const float distance=fabsf(v->hz-hz);
       if(v->hz>0.f && v->age_windows<AN_HISTORY_WINDOWS &&
-         fabsf(v->hz-hz)<=32.f) { t=v;break; }
+         distance<nearest) {
+         t=v;
+         nearest=distance;
+      }
    }
    if(!t) {
       for(unsigned i=0;i<RR_AUDIO_AUTONOTCH_TRACKS;i++) {
