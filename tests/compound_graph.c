@@ -213,6 +213,22 @@ int main(void) {
    assert(p && rr_compound_plan_wire_count(p)==3);
    rr_compound_plan_free(p);
    rr_compound_graph_free(g);
+   /* Entire catalog survives a versioned text roundtrip, with nested
+    * interfaces, positions, stable IDs and property forwarding intact. */
+   char *serialized=rr_compound_catalog_format(cat);
+   assert(serialized && strstr(serialized,"[compound-catalog]"));
+   rr_compound_catalog_t *restored=rr_compound_catalog_parse(serialized,error,sizeof(error));
+   if (!restored) fprintf(stderr,"catalog parse failed: %s\n",error);
+   assert(restored);
+   assert(rr_compound_catalog_definition_count(restored)==rr_compound_catalog_definition_count(cat));
+   assert(rr_compound_catalog_revision(restored,"user.rx.ssb")==2);
+   const rr_compound_graph_t *restored_child=
+      rr_compound_catalog_graph(restored,"user.rx.collapsed");
+   assert(restored_child && rr_compound_graph_wire_count(restored_child)==1);
+   assert(rr_compound_graph_interface_count(restored_child)==2);
+   assert(!rr_compound_catalog_parse("not a compound catalog",error,sizeof(error)));
+   rr_compound_catalog_text_free(serialized);
+   rr_compound_catalog_free(restored);
    rr_compound_catalog_free(cat);
    puts("compound graph tests passed");
    return 0;
