@@ -570,6 +570,49 @@ static void autonotch_test(void) {
    assert(notch.frequency_hz>1025.f && notch.frequency_hz<1075.f);
    assert(notch.hold_frames>0 && notch.blend>.5f);
    assert(before>0. && fabs(after/before)<.22);
+   /* A held historical CW notch and a newly acquired CW lock 6 Hz away
+    * represent one whistle. Do not burn two filter slots for this carrier,
+    * and verify that the post-filter signal really loses tone energy. */
+   rr_audio_autonotch_init(&notch);
+   for(unsigned frame=0;frame<50;frame++) {
+      for(unsigned i=0;i<320;i++) {
+         const double t=(double)(frame*320+i)/16000.;
+         in[i]=.17f*sinf((float)(6.283185307179586*910.*t));
+      }
+      rr_audio_autonotch_process(&notch,in,out,320,60.f);
+   }
+   unsigned original=RR_AUDIO_AUTONOTCH_TRACKS;
+   for(unsigned i=0;i<RR_AUDIO_AUTONOTCH_TRACKS;i++)
+      if(notch.tracks[i].hold_frames) { original=i;break; }
+   assert(original<RR_AUDIO_AUTONOTCH_TRACKS);
+   unsigned duplicate=(original+1)%RR_AUDIO_AUTONOTCH_TRACKS;
+   notch.tracks[duplicate]=notch.tracks[original];
+   notch.tracks[duplicate].hz=notch.tracks[original].hz+6.f;
+   notch.tracks[duplicate].mode=1;
+   notch.tracks[duplicate].peak_power*=.5f;
+   for(unsigned frame=0;frame<20;frame++) {
+      for(unsigned i=0;i<320;i++) {
+         const double t=(double)((frame+50)*320+i)/16000.;
+         in[i]=.17f*sinf((float)(6.283185307179586*910.*t));
+      }
+      rr_audio_autonotch_process(&notch,in,out,320,60.f);
+   }
+   unsigned overlapping=0;
+   for(unsigned i=0;i<RR_AUDIO_AUTONOTCH_TRACKS;i++)
+      if(notch.tracks[i].hold_frames &&
+         fabsf(notch.tracks[i].hz-910.f)<20.f) overlapping++;
+   assert(overlapping==1);
+   /* A displayed tracking lock is not sufficient: verify actual PCM. */
+   before=after=0.;
+   for(unsigned frame=0;frame<10;frame++) {
+      for(unsigned i=0;i<320;i++) {
+         const double t=(double)((frame+70)*320+i)/16000.;
+         in[i]=.17f*sinf((float)(6.283185307179586*910.*t));
+      }
+      rr_audio_autonotch_process(&notch,in,out,320,60.f);
+      for(unsigned i=0;i<320;i++) {before+=in[i]*in[i];after+=out[i]*out[i];}
+   }
+   assert(before>0. && after<before*.03);
    /* Per-mode maxima must limit active filters without changing the
     * global four-slot cap. Zero CW quota must not block carrier mode. */
    rr_audio_autonotch_init(&notch);
