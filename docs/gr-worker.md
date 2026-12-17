@@ -1,0 +1,65 @@
+# GNU Radio worker integration (initial runtime boundary)
+
+The first host-neutral GNU Radio worker contract is now in
+`<librustyrig/gr.worker.h>`. It is not a GNURadio runtime or a live DSP
+backend yet. Nothing here activates a block, starts a process, or grants
+PTT/TX permissions.
+
+## Plan → island
+
+`rr_compound_plan_build()` already flattens nested schematic compound
+definitions into native typed wires and maximal connected same-provider
+islands. `rr_gr_island_extract(plan, island_id, ...)` selects one `gr`
+island, returning native instance/plugin identities, internal typed wires
+and ingress/egress edges across the host boundary. Parent compound
+boundaries do **not** spawn worker processes. All externally connected
+edges require explicit signal type and sample rate; 0 is *not* a
+permission to guess 16/48 kHz or insert a resampler.
+
+This inventory is **not** trusted as an execution authorization: the host
+must resolve each plugin against an installed, versioned provider
+registry and enforce permission, endpoint, clock, resource and TX policy.
+A plugin string is data, never executable code or a filesystem path.
+
+## Worker frame v1
+
+A 32-byte little-endian header precedes every packet:
+
+| Bytes | Field |
+| --- | --- |
+| 0–3 | ASCII `RRGR` |
+| 4–5 | version 1 (uint16) |
+| 6 | message kind (uint8) |
+| 7 | flags (uint8) |
+| 8–11 | island ID (uint32) |
+| 12–15 | payload byte count (uint32, max 4 MiB) |
+| 16–23 | sequence (uint64) |
+| 24–27 | typed signal ID (uint32; DATA only) |
+| 28–31 | sample rate Hz (uint32; DATA only) |
+
+Kinds: HELLO, CAPABILITIES, PREPARE, PREPARED, ACTIVATE, STOP,
+DATA, STATUS, ERROR, HEARTBEAT. Only DATA may set the discontinuity
+flag. All headers are checked before a caller consumes payload bytes.
+A DATA payload is **not** automatically raw stereo PCM: its signal type
+comes from the graph and must be negotiated with the worker (complex IQ,
+real float samples, PCM formats, etc). A worker must reject unsupported
+formats, clocks and versions rather than guessing.
+
+PREPARE and ACTIVATE are deliberately separate; an executor must not
+begin processing based only on a new catalog/page edit.
+
+## Pending execution work
+
+- Serialize the extracted island's nodes, properties, internal edges and
+  explicit typed stream boundaries into a bounded PREPARE manifest.
+- Implement an *optional*, native-C++ GNU Radio 3.10 worker that validates
+  and instantiates registered GNU Radio primitives; no Python is required
+  at runtime. Keep adjacent GR primitives in one worker island.
+- Supervise the worker, bridge its typed IQ/real/audio streams to
+  RustyRig's host graph, and activate only after all endpoints have
+  passed existing graph and safety validation.
+- Add RF-rate DDC / FIR / AM / USB / LSB / CW templates and host-owned
+  properties. No silent sample-rate change, resampling or PTT grants.
+
+Run `make test-gr-worker` for the portable C contract and compound
+island regression; this target does not need the GNU Radio dependency.

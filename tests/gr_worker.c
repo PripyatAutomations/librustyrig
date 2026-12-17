@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#include <librustyrig/gr.worker.h>
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static void test_frames(void) {
+   uint8_t buf[RR_GR_WIRE_HEADER_BYTES];
+   rr_gr_frame_t f={.kind=RR_GR_DATA,.flags=RR_GR_DATA_DISCONTINUITY,
+                    .island=0x01020304u,.length=4096,.sequence=0x1020304050607080ULL,
+                    .signal_type=23,.rate_hz=48000},got={0};
+   assert(rr_gr_frame_encode(buf,&f));
+   assert(!memcmp(buf,"RRGR",4));
+   assert(buf[8]==4 && buf[9]==3 && buf[10]==2 && buf[11]==1);
+   assert(rr_gr_frame_decode(&got,buf,sizeof(buf)));
+   assert(got.kind==f.kind && got.flags==f.flags && got.island==f.island &&
+          got.length==f.length && got.sequence==f.sequence &&
+          got.signal_type==f.signal_type && got.rate_hz==f.rate_hz);
+   assert(!rr_gr_frame_decode(&got,buf,31));
+   buf[4]=2;
+   assert(!rr_gr_frame_decode(&got,buf,sizeof(buf)));
+   buf[4]=RR_GR_WIRE_VERSION;
+   buf[7]=2;
+   assert(!rr_gr_frame_decode(&got,buf,sizeof(buf)));
+   buf[7]=RR_GR_DATA_DISCONTINUITY;
+   buf[12]=0xff;buf[13]=0xff;buf[14]=0xff;buf[15]=0xff;
+   assert(!rr_gr_frame_decode(&got,buf,sizeof(buf)));
+   f.length=0;
+   assert(!rr_gr_frame_encode(buf,&f));
+   f=(rr_gr_frame_t){.kind=RR_GR_PREPARE,.length=128,.island=7};
+   assert(rr_gr_frame_encode(buf,&f));
+   assert(rr_gr_frame_decode(&got,buf,sizeof(buf)) && got.kind==RR_GR_PREPARE);
+   f.rate_hz=16000;
+   assert(!rr_gr_frame_encode(buf,&f));
+   f=(rr_gr_frame_t){.kind=RR_GR_STOP,.island=7};
+   assert(rr_gr_frame_encode(buf,&f));
+   assert(rr_gr_frame_decode(&got,buf,sizeof(buf)));
+}
+static void port(rr_compound_graph_t *g,const char *n,const char *p,
+                 unsigned type,bool out) {
+   assert(rr_compound_graph_add_port(g,n,p,type,48000,out,false));
+}
+int main(void) {
+   test_frames();
+   char err[256]={0};
+   rr_compound_catalog_t *cat=rr_compound_catalog_new();
+   rr_compound_graph_t *graph=rr_compound_graph_new();
+   assert(cat && graph);
+   assert(rr_compound_graph_add_native(graph,"iq","rr-core:iq.source","rr-core"));
+   assert(rr_compound_graph_add_native(graph,"filter","gr:freq_xlating_fir","gr"));
+   assert(rr_compound_graph_add_native(graph,"am","gr:am_demod","gr"));
+   assert(rr_compound_graph_add_native(graph,"speaker","rr-core:audio.sink","rr-core"));
+   port(graph,"iq","out",23,true);
+   port(graph,"filter","in",23,false);
+   port(graph,"filter","out",23,true);
+   port(graph,"am","in",23,false);
+   port(graph,"am","out",24,true);
+   port(graph,"speaker","in",24,false);
+   assert(rr_compound_graph_connect(graph,cat,"iq","out","filter","in"));
+   assert(rr_compound_graph_connect(graph,cat,"filter","out","am","in"));
+   assert(rr_compound_graph_connect(graph,cat,"am","out","speaker","in"));
+   rr_compound_plan_t *plan=rr_compound_plan_build(cat,graph,err,sizeof(err));
+   assert(plan);
+   unsigned id=0;
+   bool found=false;
+   for(size_t j=0;j<rr_compound_plan_node_count(plan);j++) {
+      const rr_compound_plan_node_t *n=rr_compound_plan_node(plan,j);
+      if(!strcmp(n->path,"filter")) {id=n->island;found=true;}
+   }
+   assert(found);
+   rr_gr_island_t *island=rr_gr_island_extract(plan,id,err,sizeof(err));
+   if(!island) fprintf(stderr,"GNU Radio extract: %s\n",err);
+   assert(island && rr_gr_island_id(island)==id);
+   assert(rr_gr_island_node_count(island)==2);
+   assert(rr_gr_island_wire_count(island)==1);
+   assert(rr_gr_island_boundary_count(island)==2);
+   const rr_gr_island_wire_t *wire=rr_gr_island_wire(island,0);
+   assert(wire && !strcmp(wire->wire.source,"filter") &&
+          !strcmp(wire->wire.target,"am"));
+   unsigned ingress=0,egress=0;
+   for(size_t j=0;j<rr_gr_island_boundary_count(island);j++) {
+      const rr_gr_island_boundary_t *e=rr_gr_island_boundary(island,j);
+      assert(e && e->rate_hz==48000);
+      if(e->input) {
+         ingress++;
+         assert(!strcmp(e->external_path,"iq"));
+         assert(!strcmp(e->internal_path,"filter"));
+      } else {
+         egress++;
+         assert(!strcmp(e->external_path,"speaker"));
+         assert(!strcmp(e->internal_path,"am"));
+      }
+   }
+   assert(ingress==1 && egress==1);
+   assert(!rr_gr_island_node(island,2));
+   rr_gr_island_free(island);
+   assert(!rr_gr_island_extract(plan,999999u,err,sizeof(err)));
+   rr_compound_plan_free(plan);
+   rr_compound_graph_free(graph);
+   rr_compound_catalog_free(cat);
+   puts("PASS: GNU Radio island extraction, typed boundary inventory and LE worker frames");
+   return 0;
+}
