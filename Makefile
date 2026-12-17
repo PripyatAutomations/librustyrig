@@ -97,7 +97,7 @@ test-addon-graph: $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) -o build/test-addon-graph tests/addon_graph.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
 	./build/test-addon-graph
 
-# Portable self-contained packet/TNC contract regression (no DSP dependencies).
+# Regression for preserved dormant PCM paths and HQ target discovery.
 .PHONY: test-graph-downstream
 test-graph-downstream: $(LIB)
 	@mkdir -p build
