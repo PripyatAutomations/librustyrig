@@ -484,3 +484,129 @@ bool rr_compound_resolve_property(const rr_compound_catalog_t *cat,
       native_property && prop_len &&
       property_resolve(cat,parent,"",instance,property,path,path_len,native_property,prop_len,0);
 }
+
+/* Model-only collapse: selection becomes a child schematic, virtual interface
+ * pins replace crossing connections, and the parent retains all external
+ * instance identities. Nothing changes until both plans validate. */
+bool rr_compound_graph_collapse_selection(rr_compound_catalog_t *cat,
+   rr_compound_graph_t **graph, const char *const *ids, size_t count,
+   const char *definition, const char *instance, uint64_t revision,
+   char *error, size_t capacity) {
+   if (error && capacity) *error=0;
+   if (!cat || !graph || !*graph || !ids || !count || !revision ||
+       !name_ok(definition,RR_COMPOUND_NAME_MAX) ||
+       !name_ok(instance,RR_COMPOUND_NAME_MAX) ||
+       def_find(cat,definition) || cat->count==MAX_DEFS ||
+       node_find(*graph,instance)) return false;
+   const rr_compound_graph_t *src=*graph;
+   bool picked[MAX_NODES]={false};
+   double x=0,y=0;
+   for (size_t i=0;i<count;i++) {
+      if (!name_ok(ids[i],RR_COMPOUND_NAME_MAX)) return false;
+      size_t n=0;
+      while (n<src->nodes && strcmp(src->node[n].id,ids[i])) n++;
+      if (n==src->nodes || picked[n]) return false;
+      picked[n]=true;
+      x+=src->node[n].x; y+=src->node[n].y;
+   }
+   /* The interface of an existing compound-definition page must keep its
+    * own published port/property IDs; don't silently move its glue targets. */
+   for (size_t i=0;i<src->bindings;i++) {
+      const char *node=src->binding[i].node;
+      for (size_t j=0;j<src->nodes;j++) if (picked[j] && !strcmp(src->node[j].id,node))
+         return false;
+   }
+   for (size_t i=0;i<src->properties;i++) {
+      const char *node=src->property[i].node;
+      for (size_t j=0;j<src->nodes;j++) if (picked[j] && !strcmp(src->node[j].id,node))
+         return false;
+   }
+   rr_compound_graph_t *child=rr_compound_graph_new(), *parent=rr_compound_graph_new();
+   if (!child || !parent) { rr_compound_graph_free(child); rr_compound_graph_free(parent); return false; }
+   bool ok=true;
+   for (size_t i=0;i<src->nodes;i++) {
+      rr_compound_graph_t *dest=picked[i]?child:parent;
+      dest->node[dest->nodes++]=src->node[i];
+   }
+   for (size_t i=0;i<src->ports;i++) {
+      const port_t *p=&src->port[i];
+      size_t j=0;
+      while (j<src->nodes && strcmp(src->node[j].id,p->node)) j++;
+      if (j==src->nodes) { ok=false; break; }
+      rr_compound_graph_t *dest=picked[j]?child:parent;
+      dest->port[dest->ports++]=*p;
+   }
+   /* Copy parent interface/property aliases that do not touch selection. */
+   if (ok) {
+      parent->bindings=src->bindings;
+      memcpy(parent->binding,src->binding,sizeof(binding_t)*src->bindings);
+      parent->properties=src->properties;
+      memcpy(parent->property,src->property,sizeof(property_t)*src->properties);
+      ok=rr_compound_graph_add_instance(parent,instance,definition) &&
+         rr_compound_graph_set_position(parent,instance,x/count,y/count);
+   }
+   unsigned in_pin=0,out_pin=0;
+   for (size_t i=0;ok && i<src->wires;i++) {
+      const wire_t *w=&src->wire[i];
+      size_t si=0,di=0;
+      while (si<src->nodes && strcmp(src->node[si].id,w->src)) si++;
+      while (di<src->nodes && strcmp(src->node[di].id,w->dst)) di++;
+      if (si==src->nodes || di==src->nodes) { ok=false; break; }
+      bool s=picked[si],d=picked[di];
+      if (s && d) {
+         child->wire[child->wires++]=*w;
+      } else if (!s && !d) {
+         parent->wire[parent->wires++]=*w;
+      } else {
+         char external[RR_COMPOUND_NAME_MAX];
+         wire_t replaced=*w;
+         if (!s) {
+            /* Each crossing consumer gets one stable named input. */
+            snprintf(external,sizeof(external),"in.%u",++in_pin);
+            ok=rr_compound_graph_expose(child,cat,external,false,w->dst,w->in);
+            if (ok) { put(replaced.dst,instance); put(replaced.in,external); }
+         } else {
+            /* Fan-out of one child output shares a single public output. */
+            const char *existing=NULL;
+            for (size_t j=0;j<child->bindings;j++) {
+               const binding_t *b=&child->binding[j];
+               if (b->output && !strcmp(b->node,w->src) && !strcmp(b->port,w->out)) {
+                  existing=b->external; break;
+               }
+            }
+            if (existing) put(external,existing);
+            else {
+               snprintf(external,sizeof(external),"out.%u",++out_pin);
+               ok=rr_compound_graph_expose(child,cat,external,true,w->src,w->out);
+            }
+            if (ok) { put(replaced.src,instance); put(replaced.out,external); }
+         }
+         if (ok && parent->wires<MAX_WIRES) parent->wire[parent->wires++]=replaced;
+         else ok=false;
+      }
+   }
+   /* Shallow scratch catalog for validation only. It never owns the
+    * referenced definitions and must be freed with free(), not catalog_free.
+    * Committing the definition happens only after candidate parent passes. */
+   rr_compound_catalog_t *scratch=ok?malloc(sizeof(*scratch)):NULL;
+   if (ok && scratch) {
+      *scratch=*cat;
+      definition_t *d=&scratch->defs[scratch->count++];
+      memset(d,0,sizeof(*d)); put(d->id,definition);
+      d->revision=revision; d->graph=child;
+      rr_compound_plan_t *plan=rr_compound_plan_build(scratch,parent,error,capacity);
+      ok=plan!=NULL;
+      rr_compound_plan_free(plan);
+   } else ok=false;
+   free(scratch);
+   if (ok) ok=rr_compound_catalog_publish(cat,definition,revision,child,error,capacity);
+   if (!ok) {
+      rr_compound_graph_free(child); rr_compound_graph_free(parent);
+      if (error && capacity && !*error)
+         snprintf(error,capacity,"compound: collapse selection validation failed");
+      return false;
+   }
+   rr_compound_graph_free(*graph);
+   *graph=parent;
+   return true;
+}
