@@ -842,6 +842,74 @@ bool rr_audio_graph_set_route(rr_audio_graph_t *g, const char *id, char route) {
 /* One canonical traversal for the client core, GTK provenance consumers and
  * RustyScript. Link types are explicit; no path implies transmit authority.
  * Results are value copies of indices in the supplied immutable snapshot. */
+/* Search the saved route, not only its presently executable legs. The
+ * snapshot walker deliberately ignores inactive edges, so it cannot serve
+ * source format migration. Breadth-first order selects the closest input;
+ * node and socket order make ties deterministic. */
+bool rr_audio_graph_snapshot_find_downstream_pcm(
+   const rr_audio_graph_snapshot_t *snapshot, const char *source,
+   guint32 rate_hz, rr_ag_pcm_candidate_t *result) {
+   if (!snapshot || !source || !*source || !result ||
+       (rate_hz != 16000 && rate_hz != 44100 && rate_hz != 48000) ||
+       snapshot->node_count > RR_AUDIO_GRAPH_MAX_NODES ||
+       snapshot->link_count > RR_AUDIO_GRAPH_MAX_LINKS ||
+       snapshot->typed_port_count > RR_AUDIO_GRAPH_MAX_TYPED_PORTS ||
+       snapshot->typed_wire_count > RR_AUDIO_GRAPH_MAX_TYPED_WIRES)
+      return false;
+   unsigned first = snapshot->node_count;
+   for (unsigned i = 0; i < snapshot->node_count; i++)
+      if (!strcmp(snapshot->nodes[i].id, source)) { first = i; break; }
+   if (first == snapshot->node_count) return false;
+   rr_ag_trace_visit_t queue[RR_AUDIO_GRAPH_MAX_NODES];
+   gboolean visited[RR_AUDIO_GRAPH_MAX_NODES] = {0};
+   unsigned head = 0, tail = 0;
+   queue[tail++] = (rr_ag_trace_visit_t){first, 0};
+   visited[first] = TRUE;
+   while (head < tail) {
+      rr_ag_trace_visit_t at = queue[head++];
+      if (at.node != first) {
+         const rr_ag_view_node_t *node = &snapshot->nodes[at.node];
+         /* Registered sockets are authoritative for typed nodes. */
+         gboolean typed = FALSE;
+         for (unsigned p = 0; p < snapshot->typed_port_count; ++p) {
+            const rr_ag_view_port_t *port = &snapshot->typed_ports[p];
+            if (port->node != at.node || port->output ||
+                port->signal_type != RR_SIGNAL_PCM) continue;
+            typed = TRUE;
+            if (!port->rate_hz || port->rate_hz == rate_hz) {
+               *result = (rr_ag_pcm_candidate_t){at.node, port->socket_id,
+                                                  at.depth, TRUE};
+               return true;
+            }
+         }
+         if (!typed && node->type != RR_AG_SOURCE &&
+             (node->rate_hz == rate_hz ||
+              (!node->rate_hz && node->downstream_rate_hz == rate_hz))) {
+            *result = (rr_ag_pcm_candidate_t){at.node, 0, at.depth, FALSE};
+            return true;
+         }
+      }
+      /* Both active and dormant saved PCM edges define the remembered
+       * downstream topology. Control/PTT/number wiring never qualifies. */
+      for (unsigned e = 0; e < snapshot->link_count; ++e) {
+         const rr_ag_view_link_t *wire = &snapshot->links[e];
+         if ((wire->kind != RR_AG_NORMAL && wire->kind != RR_AG_BYPASS) ||
+             wire->src != at.node || wire->dst >= snapshot->node_count ||
+             visited[wire->dst]) continue;
+         visited[wire->dst] = TRUE;
+         queue[tail++] = (rr_ag_trace_visit_t){wire->dst, at.depth + 1};
+      }
+      for (unsigned e = 0; e < snapshot->typed_wire_count; ++e) {
+         const rr_ag_view_typed_wire_t *wire = &snapshot->typed_wires[e];
+         if (wire->signal_type != RR_SIGNAL_PCM || wire->src != at.node ||
+             wire->dst >= snapshot->node_count || visited[wire->dst]) continue;
+         visited[wire->dst] = TRUE;
+         queue[tail++] = (rr_ag_trace_visit_t){wire->dst, at.depth + 1};
+      }
+   }
+   return false;
+}
+
 size_t rr_audio_graph_snapshot_walk(const rr_audio_graph_snapshot_t *snapshot, const char *start, bool upstream, unsigned max_depth, unsigned link_kind_mask,
                                     rr_ag_trace_visit_t *out, size_t capacity) {
    if (!snapshot || !start || !*start || !out || !capacity || snapshot->node_count > RR_AUDIO_GRAPH_MAX_NODES ||
