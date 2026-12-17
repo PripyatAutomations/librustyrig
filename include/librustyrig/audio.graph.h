@@ -136,6 +136,7 @@ typedef struct {
    gboolean signal_valid;      /* Core-published scalar detector status. */
    float signal_level;         /* 0..1; no GTK access to live core state. */
    guint32 queued_ms;          /* Buffered PCM in the mix clock domain. */
+   gboolean pcm_telemetry_valid; /* Runtime sampled, not a default zero. */
    guint64 dropped_frames;     /* Overruns since source registration. */
    guint64 starvation_events;  /* Recovery/rebuffer events since registration. */
 } rr_ag_view_node_t;
