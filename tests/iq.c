@@ -38,5 +38,33 @@ int main(void) {
    chunk.frames = UINT32_MAX;
    assert(!rr_iq_chunk_valid(&source, &chunk));
 
+   /* The native complex stream clock survives splitting and recombination.
+    * I and Q are sample streams, not two 16 kHz speaker channels. */
+   const int16_t samples[]={16384,-8192,-16384,8192,4000,-1000};
+   rr_iq_buffer_t src={
+      .samples=samples,.frames=3,.first_sample=42,.discontinuity=true,
+      .stream={.sample_rate_hz=384000,.center_hz=7100000,
+               .bandwidth_hz=384000,.format=RR_IQ_CS16,.channels=1}
+   };
+   float i[3]={0},q[3]={0};
+   rr_iq_real_frame_t iv={0},qv={0};
+   assert(rr_iq_split(&src,i,q,3,&iv,&qv)==3);
+   assert(iv.sample_rate_hz==384000 && qv.sample_rate_hz==384000);
+   assert(iv.first_sample==42 && iv.center_hz==7100000 && iv.discontinuity);
+   assert(i[0]>.49f && i[0]<.51f && q[0]<-.24f && q[0]>-.26f);
+   int16_t merged[6]={0};
+   rr_iq_buffer_t out={0};
+   assert(rr_iq_combine(&iv,&qv,merged,3,&out)==3);
+   assert(out.stream.sample_rate_hz==384000 && out.stream.format==RR_IQ_CS16);
+   assert(out.first_sample==42 && out.discontinuity);
+   assert(merged[0]==16384 || merged[0]==16383);
+   qv.center_hz++;
+   assert(!rr_iq_combine(&iv,&qv,merged,3,&out));
+   qv.center_hz--;
+   qv.sample_rate_hz=48000;
+   assert(!rr_iq_combine(&iv,&qv,merged,3,&out));
+   qv.sample_rate_hz=384000;
+   qv.first_sample++;
+   assert(!rr_iq_combine(&iv,&qv,merged,3,&out));
    return 0;
 }
