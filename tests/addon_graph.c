@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <librustyrig/audio.route.model.h>
 #include <librustyrig/block.registry.h>
+#include <librustyrig/compound.graph.h>
 #include <glib.h>
 #include <assert.h>
 #include <stdlib.h>
@@ -39,6 +40,28 @@ int main(void) {
    assert(snapshot && rr_audio_route_document_parse(snapshot,a,NULL,0));
    assert(a->addon_count==0);
    g_free(snapshot);
+   /* A compound catalog is part of the same server routing revision.
+    * Valid definitions survive a server snapshot roundtrip; malformed
+    * replacements leave the previous draft unchanged. */
+   rr_compound_catalog_t *catalog=rr_compound_catalog_new();
+   rr_compound_graph_t *inner=rr_compound_graph_new();
+   assert(catalog && inner);
+   assert(rr_compound_graph_add_native(inner,"filter","gr:low_pass","gr"));
+   assert(rr_compound_graph_add_port(inner,"filter","iq_in",7,48000,false,false));
+   assert(rr_compound_graph_add_port(inner,"filter","iq_out",7,48000,true,false));
+   assert(rr_compound_graph_expose(inner,catalog,"iq",false,"filter","iq_in"));
+   assert(rr_compound_graph_expose(inner,catalog,"out",true,"filter","iq_out"));
+   assert(rr_compound_catalog_publish(catalog,"user.radio.filter",1,inner,NULL,0));
+   char *text=rr_compound_catalog_format(catalog);
+   assert(text && rr_audio_route_document_compounds_put(a,text,NULL,0));
+   assert(!rr_audio_route_document_compounds_put(a,"broken data",NULL,0));
+   assert(!strcmp(rr_audio_route_document_compounds(a),text));
+   snapshot=rr_audio_route_document_format(a);
+   assert(snapshot && rr_audio_route_document_parse(snapshot,b,NULL,0));
+   assert(!strcmp(rr_audio_route_document_compounds(b),text));
+   g_free(snapshot);
+   rr_compound_catalog_text_free(text);
+   rr_compound_catalog_free(catalog);
    g_free(a);g_free(b);
    return 0;
 }
