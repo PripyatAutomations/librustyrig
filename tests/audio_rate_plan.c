@@ -253,7 +253,40 @@ static void explicit_converter_test(void) {
    g_free(g);
    g_free(p);
 }
+/* Switching a stable local.sdr.A endpoint to FM-DX 48k must leave its
+ * saved 16k chain visible but non-executing. No implicit 48->16 SRC. */
+static void dormant_sdr_chain_test(void) {
+   rr_audio_graph_snapshot_t *g=new_graph();
+   rr_ag_rate_plan_t *p=g_new0(rr_ag_rate_plan_t,1);
+   guint8 caps[RR_AUDIO_GRAPH_MAX_NODES]={0};
+   node(g,0,"local.sdr.A",RR_AG_SOURCE,48000);
+   node(g,1,"proc.utility.1",RR_AG_PROCESSOR,16000);
+   node(g,2,"local.mix.rx.lq",RR_AG_MIXER,16000);
+   node(g,3,"local.mix.rx.hq",RR_AG_MIXER,48000);
+   unsigned old=wire(g,0,1);
+   g->links[old].inactive=TRUE;
+   old=wire(g,1,2);
+   g->links[old].inactive=TRUE;
+   wire(g,0,3);
+   assert(rr_audio_graph_plan_rates(g,caps,p));
+   assert(p->conversion_count==0);
+   rr_ag_trace_visit_t reachable[4]={0};
+   size_t count=rr_audio_graph_snapshot_walk(g,"local.sdr.A",FALSE,4,
+                                              1u<<RR_AG_NORMAL,reachable,4);
+   assert(count==2 && reachable[0].node==0 && reachable[1].node==3);
+   /* Reusing the same VFO at 16k reactivates the exact old wiring. */
+   g->nodes[0].rate_hz=16000;
+   g->links[0].inactive=g->links[1].inactive=FALSE;
+   g->links[2].inactive=TRUE;
+   assert(rr_audio_graph_plan_rates(g,caps,p));
+   assert(p->conversion_count==0);
+   count=rr_audio_graph_snapshot_walk(g,"local.sdr.A",FALSE,4,
+                                      1u<<RR_AG_NORMAL,reachable,4);
+   assert(count==3 && reachable[1].node==1 && reachable[2].node==2);
+   g_free(p);g_free(g);
+}
 int main(void) {
+   dormant_sdr_chain_test();
    rate_plan_test();
    avoid_double_conversion_test();
    explicit_converter_test();
