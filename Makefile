@@ -155,7 +155,9 @@ test-directory-schema: $(LIB)
 test-compound-graph:
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude \
-		src/compound.graph.c tests/compound_graph.c -o build/test-compound-graph
+		$(shell $(PKG_CONFIG) --cflags glib-2.0) src/compound.graph.c \
+		tests/compound_graph.c -o build/test-compound-graph \
+		$(shell $(PKG_CONFIG) --libs glib-2.0) -lm
 	./build/test-compound-graph
 
 .PHONY: test-block-properties
