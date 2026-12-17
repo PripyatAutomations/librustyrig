@@ -200,6 +200,15 @@ int main(void) {
    rr_compound_graph_t *v2=receiver(cat);
    assert(rr_compound_catalog_publish(cat,"user.rx.ssb",2,v2,error,sizeof(error)));
    assert(rr_compound_catalog_revision(cat,"user.rx.ssb")==2);
+   /* A newer revision that drops a pin used by another definition must fail
+    * without replacing the good revision or invalidating other instances. */
+   rr_compound_graph_t *breaking=rr_compound_graph_new();
+   assert(breaking && rr_compound_graph_add_native(breaking,"only","gr:only","gr"));
+   assert(rr_compound_graph_add_port(breaking,"only","in",IQ,48000,false,false));
+   assert(rr_compound_graph_expose(breaking,cat,"iq",false,"only","in"));
+   assert(!rr_compound_catalog_publish(cat,"user.rx.ssb",3,breaking,error,sizeof(error)));
+   assert(rr_compound_catalog_revision(cat,"user.rx.ssb")==2);
+   rr_compound_graph_free(breaking);
    p=rr_compound_plan_build(cat,g,error,sizeof(error));
    assert(p && rr_compound_plan_wire_count(p)==3);
    rr_compound_plan_free(p);
