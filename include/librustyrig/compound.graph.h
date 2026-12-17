@@ -115,6 +115,17 @@ uint64_t rr_compound_catalog_revision(const rr_compound_catalog_t *catalog,
  * same-provider nodes share an island across any compound nesting. The host
  * must still authorize every sink, enforce backend capabilities and activate
  * the plan transactionally; compilation never starts hardware/PTT/workers. */
+/* Atomically turn selected nodes into a reusable definition and replace
+ * them with one instance. Crossing wires become typed virtual glue ports;
+ * unselected nodes/wires are preserved. The original graph and catalog
+ * remain untouched on any failure. Existing exposed parent interfaces
+ * involving selected nodes are not collapsed implicitly. The caller owns
+ * *graph and may replace it with the returned new graph on success. */
+bool rr_compound_graph_collapse_selection(rr_compound_catalog_t *catalog,
+   rr_compound_graph_t **graph, const char *const *selected, size_t count,
+   const char *definition_id, const char *instance_id, uint64_t revision,
+   char *error, size_t error_capacity);
+
 rr_compound_plan_t *rr_compound_plan_build(const rr_compound_catalog_t *catalog,
    const rr_compound_graph_t *root, char *error, size_t error_capacity);
 void rr_compound_plan_free(rr_compound_plan_t *plan);
