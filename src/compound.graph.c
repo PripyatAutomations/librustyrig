@@ -147,7 +147,7 @@ bool rr_compound_graph_add_port(rr_compound_graph_t *g, const char *id,
    const char *port, uint32_t type, uint32_t rate, bool output, bool mix) {
    const node_t *n=node_find(g,id);
    if (!g || !n || n->compound || g->ports==MAX_PORTS ||
-       !name_ok(port,RR_COMPOUND_NAME_MAX) || !type || (!output && mix && false))
+       !name_ok(port,RR_COMPOUND_NAME_MAX) || !type )
       return false;
    for (size_t i=0;i<g->ports;i++)
       if (!strcmp(g->port[i].node,id) && !strcmp(g->port[i].id,port)) return false;
@@ -179,7 +179,7 @@ bool rr_compound_graph_expose(rr_compound_graph_t *g, const rr_compound_catalog_
    uint32_t type,rate; bool mix;
    if (!g || g->bindings==MAX_BINDINGS || !name_ok(external,RR_COMPOUND_NAME_MAX) ||
        !name_ok(node,RR_COMPOUND_NAME_MAX) || !name_ok(port,RR_COMPOUND_NAME_MAX) ||
-       !port_meta(cat,g,node,port,!output,&type,&rate,&mix)) return false;
+       !port_meta(cat,g,node,port,output,&type,&rate,&mix)) return false;
    /* On a child page, exposed input drives a child's input, while exposed
     * output takes samples from a child's output. No synthetic wire is run. */
    for (size_t i=0;i<g->bindings;i++) {
