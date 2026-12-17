@@ -1,9 +1,11 @@
 # GNU Radio worker integration (initial runtime boundary)
 
 The first host-neutral GNU Radio worker contract is now in
-`<librustyrig/gr.worker.h>`. It is not a GNURadio runtime or a live DSP
-backend yet. Nothing here activates a block, starts a process, or grants
-PTT/TX permissions.
+`<librustyrig/gr.worker.h>`. The standalone GPLv3 worker is implemented separately in
+`rustyrig-modems-gpl3/gnuradio/`, with an optional native C++ GNU Radio
+3.10 scheduler and the same RRGR/RRGI protocol. The GPL2 library still
+contains only control-plane types; it cannot launch or authorize that
+worker by itself. Host activation and streaming integration are pending.
 
 ## Plan → island
 
@@ -79,9 +81,10 @@ separate executable using the protocol boundary.
 - Extend the validated PREPARE manifest with provider-owned typed
   property values and immutable block-descriptor versions; the current
   binary manifest carries node/edge/boundary identities only.
-- Implement an *optional*, native-C++ GNU Radio 3.10 worker that validates
-  and instantiates registered GNU Radio primitives; no Python is required
-  at runtime. Keep adjacent GR primitives in one worker island.
+- Expand the optional GPLv3 `rrgnuradio` implementation from its initial
+  linear, receive-only IQ CF32 → REAL F32 block chain to multiport islands,
+  typed property bindings and rate-changing processing. `make test-gnuradio`
+  in `rustyrig-modems-gpl3` exercises its initial independent scheduler.
 - Supervise the worker, bridge its typed IQ/real/audio streams to
   RustyRig's host graph, and activate only after all endpoints have
   passed existing graph and safety validation.

@@ -15,8 +15,9 @@ editor**.
 integration. Compound instances are not yet regular executable/patchable
 blocks in the main Routing/SrvRouting canvases. Collapsing a selection of
 ordinary live routing blocks and converting it into a runtime compound requires
-authority-specific graph adapters and activation. The proposed `rrgnuradio`
-worker is not yet present. Do not display a compound as executable until the
+authority-specific graph adapters and activation. An optional standalone `rrgnuradio`
+worker has been added to the GPLv3 worker repository, but is not yet
+supervised or activated by the native graph host. Do not display a compound as executable until the
 host has activated a validated plan with its usual sink/PTT authorization,
 clocks, provider capabilities and backend health checks.
 
@@ -98,8 +99,10 @@ permission to run it.
    span definition + parent graph changes as a transaction.
 4. Convert an approved flattened plan into live host endpoint contracts
    without bypassing the existing signal validation and TX/PTT restrictions.
-5. Add an optional `rrgnuradio` worker backend that accepts the maximal
-   connected GNU Radio islands with a native typed-stream bridge. The UI
+5. Integrate the separate GPLv3 `rrgnuradio` worker with a supervised
+   host process and validated typed-stream bridge. Its first implementation
+   handles receive-only, linear CF32 IQ → F32 REAL GNU Radio primitives;
+   arbitrary islands and property bindings remain unsupported. The UI
    must not control worker boundaries.
 6. Add revisioned snapshot roundtrip, nested undo/redo, script access,
    and live GTK/headless server integration tests.
