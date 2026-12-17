@@ -115,6 +115,10 @@ typedef struct {
    rr_pcm_stream_format_t source;
    uint32_t mixer_rate_hz;
    size_t queued_frames;
+   /* Actual extrema observed by the mixer after the stream first primes.
+    * Unobserved startup queues are not presented as healthy PCM. */
+   size_t queue_min_frames, queue_max_frames;
+   bool queue_range_valid;
    uint64_t dropped_frames;
    uint64_t starvation_events;
    bool resampling;
