@@ -50,6 +50,16 @@ typedef struct {
 typedef struct {
    const char *source, *output, *target, *input;
 } rr_compound_wire_view_t;
+typedef struct {
+   const char *node_id, *port_id;
+   uint32_t signal_type, rate_hz;
+   bool output, allow_mix;
+} rr_compound_port_view_t;
+typedef struct {
+   const char *external_id, *node_id, *port_id;
+   uint32_t signal_type, rate_hz;
+   bool output, allow_mix;
+} rr_compound_binding_view_t;
 /* Borrowed, read-only presentation inventory for the shared editor.
  * Each definition is a child schematic; its two virtual glue blocks are
  * rendered from interface_count/interface_at rather than runtime nodes. */
@@ -61,6 +71,12 @@ bool rr_compound_graph_set_position(rr_compound_graph_t *graph,
 size_t rr_compound_graph_interface_count(const rr_compound_graph_t *graph);
 bool rr_compound_graph_interface_at(const rr_compound_graph_t *graph, size_t i,
    rr_compound_interface_view_t *view);
+size_t rr_compound_graph_port_count(const rr_compound_graph_t *graph);
+bool rr_compound_graph_port_at(const rr_compound_graph_t *graph, size_t i,
+   rr_compound_port_view_t *view);
+size_t rr_compound_graph_binding_count(const rr_compound_graph_t *graph);
+bool rr_compound_graph_binding_at(const rr_compound_graph_t *graph, size_t i,
+   rr_compound_binding_view_t *view);
 size_t rr_compound_graph_wire_count(const rr_compound_graph_t *graph);
 bool rr_compound_graph_wire_at(const rr_compound_graph_t *graph, size_t i,
    rr_compound_wire_view_t *view);
