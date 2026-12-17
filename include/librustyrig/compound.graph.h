@@ -33,6 +33,37 @@ typedef struct {
 
 rr_compound_graph_t *rr_compound_graph_new(void);
 void rr_compound_graph_free(rr_compound_graph_t *graph);
+/* Clone a definition before publishing under a new ID (Make Independent Copy).
+ * Published definitions remain catalog-owned; edited copies are caller-owned. */
+rr_compound_graph_t *rr_compound_graph_clone(const rr_compound_graph_t *graph);
+
+typedef struct {
+   const char *instance_id, *plugin_id, *provider, *definition_id;
+   bool compound;
+   double x, y;
+} rr_compound_node_view_t;
+typedef struct {
+   const char *id;
+   uint32_t signal_type, rate_hz;
+   bool output, allow_mix;
+} rr_compound_interface_view_t;
+typedef struct {
+   const char *source, *output, *target, *input;
+} rr_compound_wire_view_t;
+/* Borrowed, read-only presentation inventory for the shared editor.
+ * Each definition is a child schematic; its two virtual glue blocks are
+ * rendered from interface_count/interface_at rather than runtime nodes. */
+size_t rr_compound_graph_node_count(const rr_compound_graph_t *graph);
+bool rr_compound_graph_node_at(const rr_compound_graph_t *graph, size_t i,
+   rr_compound_node_view_t *view);
+bool rr_compound_graph_set_position(rr_compound_graph_t *graph,
+   const char *instance, double x, double y);
+size_t rr_compound_graph_interface_count(const rr_compound_graph_t *graph);
+bool rr_compound_graph_interface_at(const rr_compound_graph_t *graph, size_t i,
+   rr_compound_interface_view_t *view);
+size_t rr_compound_graph_wire_count(const rr_compound_graph_t *graph);
+bool rr_compound_graph_wire_at(const rr_compound_graph_t *graph, size_t i,
+   rr_compound_wire_view_t *view);
 
 /* Instance IDs must be unique within the containing graph. A primitive
  * declares its ports locally; a compound inherits its published interface.
@@ -73,6 +104,9 @@ void rr_compound_catalog_free(rr_compound_catalog_t *catalog);
 bool rr_compound_catalog_publish(rr_compound_catalog_t *catalog,
    const char *definition_id, uint64_t revision, rr_compound_graph_t *graph,
    char *error, size_t error_capacity);
+/* Borrowed graph; open it as the compound's internal schematic page. */
+const rr_compound_graph_t *rr_compound_catalog_graph(
+   const rr_compound_catalog_t *catalog, const char *definition_id);
 uint64_t rr_compound_catalog_revision(const rr_compound_catalog_t *catalog,
    const char *definition_id);
 
