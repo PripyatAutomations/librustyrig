@@ -874,7 +874,8 @@ size_t rr_audio_graph_snapshot_walk(const rr_audio_graph_snapshot_t *snapshot, c
       }
       for (unsigned e = 0; e < snapshot->link_count; e++) {
          const rr_ag_view_link_t *link = &snapshot->links[e];
-         if ((unsigned)link->kind > RR_AG_NUMBER || !(link_kind_mask & (1u << link->kind))) {
+         if (link->inactive || (unsigned)link->kind > RR_AG_NUMBER ||
+             !(link_kind_mask & (1u << link->kind))) {
             continue;
          }
          unsigned from = upstream ? link->dst : link->src;
