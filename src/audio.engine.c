@@ -772,6 +772,7 @@ bool rr_audio_engine_migrate_streams_formats(rr_audio_engine_t *from, rr_audio_e
             /* The queued audio belongs to the old mixer clock. Never
              * replay it at the new clock or reuse incompatible FIR state. */
             s->head = s->count = 0;
+            s->queue_range_valid = false;
             s->received = 0;
             s->source_position = 0.;
             memset(s->history, 0, sizeof(s->history));
@@ -837,7 +838,8 @@ static void enqueue_stereo(rr_audio_engine_t *e, stream_t *s, float l, float r) 
       s->fanout_capture[at + 1] = s->samples[2 * index + 1];
    }
    s->count++;
-   if (s->queue_range_valid) stream_queue_observe(s);
+   if (s->queue_range_valid && s->count > s->queue_max_frames)
+      s->queue_max_frames = s->count;
    e->stats.max_queued_samples = MAX(e->stats.max_queued_samples, s->count);
 }
 
@@ -1249,6 +1251,7 @@ bool rr_audio_engine_stream_mute(rr_audio_engine_t *e, const char *id, bool mute
       stream->muted = muted;
       /* Do not hold old speech during a gated interval. */
       stream->head = stream->count = 0;
+      stream->queue_range_valid = false;
       stream->primed = stream->ever_primed = stream->starved = false;
       stream->fade_in = 0;
    }
@@ -1268,6 +1271,7 @@ bool rr_audio_engine_route(rr_audio_engine_t *e, const char *id, char route) {
    if (s && s->route != route) {
       s->route = route;
       s->count = s->head = 0;
+      s->queue_range_valid = false;
       s->primed = s->ever_primed = s->starved = false;
       s->fade_in = 0;
       converter_reset(s);
@@ -1374,6 +1378,7 @@ bool rr_audio_engine_reset_stream(rr_audio_engine_t *e, const char *id) {
    if (s) {
       s->finishing = s->primed = s->ever_primed = s->starved = false;
       s->head = s->count = s->fade_in = 0;
+      s->queue_range_valid = false;
       converter_reset(s);
    }
    g_mutex_unlock(&e->lock);
