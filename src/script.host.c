@@ -1911,6 +1911,16 @@ static void publish_startup_errors(const rrscript_host_t *host, GString *errors)
       g_string_free(errors, TRUE);
    }
 }
+gint64 rrscript_host_uptime_seconds(const rrscript_host_t *host) {
+   if (!host || !host->started_monotonic_us) return 0;
+   gint64 elapsed = g_get_monotonic_time() - host->started_monotonic_us;
+   return (elapsed > 0 ? elapsed : 0) / G_USEC_PER_SEC;
+}
+gint64 rrscript_host_console_uptime_seconds(const rrscript_host_t *host) {
+   if (!host || !host->console || !host->console->started_monotonic_us) return 0;
+   gint64 elapsed = g_get_monotonic_time() - host->console->started_monotonic_us;
+   return (elapsed > 0 ? elapsed : 0) / G_USEC_PER_SEC;
+}
 rrscript_host_t *rrscript_host_open(const char *directory, bool client, rrscript_host_register_fn register_host) {
    return rrscript_host_open_full(directory, client, register_host, NULL);
 }
