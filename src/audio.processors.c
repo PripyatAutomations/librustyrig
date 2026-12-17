@@ -688,7 +688,8 @@ static void autonotch_detect(rr_audio_autonotch_t *n) {
          }
          /* Keep the existing IIR and fade from the surviving track.
           * The retired track is only history, not a second active filter. */
-         keep->hold_frames=MAX(keep->hold_frames,retire->hold_frames);
+         if (retire->hold_frames > keep->hold_frames)
+            keep->hold_frames = retire->hold_frames;
          retire->hold_frames=0;
          retire->blend=0.f;
          retire->mode=0;
