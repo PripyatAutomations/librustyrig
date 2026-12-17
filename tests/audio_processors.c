@@ -386,6 +386,28 @@ static void autonotch_test(void) {
    rr_audio_autonotch_init(&notch);
    assert(RR_AUDIO_AUTONOTCH_TRACKS == 6);
    assert(notch.max_cw == 4 && notch.max_carriers == 2);
+   assert(notch.sensitivity == 5.f);
+   /* Sensitivity changes the minimum evidence duration without changing
+    * the per-mode notch quota or the output gain. A 240ms clean tone is
+    * acquired at 10 but is still below the slow 0 setting's threshold. */
+   {
+      rr_audio_autonotch_t sensitive, conservative;
+      rr_audio_autonotch_init(&sensitive);
+      rr_audio_autonotch_init(&conservative);
+      sensitive.sensitivity=10.f;
+      conservative.sensitivity=0.f;
+      float tone[320], wet[320], dry[320];
+      for(unsigned frame=0;frame<12;frame++) {
+         for(unsigned i=0;i<320;i++) {
+            const double t=(double)(frame*320+i)/16000.;
+            tone[i]=.2f*sinf((float)(6.283185307179586*1000.*t));
+         }
+         rr_audio_autonotch_process(&sensitive,tone,wet,320,60.f);
+         rr_audio_autonotch_process(&conservative,tone,dry,320,60.f);
+      }
+      assert(sensitive.active_count>0);
+      assert(conservative.active_count==0);
+   }
    /* A nuisance carrier above the old 1700 Hz ceiling must be acquired. */
    {
       float high_in[320], high_out[320];
