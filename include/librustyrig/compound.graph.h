@@ -88,6 +88,10 @@ bool rr_compound_graph_add_native(rr_compound_graph_t *graph,
    const char *instance, const char *plugin_id, const char *provider);
 bool rr_compound_graph_add_instance(rr_compound_graph_t *graph,
    const char *instance, const char *definition_id);
+/* Retarget an instance to a separately published (independent) definition.
+ * The parent must be revalidated and revisioned before activation. */
+bool rr_compound_graph_retarget_instance(rr_compound_graph_t *graph,
+   const char *instance, const char *definition_id);
 bool rr_compound_graph_add_port(rr_compound_graph_t *graph,
    const char *native_instance, const char *port_id,
    uint32_t signal_type, uint32_t rate_hz, bool output, bool allow_mix);
