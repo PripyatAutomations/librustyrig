@@ -662,6 +662,33 @@ static void autonotch_detect(rr_audio_autonotch_t *n) {
          autonotch_seen(n,hz,strong,peak);
       }
    }
+   /* The detector can retain a held CW history at 914 Hz while a fresh
+    * detection acquires the SAME wandering oscillator at 908 Hz. Both
+    * notches then occupy quota and continually compete for the signal.
+    * Coalesce overlapping active filters, keeping the strongest/recently
+    * observed instance and freeing the stale track for another carrier. */
+   for(unsigned i=0;i<RR_AUDIO_AUTONOTCH_TRACKS;i++) {
+      rr_audio_notch_track_t *a=&n->tracks[i];
+      if(!a->hold_frames || !a->mode) continue;
+      for(unsigned j=i+1;j<RR_AUDIO_AUTONOTCH_TRACKS;j++) {
+         rr_audio_notch_track_t *b=&n->tracks[j];
+         if(!b->hold_frames || !b->mode ||
+            fabsf(a->hz-b->hz)>18.f) continue;
+         rr_audio_notch_track_t *keep=a, *retire=b;
+         if((b->observed && !a->observed) ||
+            (b->observed==a->observed && b->peak_power>a->peak_power)) {
+            keep=b;retire=a;
+         }
+         /* Keep the existing IIR and fade from the surviving track.
+          * The retired track is only history, not a second active filter. */
+         keep->hold_frames=MAX(keep->hold_frames,retire->hold_frames);
+         retire->hold_frames=0;
+         retire->blend=0.f;
+         retire->mode=0;
+         retire->history_reacquire=false;
+         if(retire==a) break;
+      }
+   }
    /* Shrinking either quota in Properties/RustyScript applies within the
     * next 20ms window. Release the weakest excess tracks, retaining their
     * frequency history for quick reacquisition if capacity returns. */
