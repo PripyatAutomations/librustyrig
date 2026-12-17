@@ -96,6 +96,18 @@ bool rr_compound_resolve_property(const rr_compound_catalog_t *catalog,
    char *native_property, size_t property_capacity);
 
 rr_compound_catalog_t *rr_compound_catalog_new(void);
+/* Versioned, plain-text GKeyFile serialization for client databases and
+ * server revisioned routing documents. Parsing is atomic and validates all
+ * referenced definitions and typed connections, regardless of ordering.
+ * The caller owns the string and must free it with text_free(). */
+char *rr_compound_catalog_format(const rr_compound_catalog_t *catalog);
+rr_compound_catalog_t *rr_compound_catalog_parse(const char *text,
+   char *error, size_t error_capacity);
+void rr_compound_catalog_text_free(char *text);
+size_t rr_compound_catalog_definition_count(const rr_compound_catalog_t *catalog);
+const char *rr_compound_catalog_definition_at(
+   const rr_compound_catalog_t *catalog, size_t index);
+
 void rr_compound_catalog_free(rr_compound_catalog_t *catalog);
 /* Takes ownership of graph ONLY on success. Existing definitions may be
  * replaced by a strictly newer revision; instances reference stable IDs.
