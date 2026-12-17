@@ -140,8 +140,63 @@ int main(void) {
    assert(rr_compound_catalog_revision(cat,"user.rx.recursive")==0);
    rr_compound_graph_free(recursive);
 
+   /* Collapse selection with crossing IQ/audio wires and no hidden bridges.
+    * Failed selections must not mutate the parent or publish definitions. */
+   rr_compound_graph_t *flat=rr_compound_graph_new();
+   assert(flat);
+   assert(rr_compound_graph_add_native(flat,"source","gr:source","gr"));
+   assert(rr_compound_graph_add_native(flat,"shift","gr:shift","gr"));
+   assert(rr_compound_graph_add_native(flat,"detect","gr:detect","gr"));
+   assert(rr_compound_graph_add_native(flat,"sink","rr:out","rr-core"));
+   assert(rr_compound_graph_add_port(flat,"source","out",IQ,48000,true,false));
+   assert(rr_compound_graph_add_port(flat,"shift","in",IQ,48000,false,false));
+   assert(rr_compound_graph_add_port(flat,"shift","out",IQ,48000,true,false));
+   assert(rr_compound_graph_add_port(flat,"detect","in",IQ,48000,false,false));
+   assert(rr_compound_graph_add_port(flat,"detect","out",AUDIO,48000,true,false));
+   assert(rr_compound_graph_add_port(flat,"sink","in",AUDIO,48000,false,false));
+   assert(rr_compound_graph_set_position(flat,"shift",20,30));
+   assert(rr_compound_graph_set_position(flat,"detect",40,50));
+   assert(rr_compound_graph_connect(flat,cat,"source","out","shift","in"));
+   assert(rr_compound_graph_connect(flat,cat,"shift","out","detect","in"));
+   assert(rr_compound_graph_connect(flat,cat,"detect","out","sink","in"));
+   const char *bad_selection[]={"missing"};
+   rr_compound_graph_t *original=flat;
+   assert(!rr_compound_graph_collapse_selection(cat,&flat,bad_selection,1,
+         "user.rx.invalid","rx",1,error,sizeof(error)));
+   assert(flat==original && rr_compound_catalog_revision(cat,"user.rx.invalid")==0);
+   const char *selection[]={"shift","detect"};
+   assert(rr_compound_graph_collapse_selection(cat,&flat,selection,2,
+         "user.rx.collapsed","rx",1,error,sizeof(error)));
+   assert(flat!=original && rr_compound_graph_node_count(flat)==3);
+   const rr_compound_graph_t *inside=rr_compound_catalog_graph(cat,"user.rx.collapsed");
+   assert(inside && rr_compound_graph_node_count(inside)==2);
+   assert(rr_compound_graph_interface_count(inside)==2);
+   rr_compound_interface_view_t iface;
+   assert(rr_compound_graph_interface_at(inside,0,&iface));
+   assert(!strcmp(iface.id,"in.1") && !iface.output && iface.signal_type==IQ);
+   assert(rr_compound_graph_interface_at(inside,1,&iface));
+   assert(!strcmp(iface.id,"out.1") && iface.output && iface.signal_type==AUDIO);
+   rr_compound_node_view_t view;
+   assert(rr_compound_graph_node_at(flat,2,&view));
+   assert(view.compound && !strcmp(view.instance_id,"rx") && view.x==30 && view.y==40);
+   p=rr_compound_plan_build(cat,flat,error,sizeof(error));
+   assert(p && rr_compound_plan_node_count(p)==4);
+   assert(rr_compound_plan_wire_count(p)==3);
+   assert(rr_compound_plan_island_count(p)==2);
+   rr_compound_plan_free(p);
+   rr_compound_graph_free(flat);
+
+   /* Independent clones share no mutable graph memory. */
+   rr_compound_graph_t *independent=rr_compound_graph_clone(
+      rr_compound_catalog_graph(cat,"user.rx.ssb"));
+   assert(independent && rr_compound_graph_set_position(independent,"xlator",10,20));
+   assert(rr_compound_catalog_publish(cat,"user.rx.ssb.copy",1,independent,error,sizeof(error)));
+   assert(rr_compound_catalog_revision(cat,"user.rx.ssb")==1);
+
    /* New definition revisions update every instance, preserving references. */
-   assert(!rr_compound_catalog_publish(cat,"user.rx.ssb",1,receiver(cat),error,sizeof(error)));
+   rr_compound_graph_t *duplicate_revision=receiver(cat);
+   assert(!rr_compound_catalog_publish(cat,"user.rx.ssb",1,duplicate_revision,error,sizeof(error)));
+   rr_compound_graph_free(duplicate_revision);
    rr_compound_graph_t *v2=receiver(cat);
    assert(rr_compound_catalog_publish(cat,"user.rx.ssb",2,v2,error,sizeof(error)));
    assert(rr_compound_catalog_revision(cat,"user.rx.ssb")==2);
