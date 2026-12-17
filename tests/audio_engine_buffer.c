@@ -139,6 +139,36 @@ static void test_stream_bus_migration(void) {
    rr_audio_engine_free(hq);
 }
 
+/* Low/high marks are collected at the real consumer/producer boundaries,
+ * not inferred from an intermittently sampled GTK snapshot. */
+static void test_queue_watermarks(void) {
+   rr_audio_engine_t *e = rr_audio_engine_new(NULL, NULL);
+   assert(e && rr_audio_engine_add_stream(e, "watermark"));
+   rr_audio_stream_status_t s = {0};
+   assert(rr_audio_engine_stream_status(e, "watermark", &s));
+   assert(!s.queue_range_valid);
+   int16_t pcm[1920] = {0}, output[AUDIO_BLOCK * 2];
+   bool active = false;
+   assert(rr_audio_engine_push(e, "watermark", pcm, 1600));
+   assert(rr_audio_engine_stream_status(e, "watermark", &s));
+   assert(!s.queue_range_valid); /* Initial unprimed queue is not measured. */
+   tick(e, output, &active);
+   assert(active && rr_audio_engine_stream_status(e, "watermark", &s));
+   assert(s.queue_range_valid && s.queue_max_frames == 1600);
+   assert(s.queue_min_frames == 1280 && s.queued_frames == 1280);
+   for (unsigned i = 0; i < 4; i++) tick(e, output, &active);
+   assert(rr_audio_engine_stream_status(e, "watermark", &s));
+   assert(s.queue_min_frames == 0 && s.queue_max_frames == 1600);
+   assert(rr_audio_engine_push(e, "watermark", pcm, 1920));
+   assert(rr_audio_engine_stream_status(e, "watermark", &s));
+   assert(s.queue_max_frames == 1920 && s.queue_min_frames == 0);
+   assert(s.dropped_frames == 0 && s.starvation_events == 0);
+   assert(rr_audio_engine_route(e, "watermark", 'M'));
+   assert(rr_audio_engine_stream_status(e, "watermark", &s));
+   assert(!s.queue_range_valid && !s.queued_frames);
+   rr_audio_engine_free(e);
+}
+
 static void test_source_mute(void) {
    rr_audio_engine_t *engine = rr_audio_engine_new(NULL, NULL);
    assert(engine && rr_audio_engine_add_stream(engine, "feedback"));
@@ -202,6 +232,7 @@ static void test_chat_mix_wiring(void) {
 }
 
 int main(void) {
+   test_queue_watermarks();
    test_chat_mix_wiring();
    test_source_mute();
    test_stream_bus_migration();
