@@ -290,6 +290,17 @@ bool rr_audio_route_document_addon_remove(rr_audio_route_document_t *doc, const 
 /* Reusable IC block: one published definition, one distinct graph-instance
  * identity per placement. This stages an inert node only; the authorized
  * backend supervisor must activate a validated subprocess explicitly. */
+/* Host-local GStreamer factory inventory. This deliberately does not link
+ * GTK or GStreamer into the core: the shared loader discovers libgstreamer
+ * at runtime, and returns borrowed metadata only during each callback.
+ * Both rrclient's Add palette and rrserver's catalog publisher use the
+ * identical inventory source and field contract. */
+typedef struct {
+   const char *factory, *klass, *description, *plugin;
+} rr_audio_gst_factory_info_t;
+typedef bool (*rr_audio_gst_factory_visit_fn)(
+   const rr_audio_gst_factory_info_t *info, void *user);
+size_t rr_audio_gst_factory_foreach(rr_audio_gst_factory_visit_fn visit,void *user);
 #define RR_AUDIO_ROUTE_IC_PLUGIN "rr-core:compound"
 bool rr_audio_route_compound_instance_add(rr_audio_route_document_t *doc,
    const char *definition_id, unsigned parent_page, double x, double y,
