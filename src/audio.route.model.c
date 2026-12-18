@@ -1251,7 +1251,6 @@ bool rr_audio_route_document_provision_rig_on_page(rr_audio_route_document_t *do
       return false;
    static const struct { const char *name; double x, y; } slots[RR_AUDIO_ROUTE_RIG_BLOCKS] = {
       {"backend", 390., 290.},
-      {"mic.rx.hq", 40., 40.},
       {"mix.rx.hq", 390., 40.},
       {"resample.rx.lq", 740., 40.},
       {"mix.rx.lq", 1090., 40.},
@@ -1262,8 +1261,7 @@ bool rr_audio_route_document_provision_rig_on_page(rr_audio_route_document_t *do
       {"transport.tx", 40., 560.},
       {"mix.tx.lq", 390., 560.},
       {"resample.tx.hq", 740., 560.},
-      {"mix.tx.hq", 1090., 560.},
-      {"speaker.tx.hq", 1440., 560.}
+      {"mix.tx.hq", 1090., 560.}
    };
    /* Build a candidate, then publish only after all placements and the
     * routing serializer validate. Never leave a half-provisioned rig. */
