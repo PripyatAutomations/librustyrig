@@ -36,14 +36,28 @@ shared route model. Published compound definitions likewise enforce
 provider domains (Graph, gst, gr, lv2). Specialized page metadata does
 not launch a worker or authorize any audio/PTT endpoint.
 
-**Still outstanding:** The typed Local/Remote page is not yet bound to
-its own compound-definition schematic, so its specialized Add menu opens
-the library workbench rather than populating that page with native
-GStreamer/GNU Radio/LV2 elements. Nor can the main Routing/SrvRouting
-canvas yet insert a reusable catalog definition as a live IC instance.
-That requires a validated parent graph adapter, instance IDs, exposed
-pins, wiring and host activation. Do not populate a selectable IC menu
-with inert placeholders or confuse template creation with activation.
+**Target integration:** The typed Local/Remote page is still the ordinary
+patchbay canvas, with ordinary selection, wires, and extended A/B trunks.
+Its type controls the background and *source-enumerated* Add palette:
+Routing blocks on normal pages, GStreamer elements from the installed
+GStreamer registry, GNU Radio primitives from the configured GNU Radio
+provider, and LV2 plugins from the LV2 discovery provider. Reuse the
+existing fwdsp/GStreamer/LV2 graph and worker plumbing; do not introduce
+a separate editor or a second wire model. Each normal-page IC insertion
+references one published definition and creates a **distinct instance
+identity and backend process**, even when several instances share one
+definition. Its internal page is the schematic for that instance, while
+its external block uses typed, explicitly wired trunk-like pins.
+
+**Still outstanding:** This typed Local/Remote page is not yet bound to
+its native provider enumeration and actual runtime graph. Its specialized
+Add menu currently opens the library rather than populating the page.
+The main canvas also cannot yet create live reusable IC instances.
+The core compiler already emits distinct instance-qualified subprocess
+host paths for reused specialized definitions, but runtime supervisor
+activation, explicit boundary pin/wire mapping, and per-instance
+lifetime management still need implementation. Never represent a catalog
+definition as an executable IC before the host has activated its plan.
 
 ## Model
 
