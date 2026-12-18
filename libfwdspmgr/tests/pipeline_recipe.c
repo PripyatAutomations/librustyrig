@@ -100,7 +100,7 @@ int main(void) {
    text = rr_pipeline_graph_recipe_compile(&graph, error, sizeof(error));
    assert(text && !*error);
    assert(!strcmp(text,
-      "appsrc name=source ! volume name=gain volume=\\\"0.75\\\" ! appsink name=sink"));
+      "appsrc name=source ! volume name=gain volume=\"0.75\" ! appsink name=sink"));
    g_free(text);
    /* The array order does not determine the pipeline's execution order. */
    const rr_pipeline_graph_edge_t reordered[] = {{1,2},{0,1}};
