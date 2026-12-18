@@ -578,14 +578,6 @@ bool rr_compound_catalog_publish(rr_compound_catalog_t *cat, const char *id,
          ok=plan!=NULL;
          rr_compound_plan_free(plan);
       }
-      /* Opaque host compilation must never make an invalid worker graph
-       * appear publishable. Validate that definition's private graph in
-       * its own domain, including its pins, property names and links. */
-      if (ok && cat->defs[k].graph->page_type != RR_COMPOUND_PAGE_GRAPH) {
-         plan=rr_compound_plan_build(cat,cat->defs[k].graph,error,capacity);
-         ok=plan!=NULL;
-         rr_compound_plan_free(plan);
-      }
    }
    if (!ok) {
       if (existing) cat->defs[i]=old;
