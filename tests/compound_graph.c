@@ -277,6 +277,26 @@ int main(void) {
                                         path,sizeof(path),property,sizeof(property)));
    rr_compound_plan_free(p);
    rr_compound_graph_free(outer);
+   /* A malformed private worker plan must be rejected even though the
+    * parent sees only the opaque host. In particular a stale binding
+    * cannot accidentally turn into a new parent-visible endpoint. */
+   rr_compound_graph_t *invalid_worker=rr_compound_graph_new();
+   assert(invalid_worker &&
+          rr_compound_graph_set_page_type(invalid_worker,RR_COMPOUND_PAGE_GSTREAMER));
+   assert(rr_compound_graph_add_native(invalid_worker,"first","gst:volume","gst"));
+   assert(rr_compound_graph_add_port(invalid_worker,"first","out",AUDIO,48000,true,false));
+   assert(rr_compound_graph_expose(invalid_worker,cat,"output",true,"first","out"));
+   /* Valid but differently typed factory instances are permitted only
+    * inside their own domain, not as another provider in the same worker. */
+   assert(!rr_compound_graph_add_native(invalid_worker,"foreign","gr:gain","gr"));
+   assert(rr_compound_catalog_publish(cat,"user.dsp.valid",1,
+                                      invalid_worker,error,sizeof(error)));
+   rr_compound_graph_t *invalid_revision=rr_compound_graph_clone(
+      rr_compound_catalog_graph(cat,"user.dsp.valid"));
+   assert(invalid_revision);
+   assert(rr_compound_graph_page_type(invalid_revision)==RR_COMPOUND_PAGE_GSTREAMER);
+   assert(!rr_compound_graph_set_page_type(invalid_revision,RR_COMPOUND_PAGE_GRAPH));
+   rr_compound_graph_free(invalid_revision);
    /* Entire catalog survives a versioned text roundtrip, with nested
     * interfaces, positions, stable IDs and property forwarding intact. */
    char *serialized=rr_compound_catalog_format(cat);
