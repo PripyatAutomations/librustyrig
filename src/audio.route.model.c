@@ -726,8 +726,24 @@ bool rr_audio_route_document_compounds_put(rr_audio_route_document_t *doc,
    if (*serialized) {
       rr_compound_catalog_t *catalog=rr_compound_catalog_parse(serialized,error,capacity);
       if (!catalog) return false;
+      for(unsigned i=0;i<doc->addon_count;i++) {
+         const rr_audio_route_addon_t *node=&doc->addons[i];
+         if(strcmp(node->plugin_id,RR_AUDIO_ROUTE_IC_PLUGIN)) continue;
+         const char *id=rr_audio_route_compound_instance_definition(node);
+         if(!id || !rr_compound_catalog_graph(catalog,id)) {
+            if(error && capacity)
+               g_snprintf(error,capacity,"IC %s references a missing definition",node->id);
+            rr_compound_catalog_free(catalog);
+            return false;
+         }
+      }
       rr_compound_catalog_free(catalog);
-   }
+   } else for(unsigned i=0;i<doc->addon_count;i++)
+      if(!strcmp(doc->addons[i].plugin_id,RR_AUDIO_ROUTE_IC_PLUGIN)) {
+         if(error && capacity)
+            g_snprintf(error,capacity,"Cannot clear the catalog while ICs exist");
+         return false;
+      }
    g_strlcpy(doc->compound_catalog,serialized,sizeof(doc->compound_catalog));
    return true;
 }
@@ -2272,11 +2288,25 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
          rr_compound_catalog_t *catalog=rr_compound_catalog_parse(doc->compound_catalog,NULL,0);
          if (!catalog) valid=false;
          else {
-            g_key_file_set_string(kf,"audio-routing","compound-catalog",doc->compound_catalog);
+            for(unsigned i=0;i<doc->addon_count;i++) {
+               const rr_audio_route_addon_t *node=&doc->addons[i];
+               if(strcmp(node->plugin_id,RR_AUDIO_ROUTE_IC_PLUGIN)) continue;
+               const char *id=rr_audio_route_compound_instance_definition(node);
+               if(!id || !rr_compound_catalog_graph(catalog,id)) {
+                  valid=false;
+                  break;
+               }
+            }
+            if(valid) g_key_file_set_string(kf,"audio-routing",
+                "compound-catalog",doc->compound_catalog);
             rr_compound_catalog_free(catalog);
          }
       }
    }
+   if(!doc->compound_catalog[0])
+      for(unsigned i=0;i<doc->addon_count;i++)
+         if(!strcmp(doc->addons[i].plugin_id,RR_AUDIO_ROUTE_IC_PLUGIN))
+            valid=false;
    gchar *out = valid ? g_key_file_to_data(kf, NULL, NULL) : NULL;
    g_key_file_unref(kf);
    return out;
