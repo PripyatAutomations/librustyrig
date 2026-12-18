@@ -11,6 +11,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Default state is safe even when a saved graph is missing a rig. */
+static rr_audio_route_state_t disconnected_rig_state(void) {
+   return (rr_audio_route_state_t){.remote_gain_percent = 100,
+                                   .serial_gain_percent = 100,
+                                   .modem_input_enabled = true,
+                                   .ptt_control_enabled = true};
+}
 bool rr_audio_route_compile_matrix(const rr_audio_route_state_t *state, rr_audio_route_matrix_t *out) {
    if (!state || !out || state->remote_gain_percent > 200 || state->serial_gain_percent > 200) {
       return false;
@@ -430,14 +437,14 @@ bool rr_audio_route_port_at(unsigned index, const rr_audio_route_state_t *state,
 }
 static const char initial[] = "[audio-routing]\n"
                               "version=7\n"
-                              "rig_rx_remote_rx=true\n"
-                              "rig_rx_serial_rx=true\n"
+                              "rig_rx_remote_rx=false\n"
+                              "rig_rx_serial_rx=false\n"
                               "capture_to_rx=false\n"
-                              "tx_playback=true\n"
+                              "tx_playback=false\n"
                               "playback_to_device=false\n"
                               "modem_input_enabled=true\n"
                               "ptt_control_enabled=true\n"
-                              "talkback_to_codec=true\n"
+                              "talkback_to_codec=false\n"
                               "talkback_to_serial=false\n"
                               "capture_monitor=false\n"
                               "aux_to_transport=false\n"
@@ -666,16 +673,7 @@ void rr_audio_route_document_init(rr_audio_route_document_t *doc) {
    doc->page_count = 1;
    doc->next_page_id = 2;
    doc->pages[0].id = 1;
-   doc->defaults = (rr_audio_route_state_t){.remote_rx = true,
-                                            .serial_rx = true,
-                                            .remote_gain_percent = 100,
-                                            .serial_gain_percent = 100,
-                                            .capture_to_rx = false,
-                                            .tx_playback = true,
-                                            .playback_to_device = false,
-                                            .modem_input_enabled = true,
-                                            .ptt_control_enabled = true,
-                                            .talkback_to_codec = true};
+   doc->defaults = disconnected_rig_state();
 }
 static bool document_page_text_valid(const char *s, size_t capacity) {
    if (!s || strlen(s) >= capacity || !g_utf8_validate(s, -1, NULL)) {
@@ -1233,7 +1231,10 @@ rr_audio_route_rig_t *rr_audio_route_document_ensure(rr_audio_route_document_t *
    rr_audio_route_rig_t *rig = &doc->rigs[doc->rig_count++];
    memset(rig, 0, sizeof(*rig));
    g_strlcpy(rig->uuid, rig_uuid, sizeof(rig->uuid));
-   rig->state = doc->defaults;
+   /* New blocks never inherit signal cables from document defaults. */
+   rig->state = disconnected_rig_state();
+   rig->state.ptt_control_enabled = doc->defaults.ptt_control_enabled;
+   rig->state.modem_input_enabled = doc->defaults.modem_input_enabled;
    return rig;
 }
 /* A new rig joins the existing routing page by default; users may move
@@ -1353,20 +1354,17 @@ bool rr_audio_route_document_add_virtual_sound(rr_audio_route_document_t *doc, c
    return ok;
 }
 rr_audio_route_state_t rr_audio_route_document_state(const rr_audio_route_document_t *doc, const char *rig_uuid) {
-   if (!doc) {
-      /* An absent graph is not permission to enable any PCM connection.
-       * The server wrapper provides explicit non-audio defaults while the
-       * first routing document is being loaded. */
-      return (rr_audio_route_state_t){.ptt_control_enabled = true,
-                                      .remote_gain_percent = 100,
-                                      .serial_gain_percent = 100};
-   }
-   if (rig_uuid) {
-      for (unsigned i = 0; i < doc->rig_count; i++) {
-         if (!g_ascii_strcasecmp(doc->rigs[i].uuid, rig_uuid)) {
+   if (!doc)
+      return disconnected_rig_state();
+   if (rig_uuid && *rig_uuid) {
+      for (unsigned i = 0; i < doc->rig_count; i++)
+         if (!g_ascii_strcasecmp(doc->rigs[i].uuid, rig_uuid))
             return doc->rigs[i].state;
-         }
-      }
+      /* An unconfigured rig has no audio links, even if old document
+       * defaults still contain enabled routes. */
+      rr_audio_route_state_t safe = disconnected_rig_state();
+      safe.ptt_control_enabled = doc->defaults.ptt_control_enabled;
+      return safe;
    }
    return doc->defaults;
 }
@@ -1488,20 +1486,19 @@ rr_audio_route_modem_t *rr_audio_route_document_modem(rr_audio_route_document_t 
    memset(modem, 0, sizeof(*modem));
    g_strlcpy(modem->rig_uuid, rig_uuid, sizeof(modem->rig_uuid));
    g_strlcpy(modem->name, name, sizeof(modem->name));
-   rr_audio_route_state_t inherited = rr_audio_route_document_state(doc, rig_uuid);
-   modem->network = inherited.aux_to_transport;
-   modem->playback = inherited.aux_to_playback;
-   modem->hq_input = true;
+   /* Creating a decoder never synthesizes PCM links. */
+   modem->network = false;
+   modem->playback = false;
+   modem->hq_input = false;
    return modem;
 }
 void rr_audio_route_document_modem_state(const rr_audio_route_document_t *doc, const char *rig_uuid, const char *name, bool *network, bool *playback) {
-   rr_audio_route_state_t route = rr_audio_route_document_state(doc, rig_uuid);
-   bool to_network = route.aux_to_transport;
-   bool to_playback = route.aux_to_playback;
+   bool to_network = false, to_playback = false;
    if (doc && rig_uuid && name) {
       for (unsigned i = 0; i < doc->modem_count; i++) {
          const rr_audio_route_modem_t *modem = &doc->modems[i];
          if (!g_ascii_strcasecmp(modem->rig_uuid, rig_uuid) && !strcmp(modem->name, name)) {
+            /* Inherited routing state does not constitute an explicit cable. */
             if (!modem->inherit_routing) {
                to_network = modem->network;
                to_playback = modem->playback;
@@ -1510,12 +1507,10 @@ void rr_audio_route_document_modem_state(const rr_audio_route_document_t *doc, c
          }
       }
    }
-   if (network) {
+   if (network)
       *network = to_network;
-   }
-   if (playback) {
+   if (playback)
       *playback = to_playback;
-   }
 }
 bool rr_audio_route_document_modem_hq_input(const rr_audio_route_document_t *doc, const char *rig_uuid, const char *name) {
    if (doc && rig_uuid && name) {
@@ -1526,7 +1521,7 @@ bool rr_audio_route_document_modem_hq_input(const rr_audio_route_document_t *doc
          }
       }
    }
-   return true; /* existing routing documents retain their live default */
+   return false; /* No modem block means no input cable. */
 }
 static bool document_state_valid(const rr_audio_route_state_t *state) {
    return state && state->remote_gain_percent <= 200 && state->serial_gain_percent <= 200;
