@@ -2272,12 +2272,23 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
    char failed_group[96] = "";
    const char *failure_phase = "header or syntax";
    if (!g_key_file_load_from_data(kf, text, -1, G_KEY_FILE_NONE, &e)) {
+      if (error && error_size)
+         g_snprintf(error, error_size, "Invalid PCM graph (keyfile syntax: %.170s)",
+                    e ? e->message : "malformed data");
       g_clear_error(&e);
       goto done;
    }
    gint version = g_key_file_get_integer(kf, "audio-routing", "version", &e);
    if (e) {
+      if (error && error_size)
+         g_snprintf(error, error_size, "Invalid PCM graph (missing/invalid [audio-routing] version: %.150s)", e->message);
       g_clear_error(&e);
+      goto done;
+   }
+   if (version != 6 && version != 7) {
+      if (error && error_size)
+         g_snprintf(error, error_size,
+                    "Unsupported PCM graph version %d (this server requires version 6 or 7; update client/server libraries together)", version);
       goto done;
    }
    rr_audio_route_document_t *staged = g_new0(rr_audio_route_document_t, 1);
@@ -2287,7 +2298,14 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
          failure_phase = "14-slot graph layout migration";
          goto finish_staged;
       }
-      ok = document_keys_valid(kf, "audio-routing", true) && document_read_state(kf, "audio-routing", &staged->defaults);
+      if (!document_keys_valid(kf, "audio-routing", true)) {
+         ok = false;
+         failure_phase = "unsupported [audio-routing] header keys (client/server model mismatch)";
+      } else if (!document_read_state(kf, "audio-routing", &staged->defaults)) {
+         ok = false;
+         failure_phase = "invalid or missing [audio-routing] PCM state fields";
+      } else
+         ok = true;
       if (ok && g_key_file_has_key(kf,"audio-routing","compound-catalog",NULL)) {
          gchar *serialized=g_key_file_get_string(kf,"audio-routing","compound-catalog",&e);
          ok=!e && serialized && rr_audio_route_document_compounds_put(
