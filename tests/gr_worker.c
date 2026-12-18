@@ -47,19 +47,21 @@ int main(void) {
    rr_compound_catalog_t *cat=rr_compound_catalog_new();
    rr_compound_graph_t *graph=rr_compound_graph_new();
    assert(cat && graph);
-   assert(rr_compound_graph_add_native(graph,"iq","rr-core:iq.source","rr-core"));
+   /* GNU Radio primitives belong exclusively to a GNU Radio page. The
+    * ordinary graph hosts this page as an opaque compound subprocess;
+    * its public boundary pins are not executable native worker wires. */
+   assert(!rr_compound_graph_add_native(graph,"filter","gr:freq_xlating_fir","gr"));
+   assert(rr_compound_graph_set_page_type(graph,RR_COMPOUND_PAGE_GNURADIO));
    assert(rr_compound_graph_add_native(graph,"filter","gr:freq_xlating_fir","gr"));
    assert(rr_compound_graph_add_native(graph,"am","gr:am_demod","gr"));
-   assert(rr_compound_graph_add_native(graph,"speaker","rr-core:audio.sink","rr-core"));
-   port(graph,"iq","out",23,true);
+   assert(!rr_compound_graph_add_native(graph,"speaker","rr-core:audio.sink","rr-core"));
    port(graph,"filter","in",23,false);
    port(graph,"filter","out",23,true);
    port(graph,"am","in",23,false);
    port(graph,"am","out",24,true);
-   port(graph,"speaker","in",24,false);
-   assert(rr_compound_graph_connect(graph,cat,"iq","out","filter","in"));
    assert(rr_compound_graph_connect(graph,cat,"filter","out","am","in"));
-   assert(rr_compound_graph_connect(graph,cat,"am","out","speaker","in"));
+   assert(rr_compound_graph_expose(graph,cat,"iq",false,"filter","in"));
+   assert(rr_compound_graph_expose(graph,cat,"audio",true,"am","out"));
    rr_compound_plan_t *plan=rr_compound_plan_build(cat,graph,err,sizeof(err));
    assert(plan);
    unsigned id=0;
@@ -74,25 +76,13 @@ int main(void) {
    assert(island && rr_gr_island_id(island)==id);
    assert(rr_gr_island_node_count(island)==2);
    assert(rr_gr_island_wire_count(island)==1);
-   assert(rr_gr_island_boundary_count(island)==2);
+   assert(rr_gr_island_boundary_count(island)==0);
    const rr_gr_island_wire_t *wire=rr_gr_island_wire(island,0);
    assert(wire && !strcmp(wire->wire.source,"filter") &&
           !strcmp(wire->wire.target,"am"));
-   unsigned ingress=0,egress=0;
-   for(size_t j=0;j<rr_gr_island_boundary_count(island);j++) {
-      const rr_gr_island_boundary_t *e=rr_gr_island_boundary(island,j);
-      assert(e && e->rate_hz==48000);
-      if(e->input) {
-         ingress++;
-         assert(!strcmp(e->external_path,"iq"));
-         assert(!strcmp(e->internal_path,"filter"));
-      } else {
-         egress++;
-         assert(!strcmp(e->external_path,"speaker"));
-         assert(!strcmp(e->internal_path,"am"));
-      }
-   }
-   assert(ingress==1 && egress==1);
+   /* Page interface bindings are transport boundaries, not direct edges
+    * to external rr-core nodes inside the worker island. */
+   assert(!rr_gr_island_boundary(island,0));
    assert(!rr_gr_island_node(island,2));
    size_t length=rr_gr_island_manifest_size(island);
    assert(length>20 && length<RR_GR_WIRE_MAX_PAYLOAD);
@@ -104,7 +94,7 @@ int main(void) {
    assert(decoded && rr_gr_island_id(decoded)==id);
    assert(rr_gr_island_node_count(decoded)==2 &&
           rr_gr_island_wire_count(decoded)==1 &&
-          rr_gr_island_boundary_count(decoded)==2);
+          rr_gr_island_boundary_count(decoded)==0);
    assert(rr_gr_island_manifest_size(decoded)==length);
    uint8_t *again=malloc(length);
    assert(again && rr_gr_island_manifest_encode(decoded,again,length) &&
@@ -129,6 +119,6 @@ int main(void) {
    rr_compound_plan_free(plan);
    rr_compound_graph_free(graph);
    rr_compound_catalog_free(cat);
-   puts("PASS: GNU Radio island extraction, manifest validation and LE worker frames");
+   puts("PASS: typed GNU Radio page/island, manifest validation and LE worker frames");
    return 0;
 }
