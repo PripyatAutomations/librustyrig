@@ -21,6 +21,30 @@ supervised or activated by the native graph host. Do not display a compound as e
 host has activated a validated plan with its usual sink/PTT authorization,
 clocks, provider capabilities and backend health checks.
 
+## Typed graph pages (December 18, 2026)
+
+Local and Remote **Add Page** now select Routing, GStreamer, GNU Radio,
+or LV2. The Local page domain is saved under its page ID in the client
+database; Remote stores it in the revisioned `[page.N]` section as an
+optional `type` value (0=Routing, 1=GStreamer, 2=GNU Radio, 3=LV2).
+Legacy documents without `type` are Routing. Page 1 is always Routing.
+
+The ordinary Add menu is disabled for specialized page domains: only
+operations in the compound workbench are offered. Trunk creation and
+routing-block moves into specialized Remote pages are rejected by the
+shared route model. Published compound definitions likewise enforce
+provider domains (Graph, gst, gr, lv2). Specialized page metadata does
+not launch a worker or authorize any audio/PTT endpoint.
+
+**Still outstanding:** The typed Local/Remote page is not yet bound to
+its own compound-definition schematic, so its specialized Add menu opens
+the library workbench rather than populating that page with native
+GStreamer/GNU Radio/LV2 elements. Nor can the main Routing/SrvRouting
+canvas yet insert a reusable catalog definition as a live IC instance.
+That requires a validated parent graph adapter, instance IDs, exposed
+pins, wiring and host activation. Do not populate a selectable IC menu
+with inert placeholders or confuse template creation with activation.
+
 ## Model
 
 The provider-neutral API is `<librustyrig/compound.graph.h>`.
