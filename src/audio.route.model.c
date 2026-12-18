@@ -1790,6 +1790,7 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
    for (unsigned i = 0; i < doc->page_count; i++) {
       const rr_audio_route_page_t *page = &doc->pages[i];
       if (!page->id || page->type > RR_AUDIO_PAGE_LV2 ||
+          (page->id == 1 && page->type != RR_AUDIO_PAGE_ROUTING) ||
           !document_page_text_valid(page->title, 80) || !document_page_text_valid(page->description, 256)) {
          g_key_file_unref(kf);
          return NULL;
@@ -3107,7 +3108,7 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
       for (unsigned i = 0; ok && i < staged->trunk_count; i++) {
          const rr_audio_route_trunk_t *t = &staged->trunks[i];
          if (!*t->id || !audio_trunk_label_valid(t->label) ||
-             !rr_audio_route_page_valid(staged, t->page[0]) || !rr_audio_route_page_valid(staged, t->page[1]) ||
+             !audio_page_is_routing(staged, t->page[0]) || !audio_page_is_routing(staged, t->page[1]) ||
              (t->compound_page && (t->compound_page!=t->page[1] ||
                t->page[0]==t->page[1] || t->compound_shape>11)) ||
              t->face_control_count>RR_AUDIO_ROUTE_COMPOUND_MAX_CONTROLS ||
@@ -3169,7 +3170,7 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
       }
       for (unsigned i = 0; ok && i < staged->page_block_count; i++) {
          rr_audio_route_page_block_t *p = &staged->page_blocks[i];
-         if (!*p->block_id || !rr_audio_route_page_valid(staged, p->page_id)) {
+         if (!*p->block_id || !audio_page_is_routing(staged, p->page_id)) {
             ok = false;
          }
          for (unsigned j = 0; j < i; j++) {
