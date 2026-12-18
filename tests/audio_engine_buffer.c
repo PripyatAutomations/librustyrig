@@ -651,6 +651,23 @@ int main(void) {
    assert(fabs(rr_audio_engine_input_gain_get(engine, "mixer.high", 0) - (-6.)) < .001);
    rr_audio_engine_free(engine);
 
+   /* Disconnect/reconnect of either SRC cable must erase FIR history:
+    * samples from the former signal cannot cross the new route. */
+   rr_pcm_resampler_t *mic_src = rr_pcm_resampler_new(48000, 16000);
+   assert(mic_src);
+   int16_t mic_in[480 * 2], mic_out[500 * 2];
+   for (size_t i = 0; i < G_N_ELEMENTS(mic_in); i++)
+      mic_in[i] = 16000;
+   size_t converted = 0;
+   assert(rr_pcm_resampler_process(mic_src, mic_in, 480, mic_out, 500, &converted));
+   assert(converted > 0);
+   rr_pcm_resampler_reset(mic_src);
+   memset(mic_in, 0, sizeof(mic_in));
+   assert(rr_pcm_resampler_process(mic_src, mic_in, 480, mic_out, 500, &converted));
+   for (size_t i = 0; i < converted * 2; i++)
+      assert(mic_out[i] == 0);
+   rr_pcm_resampler_free(mic_src);
+
    puts("PASS: native 16k, 44.1/48k stereo, independent gains, bandlimited resampling, EOF");
 
    return 0;
