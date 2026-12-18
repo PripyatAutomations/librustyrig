@@ -24,6 +24,9 @@ typedef struct rr_audio_engine rr_audio_engine_t;
 typedef struct rr_pcm_resampler rr_pcm_resampler_t;
 rr_pcm_resampler_t *rr_pcm_resampler_new(unsigned source_rate, unsigned destination_rate);
 void rr_pcm_resampler_free(rr_pcm_resampler_t *resampler);
+/* Forget in-flight filter samples on a disconnected PCM cable. The caller
+ * must serialize with rr_pcm_resampler_process on this same instance. */
+void rr_pcm_resampler_reset(rr_pcm_resampler_t *resampler);
 size_t rr_pcm_resampler_output_bound(const rr_pcm_resampler_t *resampler, size_t source_frames);
 bool rr_pcm_resampler_process(rr_pcm_resampler_t *resampler, const int16_t *input, size_t frames,
                               int16_t *output, size_t capacity, size_t *produced);
