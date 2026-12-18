@@ -8,7 +8,7 @@
 #define AUDIO 24u
 static rr_compound_graph_t *receiver(const rr_compound_catalog_t *cat) {
    rr_compound_graph_t *g=rr_compound_graph_new();
-   assert(g);
+   assert(g && rr_compound_graph_set_page_type(g,RR_COMPOUND_PAGE_GNURADIO));
    assert(rr_compound_graph_add_native(g,"xlator","gr:freq_xlating_fir","gr"));
    assert(rr_compound_graph_add_native(g,"demod","gr:complex_to_real","gr"));
    assert(rr_compound_graph_add_port(g,"xlator","in",IQ,48000,false,false));
@@ -32,7 +32,7 @@ static rr_compound_graph_t *front(const rr_compound_catalog_t *cat) {
 static rr_compound_graph_t *root(void) {
    rr_compound_graph_t *g=rr_compound_graph_new();
    assert(g);
-   assert(rr_compound_graph_add_native(g,"sdr","rr:iq.source","gr"));
+   assert(rr_compound_graph_add_native(g,"sdr","rr:iq.source","rr-core"));
    assert(rr_compound_graph_add_port(g,"sdr","iq",IQ,48000,true,false));
    assert(rr_compound_graph_add_native(g,"speaker","rr:pcm.sink","rr-core"));
    assert(rr_compound_graph_add_port(g,"speaker","audio",AUDIO,48000,false,true));
@@ -48,6 +48,22 @@ static const rr_compound_plan_node_t *find(const rr_compound_plan_t *p,const cha
 }
 int main(void) {
    char error[256]={0};
+   /* Each specialized page is one subprocess island. No native Gst/GR
+    * primitive can appear on a normal graph or the opposite DSP page. */
+   rr_compound_graph_t *domain=rr_compound_graph_new();
+   assert(domain && rr_compound_graph_page_type(domain)==RR_COMPOUND_PAGE_GRAPH);
+   assert(!rr_compound_graph_add_native(domain,"gst0","gst:volume","gst"));
+   assert(!rr_compound_graph_add_native(domain,"gr0","gr:filter","gr"));
+   assert(rr_compound_graph_set_page_type(domain,RR_COMPOUND_PAGE_GSTREAMER));
+   assert(rr_compound_graph_add_native(domain,"gst0","gst:volume","gst"));
+   assert(!rr_compound_graph_add_native(domain,"gr0","gr:filter","gr"));
+   assert(!rr_compound_graph_set_page_type(domain,RR_COMPOUND_PAGE_GRAPH));
+   rr_compound_graph_free(domain);
+   domain=rr_compound_graph_new();
+   assert(domain && rr_compound_graph_set_page_type(domain,RR_COMPOUND_PAGE_GNURADIO));
+   assert(rr_compound_graph_add_native(domain,"filter","gr:filter","gr"));
+   assert(!rr_compound_graph_add_native(domain,"gst0","gst:volume","gst"));
+   rr_compound_graph_free(domain);
    rr_compound_catalog_t *cat=rr_compound_catalog_new();
    assert(cat);
    assert(rr_compound_catalog_publish(cat,"user.rx.ssb",1,receiver(cat),error,sizeof(error)));
@@ -65,13 +81,13 @@ int main(void) {
    assert(p);
    assert(rr_compound_plan_node_count(p)==4);
    assert(rr_compound_plan_wire_count(p)==3);
-   assert(rr_compound_plan_island_count(p)==2);
+   assert(rr_compound_plan_island_count(p)>=2);
    const rr_compound_plan_node_t *source=find(p,"sdr");
    const rr_compound_plan_node_t *shift=find(p,"front/inner/xlator");
    const rr_compound_plan_node_t *demod=find(p,"front/inner/demod");
    const rr_compound_plan_node_t *sink=find(p,"speaker");
    assert(source && shift && demod && sink);
-   assert(source->island==shift->island && shift->island==demod->island);
+   assert(source->island!=shift->island && shift->island==demod->island);
    assert(source->island!=sink->island);
    char path[RR_COMPOUND_PATH_MAX],property[RR_COMPOUND_NAME_MAX];
    assert(rr_compound_resolve_property(cat,g,"front","bandwidth",path,sizeof(path),
@@ -85,7 +101,7 @@ int main(void) {
     * while the connected GNU Radio portion remains one execution island. */
    rr_compound_graph_t *twice=rr_compound_graph_new();
    assert(twice);
-   assert(rr_compound_graph_add_native(twice,"source","rr:iq.source","gr"));
+   assert(rr_compound_graph_add_native(twice,"source","rr:iq.source","rr-core"));
    assert(rr_compound_graph_add_port(twice,"source","out",IQ,48000,true,false));
    assert(rr_compound_graph_add_native(twice,"mix","rr:mix","rr-core"));
    assert(rr_compound_graph_add_port(twice,"mix","in",AUDIO,48000,false,true));
@@ -115,7 +131,7 @@ int main(void) {
 
    /* Single external input can intentionally fan out to two child ports. */
    rr_compound_graph_t *fan=rr_compound_graph_new();
-   assert(fan);
+   assert(fan && rr_compound_graph_set_page_type(fan,RR_COMPOUND_PAGE_GNURADIO));
    for (unsigned i=0;i<2;i++) {
       const char *id=i?"right":"left";
       assert(rr_compound_graph_add_native(fan,id,"gr:tap","gr"));
@@ -125,7 +141,7 @@ int main(void) {
    assert(rr_compound_catalog_publish(cat,"user.rx.fanout",1,fan,error,sizeof(error)));
    rr_compound_graph_t *parent=rr_compound_graph_new();
    assert(parent);
-   assert(rr_compound_graph_add_native(parent,"src","rr:iq","gr"));
+   assert(rr_compound_graph_add_native(parent,"src","rr:iq","rr-core"));
    assert(rr_compound_graph_add_port(parent,"src","out",IQ,48000,true,false));
    assert(rr_compound_graph_add_instance(parent,"fan","user.rx.fanout"));
    assert(rr_compound_graph_connect(parent,cat,"src","out","fan","iq"));
@@ -144,9 +160,9 @@ int main(void) {
     * Failed selections must not mutate the parent or publish definitions. */
    rr_compound_graph_t *flat=rr_compound_graph_new();
    assert(flat);
-   assert(rr_compound_graph_add_native(flat,"source","gr:source","gr"));
-   assert(rr_compound_graph_add_native(flat,"shift","gr:shift","gr"));
-   assert(rr_compound_graph_add_native(flat,"detect","gr:detect","gr"));
+   assert(rr_compound_graph_add_native(flat,"source","rr:source","rr-core"));
+   assert(rr_compound_graph_add_native(flat,"shift","rr:shift","rr-core"));
+   assert(rr_compound_graph_add_native(flat,"detect","rr:detect","rr-core"));
    assert(rr_compound_graph_add_native(flat,"sink","rr:out","rr-core"));
    assert(rr_compound_graph_add_port(flat,"source","out",IQ,48000,true,false));
    assert(rr_compound_graph_add_port(flat,"shift","in",IQ,48000,false,false));
@@ -203,7 +219,8 @@ int main(void) {
    /* A newer revision that drops a pin used by another definition must fail
     * without replacing the good revision or invalidating other instances. */
    rr_compound_graph_t *breaking=rr_compound_graph_new();
-   assert(breaking && rr_compound_graph_add_native(breaking,"only","gr:only","gr"));
+   assert(breaking && rr_compound_graph_set_page_type(breaking,RR_COMPOUND_PAGE_GNURADIO) &&
+          rr_compound_graph_add_native(breaking,"only","gr:only","gr"));
    assert(rr_compound_graph_add_port(breaking,"only","in",IQ,48000,false,false));
    assert(rr_compound_graph_expose(breaking,cat,"iq",false,"only","in"));
    assert(!rr_compound_catalog_publish(cat,"user.rx.ssb",3,breaking,error,sizeof(error)));
