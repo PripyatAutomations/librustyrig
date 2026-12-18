@@ -648,6 +648,72 @@ bool rr_audio_route_document_addon_remove(rr_audio_route_document_t *doc,
    }
    return false;
 }
+/* Definition identity remains shared, while every IC is a distinct
+ * serialized instance whose worker path will be based on its unique ID.
+ * Nodes cannot execute from catalog publication or document deserialization. */
+const char *rr_audio_route_compound_instance_definition(
+   const rr_audio_route_addon_t *node) {
+   static const char prefix[]="definition-id=";
+   return node && !strcmp(node->plugin_id,RR_AUDIO_ROUTE_IC_PLUGIN) &&
+      g_str_has_prefix(node->state,prefix) && node->state[sizeof(prefix)-1] ?
+      node->state+sizeof(prefix)-1 : NULL;
+}
+bool rr_audio_route_compound_instance_add(rr_audio_route_document_t *doc,
+   const char *definition_id, unsigned parent_page, double x, double y,
+   char *instance_id, size_t instance_capacity,
+   char *error, size_t capacity) {
+   if(error && capacity) *error=0;
+   if(!doc || !definition_id || !*definition_id ||
+      doc->addon_count>=RR_AUDIO_ROUTE_MAX_ADDONS ||
+      !isfinite(x) || !isfinite(y) || x<0. || y<0. ||
+      x>100000. || y>100000.) return false;
+   bool routing=false;
+   for(unsigned i=0;i<doc->page_count;i++)
+      if(doc->pages[i].id==parent_page &&
+         doc->pages[i].type==RR_AUDIO_PAGE_ROUTING) routing=true;
+   if(!routing) return false;
+   rr_compound_catalog_t *catalog=doc->compound_catalog[0] ?
+      rr_compound_catalog_parse(doc->compound_catalog,error,capacity) : NULL;
+   const rr_compound_graph_t *definition=catalog ?
+      rr_compound_catalog_graph(catalog,definition_id):NULL;
+   if(!definition) {
+      if(error && capacity) g_snprintf(error,capacity,
+         "IC definition '%s' is missing or invalid",definition_id);
+      rr_compound_catalog_free(catalog);
+      return false;
+   }
+   rr_audio_route_addon_t node={0};
+   g_strlcpy(node.plugin_id,RR_AUDIO_ROUTE_IC_PLUGIN,sizeof(node.plugin_id));
+   if(strlen(definition_id)+sizeof("definition-id=")>sizeof(node.state)) {
+      rr_compound_catalog_free(catalog);
+      return false;
+   }
+   g_snprintf(node.state,sizeof(node.state),"definition-id=%s",definition_id);
+   bool unused=false;
+   for(unsigned serial=1;serial<100000u;serial++) {
+      g_snprintf(node.id,sizeof(node.id),"ic.%u",serial);
+      unused=true;
+      for(unsigned j=0;j<doc->addon_count;j++)
+         if(!strcmp(doc->addons[j].id,node.id)) unused=false;
+      if(unused) break;
+   }
+   node.x=x;node.y=y;
+   bool ok=unused && (parent_page==1 ||
+      doc->page_block_count<RR_AUDIO_ROUTE_MAX_PAGE_BLOCKS);
+   if(ok) ok=rr_audio_route_document_addon_put(doc,&node);
+   if(ok && parent_page!=1) {
+      rr_audio_route_page_block_t *placement=
+         &doc->page_blocks[doc->page_block_count++];
+      g_strlcpy(placement->block_id,node.id,sizeof(placement->block_id));
+      placement->page_id=parent_page;
+   }
+   if(ok && instance_id && instance_capacity)
+      g_strlcpy(instance_id,node.id,instance_capacity);
+   if(!ok && error && capacity)
+      g_snprintf(error,capacity,"Cannot allocate a distinct IC instance");
+   rr_compound_catalog_free(catalog);
+   return ok;
+}
 const char *rr_audio_route_document_compounds(const rr_audio_route_document_t *doc) {
    return doc ? doc->compound_catalog : NULL;
 }
