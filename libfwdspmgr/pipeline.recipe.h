@@ -4,6 +4,7 @@
 /* Host-neutral pipeline description. No GTK, registry or running GStreamer objects: usable by client and server supervisors alike. */
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 typedef enum {
    RR_PIPELINE_CAPTURE_MONO,
    RR_PIPELINE_PLAYBACK_STEREO,
@@ -26,4 +27,36 @@ typedef struct {
 } rr_pipeline_recipe_t;
 /* Return newly allocated launch string (g_free), or NULL on invalid recipe. The generated pipeline is launched exclusively in a fwdsp subprocess. */
 char *rr_pipeline_recipe_compile(const rr_pipeline_recipe_t *recipe);
+/* Backend-neutral compound page -> GStreamer compiler input.
+ * Nodes are plugin instances; links represent explicitly wired PCM pads.
+ * Stage one requires one connected, acyclic chain: branching, arbitrary pad
+ * maps and mixed domains must not be silently flattened.
+ * All strings are borrowed for the duration of compilation. */
+typedef struct {
+   const char *key;
+   const char *value;
+} rr_pipeline_property_t;
+typedef struct {
+   const char *id;       /* stable element identity, not the display label */
+   const char *factory;  /* installed GStreamer element factory */
+   const rr_pipeline_property_t *properties;
+   size_t property_count;
+   uint32_t input_rate_hz;  /* 0 means unconstrained */
+   uint32_t output_rate_hz; /* 0 means unconstrained */
+} rr_pipeline_graph_element_t;
+typedef struct {
+   unsigned source, target; /* indices in elements[] */
+} rr_pipeline_graph_edge_t;
+typedef struct {
+   const rr_pipeline_graph_element_t *elements;
+   size_t element_count;
+   const rr_pipeline_graph_edge_t *edges;
+   size_t edge_count;
+} rr_pipeline_graph_recipe_t;
+/* Validates IDs, factories, property values and graph topology. Emits one
+ * deterministic gst-launch pipeline, with named elements for DSP inspection.
+ * Caller frees result with g_free(). On failure writes a bounded reason. */
+char *rr_pipeline_graph_recipe_compile(const rr_pipeline_graph_recipe_t *graph,
+                                       char *error, size_t error_capacity);
+
 #endif
