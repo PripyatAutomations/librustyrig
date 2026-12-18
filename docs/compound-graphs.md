@@ -59,6 +59,33 @@ activation, explicit boundary pin/wire mapping, and per-instance
 lifetime management still need implementation. Never represent a catalog
 definition as an executable IC before the host has activated its plan.
 
+## IC placement and server preflight (December 18, 2026)
+
+A first end-to-end **Remote editor IC placement** is available for testing
+without running a DSP process: **Add → Special → Compound Block (IC)** lists
+the Remote server's published compound catalog. Selecting a definition creates
+a separate, stable `ic.N` instance, with `rr-core:compound` as the inert
+addon provider and a `definition-id=...` reference. Each instance has
+its own position and page placement. The Remote canvas paints an IC symbol
+and the definition's public typed pins; their links are disabled until an
+authorized worker host exposes real endpoints. The editor records history,
+stages the change and sends it through the ordinary revisioned Apply path.
+
+The shared route model now refuses missing definition references on snapshot
+parse, format and catalog replacement. The rrserver headless validation
+compiles an instance-qualified compound plan before accepting the graph;
+this **does not start any worker** or authorize audio, serial, PTT or TX.
+Tests check that repeated insertions retain separate stable IDs and that
+the server preflight accepts their shared definition while rejecting
+dangling references.
+
+**Not finished:** Local editor IC insertion, typed wiring from the IC's public
+interface to existing PCM/control pins, per-instance worker supervision and
+activation, provider registry enumeration on specialized pages, and worker
+health/state reporting. The visible Remote IC is a saved graph object, not
+an operational signal-processing pipeline. Do not claim that an accepted
+routing revision means a DSP subprocess has started.
+
 ## Model
 
 The provider-neutral API is `<librustyrig/compound.graph.h>`.
