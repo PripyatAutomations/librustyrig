@@ -15,7 +15,7 @@
 static rr_audio_route_state_t disconnected_rig_state(void) {
    return (rr_audio_route_state_t){.remote_gain_percent = 100,
                                    .serial_gain_percent = 100,
-                                   .modem_input_enabled = true,
+                                   .modem_input_enabled = false,
                                    .ptt_control_enabled = true};
 }
 bool rr_audio_route_compile_matrix(const rr_audio_route_state_t *state, rr_audio_route_matrix_t *out) {
@@ -442,7 +442,7 @@ static const char initial[] = "[audio-routing]\n"
                               "capture_to_rx=false\n"
                               "tx_playback=false\n"
                               "playback_to_device=false\n"
-                              "modem_input_enabled=true\n"
+                              "modem_input_enabled=false\n"
                               "ptt_control_enabled=true\n"
                               "talkback_to_codec=false\n"
                               "talkback_to_serial=false\n"
@@ -1687,7 +1687,7 @@ static bool document_read_state(GKeyFile *file, const char *group, rr_audio_rout
          return false;
       }
    }
-   bool modem_input_enabled = true;
+   bool modem_input_enabled = false;
    if (g_key_file_has_key(file, group, "modem_input_enabled", NULL)) {
       modem_input_enabled = g_key_file_get_boolean(file, group, "modem_input_enabled", &e);
       if (e) {
