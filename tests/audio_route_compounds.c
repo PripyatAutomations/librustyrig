@@ -123,7 +123,7 @@ int main(void) {
     * misleading generic "header or syntax" message. */
    GString *oversized = g_string_new(v7);
    for (unsigned i = 0; i < 3500; ++i)
-      g_string_append_printf(oversized, "[extra.%u]\\nvalue=1\\n", i);
+      g_string_append_printf(oversized, "[extra.%u]\nvalue=1\n", i);
    char overflow_error[256] = {0};
    rr_audio_route_document_t *overflow_doc = g_new0(rr_audio_route_document_t, 1);
    assert(!rr_audio_route_document_parse(oversized->str, overflow_doc,
