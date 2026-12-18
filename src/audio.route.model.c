@@ -429,7 +429,7 @@ bool rr_audio_route_port_at(unsigned index, const rr_audio_route_state_t *state,
    return true;
 }
 static const char initial[] = "[audio-routing]\n"
-                              "version=6\n"
+                              "version=7\n"
                               "rig_rx_remote_rx=true\n"
                               "rig_rx_serial_rx=true\n"
                               "capture_to_rx=true\n"
@@ -1778,7 +1778,7 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
       return NULL;
    }
    GKeyFile *kf = g_key_file_new();
-   g_key_file_set_integer(kf, "audio-routing", "version", 6);
+   g_key_file_set_integer(kf, "audio-routing", "version", 7);
    document_write_state(kf, "audio-routing", &doc->defaults);
    if (doc->page_count < 1 || doc->page_count > RR_AUDIO_ROUTE_MAX_PAGES || doc->page_block_count > RR_AUDIO_ROUTE_MAX_PAGE_BLOCKS) {
       g_key_file_unref(kf);
@@ -2209,6 +2209,61 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
    g_key_file_unref(kf);
    return out;
 }
+/* One-way upgrade of saved 14-slot beta layouts to the 12-node graph.
+ * The old rig-owned microphone (slot 1) and speaker (slot 13) are
+ * discarded; all remaining coordinates retain their actual block identity.
+ * Once saved again the document is version 7 with no phantom slots. */
+static bool document_upgrade_v6_rig_layout(GKeyFile *kf) {
+   static const unsigned old_index[RR_AUDIO_ROUTE_RIG_BLOCKS] =
+      {0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+   gsize count = 0;
+   gchar **groups = g_key_file_get_groups(kf, &count);
+   bool ok = true;
+   for (gsize i = 0; ok && i < count; i++) {
+      const char *group = groups[i];
+      if (!g_str_has_prefix(group, "rig.")) continue;
+      /* Beta graphs written after the slot removal already have 12 slots. */
+      if (!g_key_file_has_key(kf, group, "x12", NULL) &&
+          !g_key_file_has_key(kf, group, "x13", NULL) &&
+          !g_key_file_has_key(kf, group, "y12", NULL) &&
+          !g_key_file_has_key(kf, group, "y13", NULL))
+         continue;
+      bool present[RR_AUDIO_ROUTE_RIG_BLOCKS] = {false};
+      double x[RR_AUDIO_ROUTE_RIG_BLOCKS] = {0}, y[RR_AUDIO_ROUTE_RIG_BLOCKS] = {0};
+      for (unsigned n = 0; n < RR_AUDIO_ROUTE_RIG_BLOCKS; n++) {
+         char xkey[24], ykey[24];
+         g_snprintf(xkey, sizeof(xkey), "x%u", old_index[n]);
+         g_snprintf(ykey, sizeof(ykey), "y%u", old_index[n]);
+         bool has_x = g_key_file_has_key(kf, group, xkey, NULL);
+         bool has_y = g_key_file_has_key(kf, group, ykey, NULL);
+         if (has_x != has_y) { ok = false; break; }
+         if (!has_x) continue;
+         GError *err = NULL;
+         x[n] = g_key_file_get_double(kf, group, xkey, &err);
+         if (!err) y[n] = g_key_file_get_double(kf, group, ykey, &err);
+         if (err) { g_clear_error(&err); ok = false; break; }
+         present[n] = true;
+      }
+      if (!ok) break;
+      for (unsigned n = 0; n < 14u; n++) {
+         char xkey[24], ykey[24];
+         g_snprintf(xkey, sizeof(xkey), "x%u", n);
+         g_snprintf(ykey, sizeof(ykey), "y%u", n);
+         g_key_file_remove_key(kf, group, xkey, NULL);
+         g_key_file_remove_key(kf, group, ykey, NULL);
+      }
+      for (unsigned n = 0; n < RR_AUDIO_ROUTE_RIG_BLOCKS; n++) {
+         if (!present[n]) continue;
+         char xkey[24], ykey[24];
+         g_snprintf(xkey, sizeof(xkey), "x%u", n);
+         g_snprintf(ykey, sizeof(ykey), "y%u", n);
+         g_key_file_set_double(kf, group, xkey, x[n]);
+         g_key_file_set_double(kf, group, ykey, y[n]);
+      }
+   }
+   g_strfreev(groups);
+   return ok;
+}
 bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *out, char *error, size_t error_size) {
    if (error && error_size) {
       error[0] = 0;
@@ -2232,7 +2287,11 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
    }
    rr_audio_route_document_t *staged = g_new0(rr_audio_route_document_t, 1);
    rr_audio_route_document_init(staged);
-   if (version == 6) {
+   if (version == 6 || version == 7) {
+      if (version == 6 && !document_upgrade_v6_rig_layout(kf)) {
+         failure_phase = "14-slot graph layout migration";
+         goto finish_staged;
+      }
       ok = document_keys_valid(kf, "audio-routing", true) && document_read_state(kf, "audio-routing", &staged->defaults);
       if (ok && g_key_file_has_key(kf,"audio-routing","compound-catalog",NULL)) {
          gchar *serialized=g_key_file_get_string(kf,"audio-routing","compound-catalog",&e);
@@ -3202,6 +3261,7 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
    if (ok) {
       *out = *staged;
    }
+finish_staged:
    g_free(staged);
 done:
    if (!ok && error && error_size && !error[0]) {
