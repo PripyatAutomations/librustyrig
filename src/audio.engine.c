@@ -1386,6 +1386,19 @@ bool rr_audio_engine_reset_stream(rr_audio_engine_t *e, const char *id) {
    return s != NULL;
 }
 
+void rr_audio_engine_reset_all(rr_audio_engine_t *e) {
+   if (!e)
+      return;
+   g_mutex_lock(&e->lock);
+   for (stream_t *s = e->streams; s; s = s->next) {
+      s->finishing = s->primed = s->ever_primed = s->starved = false;
+      s->head = s->count = s->fade_in = 0;
+      s->queue_range_valid = false;
+      converter_reset(s);
+   }
+   g_mutex_unlock(&e->lock);
+}
+
 void rr_audio_engine_gains(rr_audio_engine_t *e, int left_percent, int right_percent) {
    if (!e) {
       return;
