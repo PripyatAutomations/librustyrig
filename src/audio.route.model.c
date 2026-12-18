@@ -1782,7 +1782,8 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
    g_key_file_set_integer(kf, "audio-routing", "next-page-id", (gint)doc->next_page_id);
    for (unsigned i = 0; i < doc->page_count; i++) {
       const rr_audio_route_page_t *page = &doc->pages[i];
-      if (!page->id || !document_page_text_valid(page->title, 80) || !document_page_text_valid(page->description, 256)) {
+      if (!page->id || page->type > RR_AUDIO_PAGE_LV2 ||
+          !document_page_text_valid(page->title, 80) || !document_page_text_valid(page->description, 256)) {
          g_key_file_unref(kf);
          return NULL;
       }
@@ -1790,6 +1791,8 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
       g_snprintf(group, sizeof(group), "page.%u", page->id);
       g_key_file_set_string(kf, group, "title", page->title);
       g_key_file_set_string(kf, group, "description", page->description);
+      if (page->type != RR_AUDIO_PAGE_ROUTING)
+         g_key_file_set_integer(kf, group, "type", (int)page->type);
    }
    if (doc->trunk_count > RR_AUDIO_ROUTE_MAX_TRUNKS) {
       g_key_file_unref(kf);
@@ -2574,19 +2577,24 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
                ok = false;
                break;
             }
-            static const char *const keys[] = {"title", "description"};
-            if (!document_group_keys(kf, group, keys, 2)) {
+            const bool typed = g_key_file_has_key(kf, group, "type", NULL);
+            static const char *const legacy_keys[] = {"title", "description"};
+            static const char *const typed_keys[] = {"title", "description", "type"};
+            if (!document_group_keys(kf, group, typed ? typed_keys : legacy_keys, typed ? 3 : 2)) {
                ok = false;
                break;
             }
             gchar *title = g_key_file_get_string(kf, group, "title", &e);
             gchar *description = e ? NULL : g_key_file_get_string(kf, group, "description", &e);
-            if (e || !document_page_text_valid(title, 80) || !document_page_text_valid(description, 256)) {
+            gint type = typed && !e ? g_key_file_get_integer(kf, group, "type", &e) : 0;
+            if (e || type < 0 || type > RR_AUDIO_PAGE_LV2 ||
+                (id == 1 && type != RR_AUDIO_PAGE_ROUTING) ||
+                !document_page_text_valid(title, 80) || !document_page_text_valid(description, 256)) {
                ok = false;
             } else {
                unsigned index = id == 1 ? 0 : staged->page_count++;
                rr_audio_route_page_t *page = &staged->pages[index];
-               *page = (rr_audio_route_page_t){.id = id};
+               *page = (rr_audio_route_page_t){.id = id, .type = (rr_audio_page_type_t)type};
                g_strlcpy(page->title, title, sizeof(page->title));
                g_strlcpy(page->description, description, sizeof(page->description));
             }
