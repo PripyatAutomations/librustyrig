@@ -423,6 +423,7 @@ static bool compile_graph(compile_t *c, const rr_compound_graph_t *g, const char
          if (c->plan->nodes==PLAN_NODES) return fail(c,"compound: node limit exceeded");
          rr_compound_plan_node_t *out=&c->plan->node[c->plan->nodes++];
          put(out->path,path); put(out->plugin_id,n->plugin); put(out->provider,n->provider);
+         out->page_type=g->page_type;
          continue;
       }
       const definition_t *d=def_find(c->catalog,n->definition);
@@ -441,6 +442,8 @@ static bool compile_graph(compile_t *c, const rr_compound_graph_t *g, const char
          put(host->plugin_id,d->id);
          put(host->provider,d->graph->page_type==RR_COMPOUND_PAGE_GSTREAMER ?
                             "gst-host" : "gr-host");
+         host->page_type=d->graph->page_type;
+         host->definition_revision=d->revision;
          continue;
       }
       c->stack[c->depth++]=d->id;
@@ -510,6 +513,29 @@ rr_compound_plan_t *rr_compound_plan_build(const rr_compound_catalog_t *cat,
    if (!compile_graph(&c,root,"") || !assign_islands(&c)) {
       free(plan); return NULL;
    }
+   return plan;
+}
+rr_compound_plan_t *rr_compound_subprocess_plan_build(
+   const rr_compound_catalog_t *cat,const char *definition,
+   char *error,size_t capacity) {
+   if (error && capacity) *error=0;
+   const definition_t *d=def_find(cat,definition);
+   if (!d || d->graph->page_type==RR_COMPOUND_PAGE_GRAPH) {
+      if (error && capacity)
+         snprintf(error,capacity,"compound: not a specialized worker definition");
+      return NULL;
+   }
+   rr_compound_plan_t *plan=rr_compound_plan_build(cat,d->graph,error,capacity);
+   if (!plan) return NULL;
+   /* Worker plans cannot contain nested compound hosts or any primitive
+    * from a second DSP backend, even when loaded from an external catalog. */
+   for (size_t i=0;i<plan->nodes;i++)
+      if (plan->node[i].page_type!=d->graph->page_type) {
+         if (error && capacity)
+            snprintf(error,capacity,"compound: mixed worker execution domains");
+         rr_compound_plan_free(plan);
+         return NULL;
+      }
    return plan;
 }
 void rr_compound_plan_free(rr_compound_plan_t *plan) { free(plan); }
