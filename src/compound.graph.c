@@ -35,6 +35,7 @@ typedef struct {
    char external[RR_COMPOUND_NAME_MAX], node[RR_COMPOUND_NAME_MAX], property[RR_COMPOUND_NAME_MAX];
 } property_t;
 struct rr_compound_graph {
+   rr_compound_page_type_t page_type;
    size_t nodes, ports, wires, bindings, properties;
    node_t node[MAX_NODES];
    port_t port[MAX_PORTS];
@@ -127,6 +128,34 @@ static bool port_meta(const rr_compound_catalog_t *catalog, const rr_compound_gr
 static bool compatible(uint32_t a, uint32_t ar, uint32_t b, uint32_t br) {
    return a && a==b && (!ar || !br || ar==br);
 }
+static bool compound_provider_allowed(rr_compound_page_type_t type,
+                                      const char *provider) {
+   if (!provider) return false;
+   if (type == RR_COMPOUND_PAGE_GRAPH)
+      return strcmp(provider,"gst") && strcmp(provider,"gr");
+   if (type == RR_COMPOUND_PAGE_GSTREAMER) return !strcmp(provider,"gst");
+   if (type == RR_COMPOUND_PAGE_GNURADIO) return !strcmp(provider,"gr");
+   return false;
+}
+rr_compound_page_type_t rr_compound_graph_page_type(const rr_compound_graph_t *g) {
+   return g ? g->page_type : RR_COMPOUND_PAGE_GRAPH;
+}
+bool rr_compound_graph_set_page_type(rr_compound_graph_t *g,
+                                     rr_compound_page_type_t type) {
+   if (!g || type > RR_COMPOUND_PAGE_GNURADIO) return false;
+   /* Never turn a live mixed graph into a DSP subprocess by relabeling it.
+    * A specialized page's primitive inventory is exclusively its provider. */
+   if (type != RR_COMPOUND_PAGE_GRAPH)
+      for (size_t i=0;i<g->nodes;i++)
+         if (g->node[i].compound ||
+             !compound_provider_allowed(type,g->node[i].provider)) return false;
+   if (type == RR_COMPOUND_PAGE_GRAPH)
+      for (size_t i=0;i<g->nodes;i++)
+         if (!g->node[i].compound &&
+             !compound_provider_allowed(type,g->node[i].provider)) return false;
+   g->page_type=type;
+   return true;
+}
 rr_compound_graph_t *rr_compound_graph_new(void) { return calloc(1,sizeof(rr_compound_graph_t)); }
 void rr_compound_graph_free(rr_compound_graph_t *graph) { free(graph); }
 rr_compound_graph_t *rr_compound_graph_clone(const rr_compound_graph_t *graph) {
@@ -209,7 +238,9 @@ bool rr_compound_graph_add_native(rr_compound_graph_t *g,
    const char *id, const char *plugin, const char *provider) {
    if (!g || g->nodes==MAX_NODES || !name_ok(id,RR_COMPOUND_NAME_MAX) ||
        !text_ok(plugin,sizeof(g->node[0].plugin)) ||
-       !name_ok(provider,sizeof(g->node[0].provider)) || node_find(g,id)) return false;
+       !name_ok(provider,sizeof(g->node[0].provider)) ||
+       !compound_provider_allowed(g->page_type,provider) ||
+       node_find(g,id)) return false;
    node_t *n=&g->node[g->nodes++];
    put(n->id,id); put(n->plugin,plugin); put(n->provider,provider);
    return true;
@@ -217,7 +248,8 @@ bool rr_compound_graph_add_native(rr_compound_graph_t *g,
 bool rr_compound_graph_add_instance(rr_compound_graph_t *g,
    const char *id, const char *definition_id) {
    if (!g || g->nodes==MAX_NODES || !name_ok(id,RR_COMPOUND_NAME_MAX) ||
-       !name_ok(definition_id,RR_COMPOUND_NAME_MAX) || node_find(g,id)) return false;
+       !name_ok(definition_id,RR_COMPOUND_NAME_MAX) || node_find(g,id) ||
+       g->page_type != RR_COMPOUND_PAGE_GRAPH) return false;
    node_t *n=&g->node[g->nodes++];
    put(n->id,id); put(n->definition,definition_id); n->compound=true;
    return true;
@@ -683,6 +715,7 @@ char *rr_compound_catalog_format(const rr_compound_catalog_t *cat) {
       key_group(group,sizeof(group),"definition",d,0);
       g_key_file_set_string(kf,group,"id",def->id);
       g_key_file_set_uint64(kf,group,"revision",def->revision);
+      g_key_file_set_integer(kf,group,"page-type",(int)g->page_type);
       g_key_file_set_integer(kf,group,"nodes",(int)g->nodes);
       g_key_file_set_integer(kf,group,"ports",(int)g->ports);
       g_key_file_set_integer(kf,group,"wires",(int)g->wires);
@@ -808,6 +841,13 @@ rr_compound_catalog_t *rr_compound_catalog_parse(const char *text,
          if (!strcmp(cat->defs[j].id,def->id)) goto bad;
       rr_compound_graph_t *g=def->graph=rr_compound_graph_new();
       if (!g) goto bad;
+      /* Old catalogs without a page-type key remain ordinary Graph pages.
+       * New catalogs persist the domain as part of the revisioned definition. */
+      if (g_key_file_has_key(kf,group,"page-type",NULL)) {
+         if (!codec_uint(kf,group,"page-type",&value,
+                         RR_COMPOUND_PAGE_GNURADIO)) goto bad;
+         g->page_type=(rr_compound_page_type_t)value;
+      }
 #define READ_COUNT(member, limit) \
       do { if (!codec_uint(kf,group,#member,&value,(limit))) goto bad; \
            g->member=(size_t)value; expected_groups+=g->member; } while(0)
@@ -827,9 +867,12 @@ rr_compound_catalog_t *rr_compound_catalog_parse(const char *text,
              !codec_string(kf,group,"definition",v->definition,sizeof(v->definition),true) ||
              !codec_double(kf,group,"x",&v->x) ||
              !codec_double(kf,group,"y",&v->y) ||
-             (v->compound ? !name_ok(v->definition,sizeof(v->definition)) :
-                  !text_ok(v->plugin,sizeof(v->plugin)) ||
-                  !name_ok(v->provider,sizeof(v->provider)))) goto bad;
+             (v->compound ?
+                  (g->page_type != RR_COMPOUND_PAGE_GRAPH ||
+                   !name_ok(v->definition,sizeof(v->definition))) :
+                  (!text_ok(v->plugin,sizeof(v->plugin)) ||
+                   !name_ok(v->provider,sizeof(v->provider)) ||
+                   !compound_provider_allowed(g->page_type,v->provider)))) goto bad;
          for (size_t j=0;j<i;j++) if (!strcmp(g->node[j].id,v->id)) goto bad;
       }
       for (size_t i=0;i<g->ports;i++) {
