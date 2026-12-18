@@ -2321,12 +2321,21 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
       }
       gsize count = 0;
       gchar **groups = g_key_file_get_groups(kf, &count);
-      if (count > RR_AUDIO_ROUTE_MAX_RIGS + RR_AUDIO_ROUTE_MAX_MODEMS + RR_AUDIO_ROUTE_MAX_SINKS + RR_AUDIO_ROUTE_MAX_SINK_EDGES + RR_AUDIO_ROUTE_MAX_CAPTURES +
-                     RR_AUDIO_ROUTE_MAX_CAPTURE_EDGES + RR_AUDIO_ROUTE_MAX_SDR_SLICES + RR_AUDIO_ROUTE_MAX_PAGES + RR_AUDIO_ROUTE_MAX_PAGE_BLOCKS +
-                     RR_AUDIO_ROUTE_MAX_TRUNKS * (RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS + 1u +
-                         RR_AUDIO_ROUTE_COMPOUND_MAX_CONTROLS) +
-                     RR_AUDIO_ROUTE_MAX_TONES + RR_AUDIO_ROUTE_MAX_ADDONS + 1) {
+      const gsize group_limit = RR_AUDIO_ROUTE_MAX_RIGS + RR_AUDIO_ROUTE_MAX_MODEMS +
+         RR_AUDIO_ROUTE_MAX_SINKS + RR_AUDIO_ROUTE_MAX_SINK_EDGES +
+         RR_AUDIO_ROUTE_MAX_CAPTURES + RR_AUDIO_ROUTE_MAX_CAPTURE_EDGES +
+         RR_AUDIO_ROUTE_MAX_SDR_SLICES + RR_AUDIO_ROUTE_MAX_PAGES +
+         RR_AUDIO_ROUTE_MAX_PAGE_BLOCKS +
+         RR_AUDIO_ROUTE_MAX_TRUNKS * (RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS + 1u +
+                                      RR_AUDIO_ROUTE_COMPOUND_MAX_CONTROLS) +
+         RR_AUDIO_ROUTE_MAX_TONES + RR_AUDIO_ROUTE_MAX_ADDONS + 1u;
+      if (count > group_limit) {
          ok = false;
+         failure_phase = "too many graph sections";
+         if (error && error_size)
+            g_snprintf(error, error_size,
+               "Invalid PCM graph (section capacity: %" G_GSIZE_FORMAT
+               " groups exceeds %" G_GSIZE_FORMAT ")", count, group_limit);
       }
       for (gsize i = 0; ok && i < count; i++) {
          const char *group = groups[i];
