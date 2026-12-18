@@ -246,10 +246,10 @@ int main(void) {
    assert(rr_compound_graph_expose(dsp,cat,"output",true,"gain","out"));
    assert(!rr_compound_graph_expose_property(dsp,"volume","gain","volume"));
    assert(rr_compound_catalog_publish(cat,"user.dsp.gst",1,dsp,error,sizeof(error)));
-   const rr_compound_graph_t *dsp_stored=rr_compound_catalog_graph(cat,"user.dsp.gst");
-   p=rr_compound_plan_build(cat,dsp_stored,error,sizeof(error));
+   p=rr_compound_subprocess_plan_build(cat,"user.dsp.gst",error,sizeof(error));
    assert(p && rr_compound_plan_node_count(p)==3 &&
           rr_compound_plan_wire_count(p)==2);
+   assert(rr_compound_plan_node(p,0)->page_type==RR_COMPOUND_PAGE_GSTREAMER);
    rr_compound_plan_free(p);
    rr_compound_graph_t *outer=rr_compound_graph_new();
    assert(outer && rr_compound_graph_add_instance(outer,"worker","user.dsp.gst"));
@@ -264,7 +264,11 @@ int main(void) {
           rr_compound_plan_wire_count(p)==2);
    const rr_compound_plan_node_t *host=find(p,"worker");
    assert(host && !strcmp(host->provider,"gst-host") &&
-          !strcmp(host->plugin_id,"user.dsp.gst"));
+          !strcmp(host->plugin_id,"user.dsp.gst") &&
+          host->page_type==RR_COMPOUND_PAGE_GSTREAMER &&
+          host->definition_revision==1);
+   assert(!rr_compound_subprocess_plan_build(cat,"user.rx.wrap",
+                                            error,sizeof(error)));
    assert(!find(p,"worker/gain") && !find(p,"worker/in"));
    const rr_compound_plan_wire_t *entry=rr_compound_plan_wire(p,0);
    assert(entry && !strcmp(entry->target,"worker") &&
