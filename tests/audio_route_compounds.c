@@ -65,5 +65,61 @@ int main(void) {
    assert(read->trunks[pair].page[1]==child); /* enclosing B stays put */
    assert(read->trunks[nested].page[1]==grandchild);
    g_free(saved);g_free(read);g_free(doc);
+
+   /* Old beta layouts contained two hidden physical-device slots. Loading
+    * them must preserve all twelve real block coordinates without keeping
+    * either obsolete block or its 14-slot indices. */
+   rr_audio_route_document_t *layout=g_new0(rr_audio_route_document_t,1);
+   rr_audio_route_document_init(layout);
+   const char *uuid="a1234567-1234-1234-1234-123456789abc";
+   rr_audio_route_rig_t *rig=rr_audio_route_document_ensure(layout,uuid);
+   assert(rig);
+   for (unsigned i=0;i<RR_AUDIO_ROUTE_RIG_BLOCKS;i++) {
+      rig->placed[i]=true;rig->x[i]=100.+i*10.;rig->y[i]=200.+i*10.;
+   }
+   char *v7=rr_audio_route_document_format(layout);
+   assert(v7);
+   GKeyFile *legacy=g_key_file_new();
+   assert(g_key_file_load_from_data(legacy,v7,-1,G_KEY_FILE_NONE,NULL));
+   g_key_file_set_integer(legacy,"audio-routing","version",6);
+   char group[80];
+   g_snprintf(group,sizeof(group),"rig.%s",uuid);
+   for (unsigned i=0;i<14;i++) {
+      char xkey[24],ykey[24];
+      g_snprintf(xkey,sizeof(xkey),"x%u",i);
+      g_snprintf(ykey,sizeof(ykey),"y%u",i);
+      g_key_file_remove_key(legacy,group,xkey,NULL);
+      g_key_file_remove_key(legacy,group,ykey,NULL);
+   }
+   static const unsigned old_slots[RR_AUDIO_ROUTE_RIG_BLOCKS]=
+      {0,2,3,4,5,6,7,8,9,10,11,12};
+   for (unsigned i=0;i<RR_AUDIO_ROUTE_RIG_BLOCKS;i++) {
+      char xkey[24],ykey[24];
+      g_snprintf(xkey,sizeof(xkey),"x%u",old_slots[i]);
+      g_snprintf(ykey,sizeof(ykey),"y%u",old_slots[i]);
+      g_key_file_set_double(legacy,group,xkey,rig->x[i]);
+      g_key_file_set_double(legacy,group,ykey,rig->y[i]);
+   }
+   g_key_file_set_double(legacy,group,"x1",999.);
+   g_key_file_set_double(legacy,group,"y1",999.);
+   g_key_file_set_double(legacy,group,"x13",999.);
+   g_key_file_set_double(legacy,group,"y13",999.);
+   gchar *old_text=g_key_file_to_data(legacy,NULL,NULL);
+   rr_audio_route_document_t *converted=g_new0(rr_audio_route_document_t,1);
+   assert(rr_audio_route_document_parse(old_text,converted,reason,sizeof(reason)));
+   for (unsigned i=0;i<RR_AUDIO_ROUTE_RIG_BLOCKS;i++) {
+      assert(converted->rigs[0].placed[i]);
+      assert(converted->rigs[0].x[i]==100.+i*10.);
+      assert(converted->rigs[0].y[i]==200.+i*10.);
+   }
+   char *roundtrip=rr_audio_route_document_format(converted);
+   assert(roundtrip);
+   GKeyFile *serialized=g_key_file_new();
+   assert(g_key_file_load_from_data(serialized,roundtrip,-1,G_KEY_FILE_NONE,NULL));
+   assert(g_key_file_get_integer(serialized,"audio-routing","version",NULL)==7);
+   assert(!g_key_file_has_key(serialized,group,"x12",NULL));
+   assert(!g_key_file_has_key(serialized,group,"x13",NULL));
+   g_key_file_unref(serialized);g_key_file_unref(legacy);
+   g_free(roundtrip);g_free(old_text);g_free(v7);g_free(converted);g_free(layout);
    return 0;
 }
