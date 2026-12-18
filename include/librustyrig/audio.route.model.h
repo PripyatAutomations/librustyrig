@@ -287,6 +287,17 @@ const char *rr_audio_route_document_compounds(const rr_audio_route_document_t *d
 bool rr_audio_route_document_addon_put(rr_audio_route_document_t *doc,
    const rr_audio_route_addon_t *node);
 bool rr_audio_route_document_addon_remove(rr_audio_route_document_t *doc, const char *id);
+/* Reusable IC block: one published definition, one distinct graph-instance
+ * identity per placement. This stages an inert node only; the authorized
+ * backend supervisor must activate a validated subprocess explicitly. */
+#define RR_AUDIO_ROUTE_IC_PLUGIN "rr-core:compound"
+bool rr_audio_route_compound_instance_add(rr_audio_route_document_t *doc,
+   const char *definition_id, unsigned parent_page, double x, double y,
+   char *instance_id, size_t instance_capacity,
+   char *error, size_t error_capacity);
+const char *rr_audio_route_compound_instance_definition(
+   const rr_audio_route_addon_t *node);
+
 bool rr_audio_route_tone_remove(rr_audio_route_document_t *doc, unsigned index);
 bool rr_audio_route_key_source_valid(const rr_audio_route_document_t *doc, const char *source);
 /* Server page IDs survive save/reload. Legacy nodes are on Page 1. */
