@@ -898,8 +898,15 @@ unsigned rr_audio_route_page_of(const rr_audio_route_document_t *doc, const char
    }
    return 1;
 }
+static bool audio_page_is_routing(const rr_audio_route_document_t *doc,unsigned page) {
+   if (!doc || !page) return false;
+   for (unsigned i=0;i<doc->page_count;i++)
+      if (doc->pages[i].id==page)
+         return doc->pages[i].type==RR_AUDIO_PAGE_ROUTING;
+   return false;
+}
 bool rr_audio_route_page_move(rr_audio_route_document_t *doc, const char *block_id, unsigned page) {
-   if (!doc || !block_id || !*block_id || strlen(block_id) >= 128 || !rr_audio_route_page_valid(doc, page)) {
+   if (!doc || !block_id || !*block_id || strlen(block_id) >= 128 || !audio_page_is_routing(doc, page)) {
       return false;
    }
    for (unsigned i = 0; i < doc->page_block_count; i++) {
@@ -920,7 +927,7 @@ bool rr_audio_route_page_move(rr_audio_route_document_t *doc, const char *block_
    return true;
 }
 bool rr_audio_route_trunk_add(rr_audio_route_document_t *doc, unsigned page, double x, double y, unsigned *index) {
-   if (!doc || !rr_audio_route_page_valid(doc, page) || doc->trunk_count >= RR_AUDIO_ROUTE_MAX_TRUNKS || !isfinite(x) || !isfinite(y) || x < 0 || y < 0 ||
+   if (!doc || !audio_page_is_routing(doc, page) || doc->trunk_count >= RR_AUDIO_ROUTE_MAX_TRUNKS || !isfinite(x) || !isfinite(y) || x < 0 || y < 0 ||
        x > 99000 || y > 99000) {
       return false;
    }
