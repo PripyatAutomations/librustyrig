@@ -5,11 +5,85 @@
 #include <librustyrig/compound.graph.h>
 #include <librustyrig/audio.processors.h>
 #include <glib.h>
+#include <gmodule.h>
 #include <stdint.h>
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* Optional host-local GStreamer plugin registry. The client and the
+ * server intentionally use the same discovery code, rather than shipping
+ * divergent GTK and rrserver element enumerations. The core never links
+ * to GStreamer; a missing provider yields zero factories. */
+size_t rr_audio_gst_factory_foreach(rr_audio_gst_factory_visit_fn visit,void *user) {
+   static const char *const sonames[]={
+#ifdef G_OS_WIN32
+      "libgstreamer-1.0-0.dll",
+#elif defined(__APPLE__)
+      "libgstreamer-1.0.0.dylib",
+#else
+      "libgstreamer-1.0.so.0",
+#endif
+      NULL
+   };
+   GModule *module=NULL;
+   for(unsigned i=0;sonames[i] && !module;i++)
+      module=g_module_open(sonames[i],G_MODULE_BIND_LAZY);
+   if(!module) return 0;
+   struct {
+      gboolean (*init_check)(int *,char ***,GError **);
+      void *(*registry_get)(void);
+      GList *(*feature_list)(void *,gsize);
+      gsize (*factory_get_type)(void);
+      const char *(*feature_name)(void *);
+      const char *(*factory_klass)(void *);
+      const char *(*factory_description)(void *);
+      const char *(*feature_plugin)(void *);
+      void (*feature_list_free)(GList *);
+   } api={0};
+#define GST_SYMBOL(field,name) do { \
+      gpointer address=NULL; \
+      if(!g_module_symbol(module,#name,&address) || !address) goto unavailable; \
+      memcpy(&api.field,&address,sizeof(api.field)); \
+   } while(0)
+   GST_SYMBOL(init_check,gst_init_check);
+   GST_SYMBOL(registry_get,gst_registry_get);
+   GST_SYMBOL(feature_list,gst_registry_get_feature_list);
+   GST_SYMBOL(factory_get_type,gst_element_factory_get_type);
+   GST_SYMBOL(feature_name,gst_plugin_feature_get_name);
+   GST_SYMBOL(factory_klass,gst_element_factory_get_klass);
+   GST_SYMBOL(factory_description,gst_element_factory_get_description);
+   GST_SYMBOL(feature_plugin,gst_plugin_feature_get_plugin_name);
+   GST_SYMBOL(feature_list_free,gst_plugin_feature_list_free);
+#undef GST_SYMBOL
+   GError *error=NULL;
+   if(!api.init_check(NULL,NULL,&error)) {
+      g_clear_error(&error);
+      goto unavailable;
+   }
+   GList *features=api.feature_list(api.registry_get(),api.factory_get_type());
+   size_t count=0;
+   for(GList *it=features;it && count<4096;it=it->next) {
+      const rr_audio_gst_factory_info_t info={
+         .factory=api.feature_name(it->data),
+         .klass=api.factory_klass(it->data),
+         .description=api.factory_description(it->data),
+         .plugin=api.feature_plugin(it->data)
+      };
+      if(!info.factory || !*info.factory) continue;
+      count++;
+      if(visit && !visit(&info,user)) break;
+   }
+   api.feature_list_free(features);
+   /* A registered Gst type must never point into an unloaded module. */
+   g_module_make_resident(module);
+   g_module_close(module);
+   return count;
+unavailable:
+   g_module_close(module);
+   return 0;
+}
 
 /* Default state is safe even when a saved graph is missing a rig. */
 static rr_audio_route_state_t disconnected_rig_state(void) {
