@@ -13,6 +13,19 @@
 typedef struct rr_compound_graph rr_compound_graph_t;
 typedef struct rr_compound_catalog rr_compound_catalog_t;
 typedef struct rr_compound_plan rr_compound_plan_t;
+/* A page is one execution domain. Graph pages can host a subprocess
+ * compound through its public interface only; neither Gst nor GR primitives
+ * are legal on ordinary routing pages. */
+typedef enum {
+   RR_COMPOUND_PAGE_GRAPH = 0,
+   RR_COMPOUND_PAGE_GSTREAMER = 1,
+   RR_COMPOUND_PAGE_GNURADIO = 2
+} rr_compound_page_type_t;
+rr_compound_page_type_t rr_compound_graph_page_type(const rr_compound_graph_t *graph);
+/* Changing page type is permitted only while its contents are compatible. */
+bool rr_compound_graph_set_page_type(rr_compound_graph_t *graph,
+                                     rr_compound_page_type_t type);
+
 
 #define RR_COMPOUND_NAME_MAX 96
 #define RR_COMPOUND_PATH_MAX 384
