@@ -150,3 +150,131 @@ char *rr_pipeline_recipe_compile(const rr_pipeline_recipe_t *recipe) {
 
    return description;
 }
+
+
+/* Pure lowering of a typed, single-island GStreamer subgraph. No pipeline
+ * starts here; the host validates element availability and activates a new
+ * worker transactionally. Stage one refuses fanout rather than inventing
+ * tee/queue or implicit conversion nodes. */
+static void graph_recipe_error(char *dst, size_t cap, const char *message) {
+   if (dst && cap) g_strlcpy(dst, message, cap);
+}
+
+static gboolean graph_recipe_token(const char *value, gboolean allow_dash) {
+   if (!value || !*value || strlen(value) > 95 ||
+       !g_ascii_isalpha(*value)) return FALSE;
+   for (const unsigned char *p = (const unsigned char *)value; *p; p++) {
+      if (!g_ascii_isalnum(*p) && *p != '_' && !(allow_dash && *p == '-'))
+         return FALSE;
+   }
+   return TRUE;
+}
+
+static gboolean graph_recipe_safe_value(const char *value) {
+   if (!value || strlen(value) > 1024 ||
+       !g_utf8_validate(value, -1, NULL)) return FALSE;
+   for (const unsigned char *p = (const unsigned char *)value; *p; p++) {
+      if (*p < 0x20 || *p == 0x7f) return FALSE;
+   }
+   return TRUE;
+}
+
+char *rr_pipeline_graph_recipe_compile(const rr_pipeline_graph_recipe_t *graph,
+                                       char *error, size_t error_capacity) {
+   if (error && error_capacity) *error = '\0';
+   if (!graph || !graph->elements || !graph->element_count ||
+       graph->element_count > 128 || (graph->edge_count && !graph->edges)) {
+      graph_recipe_error(error, error_capacity, "Invalid pipeline graph or node count");
+      return NULL;
+   }
+   const size_t n = graph->element_count;
+   if (graph->edge_count != n - 1) {
+      graph_recipe_error(error, error_capacity, "Only a connected linear pipeline is supported; branch with explicit tee in a later compiler version");
+      return NULL;
+   }
+   unsigned incoming[128] = {0}, outgoing[128] = {0}, next[128];
+   for (size_t i = 0; i < n; i++) {
+      const rr_pipeline_graph_element_t *node = &graph->elements[i];
+      next[i] = 128;
+      if (!graph_recipe_token(node->id, FALSE) ||
+          !graph_recipe_token(node->factory, TRUE) ||
+          (node->property_count && !node->properties) ||
+          node->property_count > 64 ||
+          (node->input_rate_hz && node->input_rate_hz != 16000 &&
+           node->input_rate_hz != 44100 && node->input_rate_hz != 48000) ||
+          (node->output_rate_hz && node->output_rate_hz != 16000 &&
+           node->output_rate_hz != 44100 && node->output_rate_hz != 48000)) {
+         graph_recipe_error(error, error_capacity, "Invalid node identity, factory, properties or PCM rate");
+         return NULL;
+      }
+      for (size_t j = 0; j < i; j++) {
+         if (!strcmp(node->id, graph->elements[j].id)) {
+            graph_recipe_error(error, error_capacity, "Duplicate element identity");
+            return NULL;
+         }
+      }
+      for (size_t k = 0; k < node->property_count; k++) {
+         const rr_pipeline_property_t *property = &node->properties[k];
+         if (!graph_recipe_token(property->key, TRUE) ||
+             !strcmp(property->key, "name") ||
+             !graph_recipe_safe_value(property->value)) {
+            graph_recipe_error(error, error_capacity, "Invalid property name or value");
+            return NULL;
+         }
+         for (size_t j = 0; j < k; j++) {
+            if (!strcmp(property->key, node->properties[j].key)) {
+               graph_recipe_error(error, error_capacity, "Duplicate element property");
+               return NULL;
+            }
+         }
+      }
+   }
+   for (size_t i = 0; i < graph->edge_count; i++) {
+      const rr_pipeline_graph_edge_t *edge = &graph->edges[i];
+      if (edge->source >= n || edge->target >= n ||
+          edge->source == edge->target ||
+          ++outgoing[edge->source] > 1 ||
+          ++incoming[edge->target] > 1) {
+         graph_recipe_error(error, error_capacity, "Invalid edge or unsupported fanout/fanin");
+         return NULL;
+      }
+      const rr_pipeline_graph_element_t *src = &graph->elements[edge->source];
+      const rr_pipeline_graph_element_t *dst = &graph->elements[edge->target];
+      if (src->output_rate_hz && dst->input_rate_hz &&
+          src->output_rate_hz != dst->input_rate_hz) {
+         graph_recipe_error(error, error_capacity, "PCM rate mismatch: add a typed resampler node explicitly");
+         return NULL;
+      }
+      next[edge->source] = edge->target;
+   }
+   size_t first = n, roots = 0;
+   for (size_t i = 0; i < n; i++)
+      if (!incoming[i]) { first = i; roots++; }
+   if (roots != 1) {
+      graph_recipe_error(error, error_capacity, "Disconnected or cyclic GStreamer graph");
+      return NULL;
+   }
+   GString *result = g_string_new(NULL);
+   unsigned seen[128] = {0};
+   size_t cursor = first, count = 0;
+   while (cursor < n && !seen[cursor] && count < n) {
+      const rr_pipeline_graph_element_t *node = &graph->elements[cursor];
+      seen[cursor] = 1;
+      if (count) g_string_append(result, " ! ");
+      g_string_append_printf(result, "%s name=%s", node->factory, node->id);
+      for (size_t j = 0; j < node->property_count; j++) {
+         const rr_pipeline_property_t *p = &node->properties[j];
+         char *quoted = g_strescape(p->value, NULL);
+         g_string_append_printf(result, " %s=\"%s\"", p->key, quoted);
+         g_free(quoted);
+      }
+      count++;
+      cursor = next[cursor];
+   }
+   if (count != n || cursor < n) {
+      graph_recipe_error(error, error_capacity, "Disconnected or cyclic GStreamer graph");
+      g_string_free(result, TRUE);
+      return NULL;
+   }
+   return g_string_free(result, FALSE);
+}
