@@ -6,10 +6,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Logical hierarchy only: no GTK, backend, worker or security policy.
- * A definition is a reusable subgraph; an instance has its own runtime path.
- * Interface bindings are the two virtual glue blocks on the child schematic.
- * They do not create an executable node or force a subprocess boundary. */
+/* Headless, backend-typed compound graph model. A definition is reusable;
+ * each instance has its own stable runtime path. Interface bindings form the
+ * virtual glue blocks of the child schematic. Ordinary Graph compounds
+ * flatten into their parent; GStreamer/GNU Radio compounds are opaque
+ * subprocess hosts whose only externally visible endpoints are public pins.
+ * Actual worker launch and authorization belong to a separate host manager. */
 typedef struct rr_compound_graph rr_compound_graph_t;
 typedef struct rr_compound_catalog rr_compound_catalog_t;
 typedef struct rr_compound_plan rr_compound_plan_t;
