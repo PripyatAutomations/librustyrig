@@ -318,7 +318,8 @@ bool rr_compound_graph_expose(rr_compound_graph_t *g, const rr_compound_catalog_
 }
 bool rr_compound_graph_expose_property(rr_compound_graph_t *g,
    const char *external, const char *node, const char *property) {
-   if (!g || g->properties==MAX_PROPERTIES ||
+   if (!g || g->page_type != RR_COMPOUND_PAGE_GRAPH ||
+       g->properties==MAX_PROPERTIES ||
        !name_ok(external,RR_COMPOUND_NAME_MAX) ||
        !name_ok(node,RR_COMPOUND_NAME_MAX) ||
        !name_ok(property,RR_COMPOUND_NAME_MAX) || !node_find(g,node)) return false;
@@ -361,6 +362,17 @@ static bool resolve(const rr_compound_catalog_t *cat, const rr_compound_graph_t 
    }
    const definition_t *d=def_find(cat,n->definition);
    if (!d) return false;
+   if (d->graph->page_type != RR_COMPOUND_PAGE_GRAPH) {
+      /* A worker boundary is opaque. External routes land on the host
+       * instance's declared pins; they never address internal factories. */
+      uint32_t t,r; bool m;
+      if (*count==MAX_TARGETS || !port_meta(cat,g,node,port,output,&t,&r,&m))
+         return false;
+      endpoint_t *e=&targets[(*count)++];
+      put(e->path,path); put(e->port,port);
+      e->type=t; e->rate=r; e->mix=m;
+      return true;
+   }
    size_t before=*count;
    for (size_t i=0;i<d->graph->bindings;i++) {
       const binding_t *b=&d->graph->binding[i];
@@ -419,6 +431,18 @@ static bool compile_graph(compile_t *c, const rr_compound_graph_t *g, const char
          return fail(c,"compound: nesting depth exceeded");
       for (size_t j=0;j<c->depth;j++) if (!strcmp(c->stack[j],d->id))
          return fail(c,"compound: recursive definition %s",d->id);
+      if (d->graph->page_type != RR_COMPOUND_PAGE_GRAPH) {
+         /* Compile one subprocess host; its private children are compiled
+          * only by the corresponding worker backend, not this parent. */
+         if (c->plan->nodes==PLAN_NODES)
+            return fail(c,"compound: host node limit exceeded");
+         rr_compound_plan_node_t *host=&c->plan->node[c->plan->nodes++];
+         put(host->path,path);
+         put(host->plugin_id,d->id);
+         put(host->provider,d->graph->page_type==RR_COMPOUND_PAGE_GSTREAMER ?
+                            "gst-host" : "gr-host");
+         continue;
+      }
       c->stack[c->depth++]=d->id;
       bool ok=compile_graph(c,d->graph,path);
       c->depth--;
@@ -574,6 +598,7 @@ bool rr_compound_graph_collapse_selection(rr_compound_catalog_t *cat,
        def_find(cat,definition) || cat->count==MAX_DEFS ||
        node_find(*graph,instance)) return false;
    const rr_compound_graph_t *src=*graph;
+   if (src->page_type != RR_COMPOUND_PAGE_GRAPH) return false;
    bool picked[MAX_NODES]={false};
    double x=0,y=0;
    for (size_t i=0;i<count;i++) {
