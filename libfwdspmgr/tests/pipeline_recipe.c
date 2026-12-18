@@ -80,6 +80,58 @@ int main(void) {
    assert(!rr_pipeline_recipe_compile(&mac));
    mac.device = "2147483648";
    assert(!rr_pipeline_recipe_compile(&mac));
+   /* The graph compiler is independent of GTK and GStreamer runtime.
+    * Node identity and user-controlled parameters cannot inject launch
+    * syntax; malformed or ambiguous links are rejected before execution. */
+   const rr_pipeline_property_t props[] = {
+      {"volume", "0.75"}, {"name", "illegal"}
+   };
+   const rr_pipeline_graph_element_t elements[] = {
+      {.id="source", .factory="appsrc", .output_rate_hz=48000},
+      {.id="gain", .factory="volume", .properties=props, .property_count=1,
+       .input_rate_hz=48000, .output_rate_hz=48000},
+      {.id="sink", .factory="appsink", .input_rate_hz=48000}
+   };
+   const rr_pipeline_graph_edge_t edges[] = {{0,1},{1,2}};
+   rr_pipeline_graph_recipe_t graph = {
+      .elements=elements, .element_count=3, .edges=edges, .edge_count=2
+   };
+   char error[160];
+   text = rr_pipeline_graph_recipe_compile(&graph, error, sizeof(error));
+   assert(text && !*error);
+   assert(!strcmp(text,
+      "appsrc name=source ! volume name=gain volume=\\\"0.75\\\" ! appsink name=sink"));
+   g_free(text);
+   /* The array order does not determine the pipeline's execution order. */
+   const rr_pipeline_graph_edge_t reordered[] = {{1,2},{0,1}};
+   graph.edges = reordered;
+   text = rr_pipeline_graph_recipe_compile(&graph, error, sizeof(error));
+   assert(text && strstr(text, "appsrc name=source ! volume"));
+   g_free(text);
+   graph.edges = edges;
+   const rr_pipeline_graph_edge_t cyclic[] = {{0,1},{1,0}};
+   graph.edges = cyclic;
+   assert(!rr_pipeline_graph_recipe_compile(&graph, error, sizeof(error)));
+   assert(*error);
+   graph.edges = edges;
+   const rr_pipeline_graph_element_t mismatched[] = {
+      {.id="source", .factory="appsrc", .output_rate_hz=48000},
+      {.id="gain", .factory="volume", .input_rate_hz=16000, .output_rate_hz=16000},
+      {.id="sink", .factory="appsink", .input_rate_hz=16000}
+   };
+   graph.elements = mismatched;
+   assert(!rr_pipeline_graph_recipe_compile(&graph, error, sizeof(error)));
+   graph.elements = elements;
+   rr_pipeline_graph_element_t unsafe[3];
+   memcpy(unsafe, elements, sizeof(unsafe));
+   unsafe[1].id = "gain ! fakesink";
+   graph.elements = unsafe;
+   assert(!rr_pipeline_graph_recipe_compile(&graph, error, sizeof(error)));
+   unsafe[1] = elements[1];
+   unsafe[1].properties = props;
+   unsafe[1].property_count = 2; /* name is reserved */
+   assert(!rr_pipeline_graph_recipe_compile(&graph, error, sizeof(error)));
+
    g_print("pipeline recipes: PASS\n");
 
    return 0;
