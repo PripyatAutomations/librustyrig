@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <librustyrig/audio.route.model.h>
+#include <librustyrig/compound.graph.h>
 #include <glib.h>
 #include <assert.h>
 #include <string.h>
