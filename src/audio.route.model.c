@@ -65,11 +65,14 @@ size_t rr_audio_gst_factory_foreach(rr_audio_gst_factory_visit_fn visit,void *us
    GList *features=api.feature_list(api.registry_get(),api.factory_get_type());
    size_t count=0;
    for(GList *it=features;it && count<4096;it=it->next) {
+      const char *klass=api.factory_klass(it->data);
+      const char *description=api.factory_description(it->data);
+      const char *plugin=api.feature_plugin(it->data);
       const rr_audio_gst_factory_info_t info={
          .factory=api.feature_name(it->data),
-         .klass=api.factory_klass(it->data),
-         .description=api.factory_description(it->data),
-         .plugin=api.feature_plugin(it->data)
+         .klass=klass?klass:"",
+         .description=description?description:"",
+         .plugin=plugin?plugin:""
       };
       if(!info.factory || !*info.factory) continue;
       count++;
