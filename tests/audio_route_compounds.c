@@ -10,6 +10,31 @@ int main(void) {
    unsigned dedicated=0;
    assert(rr_audio_route_page_add(doc,"other","",&dedicated));
    assert(rr_audio_route_page_move(doc,"local.saved",dedicated));
+   /* Domain metadata survives v7 snapshots. The execution authority for a
+    * specialized page is not an ordinary routing/trunk block. */
+   unsigned gst_page=0,gr_page=0,lv2_page=0;
+   assert(rr_audio_route_page_add(doc,"GStreamer","",&gst_page));
+   assert(rr_audio_route_page_add(doc,"GNU Radio","",&gr_page));
+   assert(rr_audio_route_page_add(doc,"LV2","",&lv2_page));
+   doc->pages[2].type=RR_AUDIO_PAGE_GSTREAMER;
+   doc->pages[3].type=RR_AUDIO_PAGE_GNURADIO;
+   doc->pages[4].type=RR_AUDIO_PAGE_LV2;
+   assert(!rr_audio_route_page_move(doc,"local.source",gst_page));
+   assert(!rr_audio_route_page_move(doc,"local.source",gr_page));
+   assert(!rr_audio_route_page_move(doc,"local.source",lv2_page));
+   unsigned invalid_pair=0;
+   assert(!rr_audio_route_trunk_add(doc,gst_page,10.,10.,&invalid_pair));
+   char *typed=rr_audio_route_document_format(doc);
+   assert(typed);
+   rr_audio_route_document_t *typed_read=g_new0(rr_audio_route_document_t,1);
+   char typed_reason[256]={0};
+   assert(rr_audio_route_document_parse(typed,typed_read,typed_reason,sizeof(typed_reason)));
+   assert(typed_read->pages[2].type==RR_AUDIO_PAGE_GSTREAMER);
+   assert(typed_read->pages[3].type==RR_AUDIO_PAGE_GNURADIO);
+   assert(typed_read->pages[4].type==RR_AUDIO_PAGE_LV2);
+   g_free(typed_read);
+   g_free(typed);
+
    unsigned old_pair=0;
    assert(rr_audio_route_trunk_add(doc,1,300.,200.,&old_pair));
    const char *blocks[]={"local.source","local.hidden"};
@@ -23,7 +48,7 @@ int main(void) {
    rr_audio_route_document_t *undone=g_new0(rr_audio_route_document_t,1);
    assert(rr_audio_route_document_parse(baseline,undone,reason,sizeof(reason)));
    assert(undone->trunk_count==old_pair+1);
-   assert(undone->page_count==2);
+   assert(undone->page_count==5);
    g_free(undone);
    g_free(baseline);
    assert(doc->trunks[pair].compound_page==child);
