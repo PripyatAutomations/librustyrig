@@ -21,7 +21,8 @@ typedef struct rr_compound_plan rr_compound_plan_t;
 typedef enum {
    RR_COMPOUND_PAGE_GRAPH = 0,
    RR_COMPOUND_PAGE_GSTREAMER = 1,
-   RR_COMPOUND_PAGE_GNURADIO = 2
+   RR_COMPOUND_PAGE_GNURADIO = 2,
+   RR_COMPOUND_PAGE_LV2 = 3
 } rr_compound_page_type_t;
 rr_compound_page_type_t rr_compound_graph_page_type(const rr_compound_graph_t *graph);
 /* Changing page type is permitted only while its contents are compatible. */
