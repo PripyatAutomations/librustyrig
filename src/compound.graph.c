@@ -142,7 +142,8 @@ rr_compound_page_type_t rr_compound_graph_page_type(const rr_compound_graph_t *g
 }
 bool rr_compound_graph_set_page_type(rr_compound_graph_t *g,
                                      rr_compound_page_type_t type) {
-   if (!g || type > RR_COMPOUND_PAGE_GNURADIO) return false;
+   if (!g || (int)type < RR_COMPOUND_PAGE_GRAPH ||
+       type > RR_COMPOUND_PAGE_GNURADIO) return false;
    /* Never turn a live mixed graph into a DSP subprocess by relabeling it.
     * A specialized page's primitive inventory is exclusively its provider. */
    if (type != RR_COMPOUND_PAGE_GRAPH)
