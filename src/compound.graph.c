@@ -993,6 +993,13 @@ rr_compound_catalog_t *rr_compound_catalog_parse(const char *text,
       rr_compound_graph_free(root);
       if (!plan) goto bad;
       rr_compound_plan_free(plan);
+      if (cat->defs[i].graph->page_type != RR_COMPOUND_PAGE_GRAPH) {
+         /* A host in the parent graph is deliberately opaque. Revalidate
+          * its private worker graph during import, not just at publish. */
+         plan=rr_compound_subprocess_plan_build(cat,cat->defs[i].id,error,capacity);
+         if (!plan) goto bad;
+         rr_compound_plan_free(plan);
+      }
    }
    g_key_file_unref(kf);
    return cat;
