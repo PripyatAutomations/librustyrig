@@ -36,6 +36,8 @@ typedef struct {
    char plugin_id[160];
    char provider[64];             /* e.g. rr-core, gr, lv2 */
    unsigned island;               /* maximal connected same-provider component */
+   rr_compound_page_type_t page_type; /* native domain or opaque worker kind */
+   uint64_t definition_revision;     /* 0 for ordinary primitives */
 } rr_compound_plan_node_t;
 
 typedef struct {
@@ -174,6 +176,12 @@ bool rr_compound_graph_collapse_selection(rr_compound_catalog_t *catalog,
 rr_compound_plan_t *rr_compound_plan_build(const rr_compound_catalog_t *catalog,
    const rr_compound_graph_t *root, char *error, size_t error_capacity);
 void rr_compound_plan_free(rr_compound_plan_t *plan);
+/* Compile private nodes of a specialized definition for its own subprocess.
+ * Ordinary graph pages are not executable worker plans. The parent plan
+ * contains only the opaque host, never these private node identities. */
+rr_compound_plan_t *rr_compound_subprocess_plan_build(
+   const rr_compound_catalog_t *catalog, const char *definition,
+   char *error, size_t capacity);
 size_t rr_compound_plan_node_count(const rr_compound_plan_t *plan);
 size_t rr_compound_plan_wire_count(const rr_compound_plan_t *plan);
 size_t rr_compound_plan_island_count(const rr_compound_plan_t *plan);
