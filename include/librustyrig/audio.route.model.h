@@ -160,9 +160,19 @@ typedef struct {
  * graph; page membership never grants a physical routing privilege. */
 #define RR_AUDIO_ROUTE_MAX_PAGES 64u
 #define RR_AUDIO_ROUTE_MAX_PAGE_BLOCKS 512u
+/* Backend domain belongs to the page, not to its display name. Existing
+ * routing pages deserialize as ROUTING. Specialized pages cannot receive
+ * ordinary routing primitives. */
+typedef enum {
+   RR_AUDIO_PAGE_ROUTING = 0,
+   RR_AUDIO_PAGE_GSTREAMER = 1,
+   RR_AUDIO_PAGE_GNURADIO = 2,
+   RR_AUDIO_PAGE_LV2 = 3
+} rr_audio_page_type_t;
 typedef struct {
    unsigned id;
    char title[80], description[256];
+   rr_audio_page_type_t type;
 } rr_audio_route_page_t;
 typedef struct {
    char block_id[128];
