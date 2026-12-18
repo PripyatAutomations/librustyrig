@@ -3397,6 +3397,26 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
    for (unsigned i = 0; ok && i < staged->rig_count; i++) {
       ok = rr_audio_route_key_source_valid(staged, staged->rigs[i].key_source);
    }
+   /* Catalog references are resolved only after the full snapshot has
+    * been parsed: GKeyFile section order does not guarantee that the
+    * compound catalog precedes each addon.N definition reference. */
+   if(ok && staged->addon_count) {
+      rr_compound_catalog_t *catalog=staged->compound_catalog[0] ?
+         rr_compound_catalog_parse(staged->compound_catalog,error,error_size):NULL;
+      for(unsigned i=0;i<staged->addon_count;i++) {
+         const rr_audio_route_addon_t *node=&staged->addons[i];
+         if(strcmp(node->plugin_id,RR_AUDIO_ROUTE_IC_PLUGIN)) continue;
+         const char *id=rr_audio_route_compound_instance_definition(node);
+         if(!id || !catalog || !rr_compound_catalog_graph(catalog,id)) {
+            if(error && error_size)
+               g_snprintf(error,error_size,
+                  "IC %s references a missing or invalid compound definition",node->id);
+            ok=false;
+            break;
+         }
+      }
+      rr_compound_catalog_free(catalog);
+   }
    if (ok) {
       *out = *staged;
    }
