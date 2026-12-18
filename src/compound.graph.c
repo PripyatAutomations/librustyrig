@@ -135,6 +135,7 @@ static bool compound_provider_allowed(rr_compound_page_type_t type,
       return strcmp(provider,"gst") && strcmp(provider,"gr");
    if (type == RR_COMPOUND_PAGE_GSTREAMER) return !strcmp(provider,"gst");
    if (type == RR_COMPOUND_PAGE_GNURADIO) return !strcmp(provider,"gr");
+   if (type == RR_COMPOUND_PAGE_LV2) return !strcmp(provider,"lv2");
    return false;
 }
 rr_compound_page_type_t rr_compound_graph_page_type(const rr_compound_graph_t *g) {
@@ -143,7 +144,7 @@ rr_compound_page_type_t rr_compound_graph_page_type(const rr_compound_graph_t *g
 bool rr_compound_graph_set_page_type(rr_compound_graph_t *g,
                                      rr_compound_page_type_t type) {
    if (!g || (int)type < RR_COMPOUND_PAGE_GRAPH ||
-       type > RR_COMPOUND_PAGE_GNURADIO) return false;
+       type > RR_COMPOUND_PAGE_LV2) return false;
    /* Never turn a live mixed graph into a DSP subprocess by relabeling it.
     * A specialized page's primitive inventory is exclusively its provider. */
    if (type != RR_COMPOUND_PAGE_GRAPH)
@@ -441,7 +442,8 @@ static bool compile_graph(compile_t *c, const rr_compound_graph_t *g, const char
          put(host->path,path);
          put(host->plugin_id,d->id);
          put(host->provider,d->graph->page_type==RR_COMPOUND_PAGE_GSTREAMER ?
-                            "gst-host" : "gr-host");
+                            "gst-host" : d->graph->page_type==RR_COMPOUND_PAGE_GNURADIO ?
+                            "gr-host" : "lv2-host");
          host->page_type=d->graph->page_type;
          host->definition_revision=d->revision;
          continue;
@@ -905,7 +907,7 @@ rr_compound_catalog_t *rr_compound_catalog_parse(const char *text,
        * New catalogs persist the domain as part of the revisioned definition. */
       if (g_key_file_has_key(kf,group,"page-type",NULL)) {
          if (!codec_uint(kf,group,"page-type",&value,
-                         RR_COMPOUND_PAGE_GNURADIO)) goto bad;
+                         RR_COMPOUND_PAGE_LV2)) goto bad;
          g->page_type=(rr_compound_page_type_t)value;
       }
 #define READ_COUNT(member, limit) \
