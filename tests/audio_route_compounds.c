@@ -24,6 +24,35 @@ int main(void) {
    assert(!rr_audio_route_page_move(doc,"local.source",lv2_page));
    unsigned invalid_pair=0;
    assert(!rr_audio_route_trunk_add(doc,gst_page,10.,10.,&invalid_pair));
+   /* Publish once, insert twice: the serialized ICs must retain unique
+    * instance identities while sharing the same versioned definition. */
+   rr_compound_catalog_t *catalog=rr_compound_catalog_new();
+   assert(catalog);
+   rr_compound_graph_t *processor=rr_compound_graph_new();
+   assert(processor);
+   assert(rr_compound_graph_set_page_type(processor,RR_COMPOUND_PAGE_GSTREAMER));
+   assert(rr_compound_graph_add_native(processor,"gain","volume","gst"));
+   char ic_error[256]={0};
+   assert(rr_compound_catalog_publish(catalog,"user.fx.gain",1,processor,
+      ic_error,sizeof(ic_error)));
+   char *serialized_catalog=rr_compound_catalog_format(catalog);
+   assert(serialized_catalog);
+   assert(rr_audio_route_document_compounds_put(doc,serialized_catalog,
+      ic_error,sizeof(ic_error)));
+   char first_ic[96]={0},second_ic[96]={0};
+   assert(rr_audio_route_compound_instance_add(doc,"user.fx.gain",1,
+      100.,100.,first_ic,sizeof(first_ic),ic_error,sizeof(ic_error)));
+   assert(rr_audio_route_compound_instance_add(doc,"user.fx.gain",1,
+      400.,100.,second_ic,sizeof(second_ic),ic_error,sizeof(ic_error)));
+   assert(strcmp(first_ic,second_ic));
+   assert(doc->addon_count==2);
+   assert(!strcmp(rr_audio_route_compound_instance_definition(&doc->addons[0]),
+      "user.fx.gain"));
+   assert(!rr_audio_route_compound_instance_add(doc,"user.fx.gain",gst_page,
+      20.,20.,NULL,0,ic_error,sizeof(ic_error)));
+   assert(!rr_audio_route_document_compounds_put(doc,"",ic_error,sizeof(ic_error)));
+   rr_compound_catalog_text_free(serialized_catalog);
+   rr_compound_catalog_free(catalog);
    char *typed=rr_audio_route_document_format(doc);
    assert(typed);
    rr_audio_route_document_t *typed_read=g_new0(rr_audio_route_document_t,1);
@@ -32,6 +61,10 @@ int main(void) {
    assert(typed_read->pages[2].type==RR_AUDIO_PAGE_GSTREAMER);
    assert(typed_read->pages[3].type==RR_AUDIO_PAGE_GNURADIO);
    assert(typed_read->pages[4].type==RR_AUDIO_PAGE_LV2);
+   assert(typed_read->addon_count==2);
+   assert(strcmp(typed_read->addons[0].id,typed_read->addons[1].id));
+   assert(!strcmp(rr_audio_route_compound_instance_definition(
+      &typed_read->addons[1]),"user.fx.gain"));
    g_free(typed_read);
    g_free(typed);
 
