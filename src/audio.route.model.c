@@ -2264,6 +2264,11 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
       error[0] = 0;
    }
    if (!out || !text || !*text || strlen(text) > 524288) {
+      if (error && error_size)
+         g_snprintf(error,error_size,"Invalid PCM graph (%s)",
+            !out ? "missing parse destination" :
+            !text || !*text ? "empty routing payload" :
+            "routing payload exceeds 524288 bytes");
       return false;
    }
    GKeyFile *kf = g_key_file_new();
