@@ -647,7 +647,7 @@ int main(void) {
    assert(rr_audio_engine_input_gain(engine, "mixer.high", 0, -6.));
    rr_audio_engine_reset_all(engine);
    assert(!l->count && !h->count && !l->received && !h->received);
-   assert(l->route == 'M' && h->route == 'L');
+   assert(l->route == 'S' && h->route == 'L');
    assert(fabs(rr_audio_engine_input_gain_get(engine, "mixer.high", 0) - (-6.)) < .001);
    rr_audio_engine_free(engine);
 
