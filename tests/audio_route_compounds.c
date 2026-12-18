@@ -4,7 +4,19 @@
 #include <glib.h>
 #include <assert.h>
 #include <string.h>
+/* Optional GStreamer discovery must stay headless and tolerate a host
+ * without libgstreamer. Returned borrowed fields are valid in callback. */
+static bool gst_inventory_probe(const rr_audio_gst_factory_info_t *info,void *user) {
+   unsigned *count=user;
+   assert(info && info->factory && *info->factory);
+   assert(info->klass && info->description && info->plugin);
+   ++*count;
+   return *count<3;
+}
 int main(void) {
+   unsigned factories=0;
+   size_t scanned=rr_audio_gst_factory_foreach(gst_inventory_probe,&factories);
+   assert(scanned==factories && factories<=3);
    rr_audio_route_document_t *doc=g_new0(rr_audio_route_document_t,1);
    rr_audio_route_document_init(doc);
    assert(rr_audio_route_page_move(doc,"local.source",1));
