@@ -79,6 +79,40 @@ Tests check that repeated insertions retain separate stable IDs and that
 the server preflight accepts their shared definition while rejecting
 dangling references.
 
+### Initial live GStreamer IC worker (December 18, 2026)
+
+The server now reconciles active GStreamer IC host manifests to **real
+instance-owned fwdsp processor children**. Eligible definitions must expose
+exactly one input and one output of typed audio signal 3, at 16 kHz,
+44.1 kHz, or 48 kHz (or unconstrained, which defaults to 16 kHz).
+The private GStreamer schematic must be one linear, connected, native
+`gst:` chain; its public input binding must target the first element and
+its public output binding must originate from the last element.
+The existing pipeline recipe compiler validates the native chain before
+the fwdsp manager launches it with private appsrc/appsink boundaries.
+
+Each IC gets a separate `proc.ic.N` subprocess, or a deterministic
+`proc.ic_<digest>` name for nested instance paths that cannot be used as
+literal worker IDs. Reconciliation runs outside PCM callback locks after
+each graph publication and periodically checks the worker PID inventory
+for unexpected exits. Revision changes replace modified children; deleting
+an IC stops only its child. Shutdown stops all server-owned IC children.
+
+**Current safety boundary:** Worker output is intentionally discarded
+until normal patchbay wiring can bind the exposed typed ports. The worker
+may be running, but the external IC pins are **not connected** and do not
+carry audio or control signals; no implicit radio, speaker, PTT or TX
+authorization exists. GNU Radio and LV2 worker launch are not enabled by
+this initial GStreamer-only path. Remote editor does not yet subscribe
+to per-worker health; inspect the server's `ic.worker` and `fwdsp` logs.
+
+For a first process-lifetime smoke test, publish a GStreamer compound
+with a single `volume` or `identity` element, expose its `sink` and
+`src` ports as typed audio pins, insert two ICs under **Remote →
+Special → Compound Block (IC)** and Apply. You should see distinct
+`proc.ic.N` children; removing one IC should stop only that instance.
+This tests instance lifecycle, **not** audible signal routing.
+
 ### Server instance-host lifecycle groundwork
 
 The active rrserver routing revision now owns one immutable, validated
