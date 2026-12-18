@@ -64,8 +64,33 @@ int main(void) {
    assert(rr_compound_graph_add_native(domain,"filter","gr:filter","gr"));
    assert(!rr_compound_graph_add_native(domain,"gst0","gst:volume","gst"));
    rr_compound_graph_free(domain);
+   domain=rr_compound_graph_new();
+   assert(domain && rr_compound_graph_set_page_type(domain,RR_COMPOUND_PAGE_LV2));
+   assert(rr_compound_graph_add_native(domain,"plugin","urn:example:effect","lv2"));
+   assert(!rr_compound_graph_add_native(domain,"gst0","gst:volume","gst"));
+   assert(!rr_compound_graph_set_page_type(domain,RR_COMPOUND_PAGE_GSTREAMER));
+   rr_compound_graph_free(domain);
    rr_compound_catalog_t *cat=rr_compound_catalog_new();
    assert(cat);
+   /* A specialized definition is reusable, but each insertion is a
+    * separate opaque worker host with its own instance-qualified path.
+    * Merely sharing the definition does not merge process state. */
+   rr_compound_graph_t *gstdef=rr_compound_graph_new();
+   assert(gstdef && rr_compound_graph_set_page_type(gstdef,RR_COMPOUND_PAGE_GSTREAMER));
+   assert(rr_compound_graph_add_native(gstdef,"gain","volume","gst"));
+   assert(rr_compound_catalog_publish(cat,"user.fx.gain",1,gstdef,error,sizeof(error)));
+   rr_compound_graph_t *two_hosts=rr_compound_graph_new();
+   assert(two_hosts && rr_compound_graph_add_instance(two_hosts,"instance0","user.fx.gain"));
+   assert(rr_compound_graph_add_instance(two_hosts,"instance1","user.fx.gain"));
+   rr_compound_plan_t *hosts=rr_compound_plan_build(cat,two_hosts,error,sizeof(error));
+   assert(hosts && rr_compound_plan_node_count(hosts)==2);
+   const rr_compound_plan_node_t *host0=rr_compound_plan_node(hosts,0);
+   const rr_compound_plan_node_t *host1=rr_compound_plan_node(hosts,1);
+   assert(host0 && host1 && strcmp(host0->path,host1->path));
+   assert(!strcmp(host0->provider,"gst-host") && !strcmp(host1->provider,"gst-host"));
+   assert(host0->definition_revision==1 && host1->definition_revision==1);
+   rr_compound_plan_free(hosts);
+   rr_compound_graph_free(two_hosts);
    assert(rr_compound_catalog_publish(cat,"user.rx.ssb",1,receiver(cat),error,sizeof(error)));
    assert(rr_compound_catalog_revision(cat,"user.rx.ssb")==1);
    assert(rr_compound_catalog_publish(cat,"user.rx.wrap",1,front(cat),error,sizeof(error)));
