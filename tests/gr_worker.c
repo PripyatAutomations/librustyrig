@@ -62,7 +62,9 @@ int main(void) {
    assert(rr_compound_graph_connect(graph,cat,"filter","out","am","in"));
    assert(rr_compound_graph_expose(graph,cat,"iq",false,"filter","in"));
    assert(rr_compound_graph_expose(graph,cat,"audio",true,"am","out"));
-   rr_compound_plan_t *plan=rr_compound_plan_build(cat,graph,err,sizeof(err));
+   /* Publish the typed page and compile through the worker-domain API. */
+   assert(rr_compound_catalog_publish(cat,"user.gr.am",1,graph,err,sizeof(err)));
+   rr_compound_plan_t *plan=rr_compound_subprocess_plan_build(cat,"user.gr.am",err,sizeof(err));
    assert(plan);
    unsigned id=0;
    bool found=false;
@@ -117,7 +119,7 @@ int main(void) {
    rr_gr_island_free(island);
    assert(!rr_gr_island_extract(plan,999999u,err,sizeof(err)));
    rr_compound_plan_free(plan);
-   rr_compound_graph_free(graph);
+   /* Publish transfers graph ownership to the catalog. */
    rr_compound_catalog_free(cat);
    puts("PASS: typed GNU Radio page/island, manifest validation and LE worker frames");
    return 0;
