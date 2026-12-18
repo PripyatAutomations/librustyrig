@@ -911,6 +911,12 @@ void rr_pcm_resampler_free(rr_pcm_resampler_t *r) {
       g_free(r);
    }
 }
+void rr_pcm_resampler_reset(rr_pcm_resampler_t *r) {
+   if (!r)
+      return;
+   memset(&r->state, 0, sizeof(r->state));
+   r->finished = false;
+}
 size_t rr_pcm_resampler_output_bound(const rr_pcm_resampler_t *r, size_t frames) {
    if (!r || frames > (SIZE_MAX - r->source_rate) / r->destination_rate) {
       return 0;
