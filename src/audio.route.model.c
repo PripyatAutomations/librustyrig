@@ -362,7 +362,19 @@ rr_audio_graph_t *rr_audio_route_document_pcm_graph(const rr_audio_route_documen
    bool ok = template != NULL;
    for (unsigned i = 0; ok && i < doc->rig_count; i++) {
       const rr_audio_route_rig_t *rig = &doc->rigs[i];
-      rr_audio_graph_t *part = rr_audio_route_fabric_create_rate(&rig->state, hq_rate);
+      /* The executor graph must agree with the user-visible patchbay:
+       * no rig-owned capture/playback route exists without an explicit
+       * physical-card connection. Old per-rig flags cannot synthesize one. */
+      rr_audio_route_state_t state = rig->state;
+      state.capture_to_rx = false;
+      state.playback_to_device = false;
+      for (unsigned e = 0; e < doc->capture_edge_count; e++)
+         if (!g_ascii_strcasecmp(doc->capture_edges[e].rig_uuid, rig->uuid))
+            state.capture_to_rx = true;
+      for (unsigned e = 0; e < doc->sink_edge_count; e++)
+         if (!g_ascii_strcasecmp(doc->sink_edges[e].rig_uuid, rig->uuid))
+            state.playback_to_device = true;
+      rr_audio_graph_t *part = rr_audio_route_fabric_create_rate(&state, hq_rate);
       ok = part && rr_audio_graph_snapshot(part, template) &&
            rr_audio_graph_append_pcm_snapshot(combined, template, rig->uuid);
       rr_audio_graph_free(part);
