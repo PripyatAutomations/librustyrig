@@ -119,6 +119,18 @@ int main(void) {
    assert(g_key_file_get_integer(serialized,"audio-routing","version",NULL)==7);
    assert(!g_key_file_has_key(serialized,group,"x12",NULL));
    assert(!g_key_file_has_key(serialized,group,"x13",NULL));
+   /* A section-overflow error must report the actual limit, not the
+    * misleading generic "header or syntax" message. */
+   GString *oversized = g_string_new(v7);
+   for (unsigned i = 0; i < 3500; ++i)
+      g_string_append_printf(oversized, "[extra.%u]\\nvalue=1\\n", i);
+   char overflow_error[256] = {0};
+   rr_audio_route_document_t *overflow_doc = g_new0(rr_audio_route_document_t, 1);
+   assert(!rr_audio_route_document_parse(oversized->str, overflow_doc,
+                                          overflow_error, sizeof(overflow_error)));
+   assert(strstr(overflow_error, "section capacity"));
+   g_free(overflow_doc);
+   g_string_free(oversized, TRUE);
    g_key_file_unref(serialized);g_key_file_unref(legacy);
    g_free(roundtrip);g_free(old_text);g_free(v7);g_free(converted);g_free(layout);
    return 0;
