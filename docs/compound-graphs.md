@@ -79,6 +79,26 @@ Tests check that repeated insertions retain separate stable IDs and that
 the server preflight accepts their shared definition while rejecting
 dangling references.
 
+### Server instance-host lifecycle groundwork
+
+The active rrserver routing revision now owns one immutable, validated
+compound execution plan, published atomically with the rate-checked PCM
+graph under the existing route lock. Its `rrserver_audio_routing_ic_hosts()`
+snapshot returns copied instance paths, provider IDs, definition IDs,
+definition revisions and page domains. Inserting two instances of the
+same GStreamer definition yields two different `gst-host` entries;
+removing the ICs in a later revision retires those entries. Failed graph
+publication preserves the previous plan. This is a **prepared host
+manifest**, not a worker process table or an activation claim.
+
+The following worker work must consume that manifest on the server's
+manager thread: compare instance path and definition revision, start an
+isolated fwdsp or GNU Radio worker for each changed host, await readiness,
+bind only explicitly wired public typed ports, atomically switch valid
+PCM connections, and stop superseded instances after drain. A failed
+worker must not inherit a different IC's state or any implicit TX/PTT
+permission.
+
 **Not finished:** Local editor IC insertion, typed wiring from the IC's public
 interface to existing PCM/control pins, per-instance worker supervision and
 activation, provider registry enumeration on specialized pages, and worker
