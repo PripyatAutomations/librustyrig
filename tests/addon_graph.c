@@ -46,6 +46,10 @@ int main(void) {
    rr_compound_catalog_t *catalog=rr_compound_catalog_new();
    rr_compound_graph_t *inner=rr_compound_graph_new();
    assert(catalog && inner);
+   /* GNU Radio primitives must reside on an explicitly typed worker page,
+    * even when their definitions are stored in a server routing snapshot. */
+   assert(!rr_compound_graph_add_native(inner,"filter","gr:low_pass","gr"));
+   assert(rr_compound_graph_set_page_type(inner,RR_COMPOUND_PAGE_GNURADIO));
    assert(rr_compound_graph_add_native(inner,"filter","gr:low_pass","gr"));
    assert(rr_compound_graph_add_port(inner,"filter","iq_in",7,48000,false,false));
    assert(rr_compound_graph_add_port(inner,"filter","iq_out",7,48000,true,false));
