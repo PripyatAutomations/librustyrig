@@ -641,6 +641,14 @@ int main(void) {
    unsigned index = (unsigned)((h->head + 900) % AUDIO_CAPACITY);
    assert(h->samples[2 * index] > 2200 && h->samples[2 * index] < 2600);
    assert(h->samples[2 * index + 1] < -450 && h->samples[2 * index + 1] > -750);
+   /* A graph edit flushes every mixer source and FIR history without
+    * altering the registered route or its input trims. */
+   assert(rr_audio_engine_route(engine, "mixer.high", 'L'));
+   assert(rr_audio_engine_input_gain(engine, "mixer.high", 0, -6.));
+   rr_audio_engine_reset_all(engine);
+   assert(!l->count && !h->count && !l->received && !h->received);
+   assert(l->route == 'M' && h->route == 'L');
+   assert(fabs(rr_audio_engine_input_gain_get(engine, "mixer.high", 0) - (-6.)) < .001);
    rr_audio_engine_free(engine);
 
    puts("PASS: native 16k, 44.1/48k stereo, independent gains, bandlimited resampling, EOF");
