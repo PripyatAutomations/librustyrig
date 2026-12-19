@@ -13,6 +13,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path.cwd()
 ENV = dict(os.environ, LD_LIBRARY_PATH=str(ROOT) +
@@ -66,12 +67,29 @@ def run_worker(cfg, codec, role, data):
         command.append("-t")
     else:
         command.append("-H")
-    result = subprocess.run(command, input=data, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, timeout=25, env=ENV)
-    log = result.stderr.decode(errors="replace")
-    assert result.returncode == 0 and SENTINEL not in log and "CRITICAL" not in log, (
-        codec, role, result.returncode, log)
-    frames = unpack(result.stdout)
+    proc = subprocess.Popen(command, stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            env=ENV)
+    try:
+        # Feeding appsrc without a media clock can overwhelm the codec's
+        # deliberately tiny leaky queues and make the test pass despite
+        # discarding most of a channel. Preserve 20 ms pacing.
+        chunks = unpack(data)
+        for chunk in chunks:
+            proc.stdin.write(len(chunk).to_bytes(4, "big") + chunk)
+            proc.stdin.flush()
+            time.sleep(.02)
+        proc.stdin.close()
+        proc.stdin = None
+        output, errors = proc.communicate(timeout=25)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    log = errors.decode(errors="replace")
+    assert proc.returncode == 0 and SENTINEL not in log and "CRITICAL" not in log, (
+        codec, role, proc.returncode, log)
+    frames = unpack(output)
     assert frames, (codec, role, "no worker output", log)
     return frames
 
