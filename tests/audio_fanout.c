@@ -7,6 +7,25 @@
 #include <math.h>
 #include <string.h>
 
+typedef struct {
+   volatile gint mask;
+   volatile gint callbacks;
+} channel_sink_t;
+static void observe_channels(const int16_t *pcm, size_t frames,
+                             unsigned mask, void *user) {
+   channel_sink_t *sink = user;
+   assert(pcm && frames == 320);
+   g_atomic_int_set(&sink->mask, (gint)mask);
+   g_atomic_int_inc(&sink->callbacks);
+}
+static void wait_for_channels(channel_sink_t *sink, unsigned mask) {
+   for (unsigned attempts = 0; attempts < 75; attempts++) {
+      if ((unsigned)g_atomic_int_get(&sink->mask) == mask)
+         return;
+      g_usleep(20000);
+   }
+   assert((unsigned)g_atomic_int_get(&sink->mask) == mask);
+}
 static rr_audio_engine_t *make_sink(unsigned output_rate) {
    rr_audio_engine_t *engine = rr_audio_engine_new_rate(output_rate, NULL, NULL);
    assert(engine);
@@ -175,6 +194,33 @@ int main(void) {
    assert(left_state.source.sample_rate_hz == 44100 && left_state.resampling);
    assert(right_state.source.sample_rate_hz == 44100 && right_state.resampling);
    rr_audio_engine_free(stereo_effect);
+   /* Codec boundaries receive actual contributing lane topology, not a
+    * signal-amplitude guess. Routing a mono producer to only R must never
+    * be mistaken for silence on L. */
+   {
+      channel_sink_t sink = {0};
+      rr_audio_engine_t *transport = rr_audio_engine_new_rate_channels(
+         16000, observe_channels, &sink);
+      assert(transport);
+      assert(rr_audio_engine_add_stream_format(transport, "tx", &native16));
+      assert(rr_audio_engine_route(transport, "tx", 'L'));
+      assert(rr_audio_engine_start(transport));
+      for (unsigned i = 0; i < 5; i++)
+         assert(rr_audio_engine_push_pcm(transport, "tx", block, 320));
+      wait_for_channels(&sink, 1);
+      assert(rr_audio_engine_route(transport, "tx", 'R'));
+      g_atomic_int_set(&sink.mask, 0);
+      for (unsigned i = 0; i < 5; i++)
+         assert(rr_audio_engine_push_pcm(transport, "tx", block, 320));
+      wait_for_channels(&sink, 2);
+      assert(rr_audio_engine_route(transport, "tx", 'S'));
+      g_atomic_int_set(&sink.mask, 0);
+      for (unsigned i = 0; i < 5; i++)
+         assert(rr_audio_engine_push_pcm(transport, "tx", block, 320));
+      wait_for_channels(&sink, 3);
+      rr_audio_engine_stop(transport);
+      rr_audio_engine_free(transport);
+   }
    /* Transport framing selects physical lanes, not a stereo average. */
    {
       const int16_t stereo[] = {1000, -3000, 2000, -4000};
