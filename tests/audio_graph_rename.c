@@ -29,5 +29,38 @@ int main(void) {
    assert(!strcmp(snapshot.nodes[snapshot.links[0].dst].id, "local.mix.rx.lq"));
    assert(!strcmp(snapshot.nodes[snapshot.links[1].dst].id, "local.dsp0.speaker.hq"));
    rr_audio_graph_free(g);
+
+   /* L and R are two independent cables, even with identical endpoints. */
+   g = rr_audio_graph_new();
+   assert(g);
+   assert(rr_audio_graph_add_node(g, "source", RR_AG_SOURCE));
+   assert(rr_audio_graph_add_node(g, "mixer", RR_AG_MIXER));
+   assert(rr_audio_graph_add_port_link(g, "source", "mixer", RR_AG_NORMAL,
+                                       RR_AG_CHANNEL_LEFT, RR_AG_CHANNEL_LEFT));
+   assert(rr_audio_graph_add_port_link(g, "source", "mixer", RR_AG_NORMAL,
+                                       RR_AG_CHANNEL_RIGHT, RR_AG_CHANNEL_RIGHT));
+   assert(!rr_audio_graph_add_port_link(g, "source", "mixer", RR_AG_NORMAL,
+                                        RR_AG_CHANNEL_LEFT, RR_AG_CHANNEL_LEFT));
+   memset(&snapshot, 0, sizeof(snapshot));
+   assert(rr_audio_graph_snapshot(g, &snapshot));
+   assert(snapshot.link_count == 2);
+   assert(snapshot.links[0].src_channels == RR_AG_CHANNEL_LEFT);
+   assert(snapshot.links[0].dst_channels == RR_AG_CHANNEL_LEFT);
+   assert(snapshot.links[1].src_channels == RR_AG_CHANNEL_RIGHT);
+   assert(snapshot.links[1].dst_channels == RR_AG_CHANNEL_RIGHT);
+   rr_audio_graph_free(g);
+
+   g = rr_audio_graph_new();
+   assert(g);
+   assert(rr_audio_graph_add_node(g, "source", RR_AG_SOURCE));
+   assert(rr_audio_graph_add_node(g, "effect", RR_AG_PROCESSOR));
+   assert(rr_audio_graph_set_input_policy(g, "effect", RR_AG_INPUT_PER_CHANNEL));
+   assert(rr_audio_graph_add_port_link(g, "source", "effect", RR_AG_NORMAL,
+                                       RR_AG_CHANNEL_LEFT, RR_AG_CHANNEL_LEFT));
+   assert(rr_audio_graph_add_port_link(g, "source", "effect", RR_AG_NORMAL,
+                                       RR_AG_CHANNEL_RIGHT, RR_AG_CHANNEL_RIGHT));
+   assert(!rr_audio_graph_add_port_link(g, "source", "effect", RR_AG_NORMAL,
+                                        RR_AG_CHANNEL_LEFT, RR_AG_CHANNEL_RIGHT));
+   rr_audio_graph_free(g);
    return 0;
 }
