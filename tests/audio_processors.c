@@ -706,25 +706,34 @@ static void autonotch_test(void) {
 
 /* A corrupt IIR history must not latch the entire downstream voice path
  * into silence.  The next broadband PCM frame must be forwarded. */
-/* The maximum is a true digital cut while the detector holds a tone. */
+/* At 120 the detector removes only its narrow tone. A separate audio
+ * frequency must survive; disabling detection restores the original PCM. */
 static void autonotch_hard_cut_test(void) {
    rr_audio_autonotch_t notch;
    rr_audio_autonotch_init(&notch);
    float input[320], output[320];
-   bool observed_cut=false;
+   bool locked=false;
    for(unsigned window=0;window<130;window++) {
       for(unsigned i=0;i<320;i++)
          input[i]=.45f*sinf(2.f*3.14159265358979323846f*
                             1000.f*(float)(window*320u+i)/16000.f);
       rr_audio_autonotch_process(&notch,input,output,320,120.f);
-      if(notch.active_count) {
-         bool all_zero=true;
-         for(unsigned i=80;i<320;i++)
-            if(output[i]!=0.f) all_zero=false;
-         if(all_zero) observed_cut=true;
-      }
+      if(notch.active_count) locked=true;
    }
-   assert(observed_cut);
+   assert(locked);
+   /* The strong 1000-Hz tone should remain attenuated but a 3000-Hz
+    * voice component must never be hard-muted. */
+   for(unsigned i=0;i<320;i++) {
+      float phase=(float)i/16000.f;
+      input[i]=.4f*sinf(2.f*3.14159265358979323846f*1000.f*phase)
+              +.2f*sinf(2.f*3.14159265358979323846f*3000.f*phase);
+   }
+   rr_audio_autonotch_process(&notch,input,output,320,120.f);
+   double retained=0.;
+   for(unsigned i=0;i<320;i++)
+      retained+=output[i]*sinf(2.f*3.14159265358979323846f*
+                               3000.f*(float)i/16000.f);
+   assert(fabs(retained)>10.); /* non-target audio is passed through */
    notch.cw_enabled=false;
    notch.carrier_enabled=false;
    for(unsigned i=0;i<320;i++)
