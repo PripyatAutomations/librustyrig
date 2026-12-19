@@ -405,6 +405,16 @@ bool rr_audio_route_rig_port_at_rate(const char *rig_id, unsigned index, bool ha
 bool rr_audio_route_pcm_endpoint_port(const char *block_id, unsigned sample_rate_hz, bool output, rr_audio_route_port_descriptor_t *out);
 bool rr_audio_route_transport_id(const char *rig_uuid, char *out, size_t capacity);
 bool rr_audio_route_transport_port_at(const char *block_id, bool output, rr_audio_route_port_descriptor_t *out);
+/* One mono graph pin per negotiated PCM lane. L is pin index 0;
+ * R is index 1 only for a genuinely two-channel codec.
+ * The input/output format is the negotiated codec's decoded PCM, not
+ * the sample rate of the compressed media packet. */
+unsigned rr_audio_route_transport_pin_count(unsigned channels);
+bool rr_audio_route_transport_port_format_at(const char *block_id,
+                                              bool output, unsigned rate_hz,
+                                              unsigned channels, unsigned lane,
+                                              rr_audio_route_port_descriptor_t *out);
+
 bool rr_audio_route_codec_id(const char *rig_uuid, bool encode, char *out, size_t capacity);
 bool rr_audio_route_codec_port_at(const char *block_id, bool encode, rr_audio_route_port_descriptor_t *out);
 /* Generic capture/playback devices, independent of any rig backend.
