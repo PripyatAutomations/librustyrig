@@ -6,6 +6,58 @@
 #include <librustyrig/audio.engine.h>
 #include <string.h>
 #include <math.h>
+/* Channel views carry one physical signal, not a stereo cable. */
+bool rr_pcm_channel_view_interleaved_s16(rr_pcm_channel_view_s16_t *out,
+                                          const int16_t *interleaved,
+                                          unsigned channels, unsigned channel) {
+   if (!out || !interleaved || !channels || channels > RR_AUDIO_MAX_DEVICE_CHANNELS ||
+       channel >= channels)
+      return false;
+   out->samples = interleaved + channel;
+   out->stride = channels;
+   return true;
+}
+bool rr_pcm_channel_copy_s16(int16_t *output, const rr_pcm_channel_view_s16_t *source,
+                             size_t frames) {
+   if (!output || !source || !source->samples || !source->stride ||
+       frames > SIZE_MAX / source->stride || frames > SIZE_MAX / sizeof(*output))
+      return false;
+   for (size_t i = 0; i < frames; i++)
+      output[i] = source->samples[i * source->stride];
+   return true;
+}
+bool rr_pcm_channels_mix_views_s16(int16_t *output, size_t frames,
+                                    unsigned output_channels,
+                                    const rr_pcm_channel_mix_edge_s16_t *edges,
+                                    size_t edge_count) {
+   if (!output || !output_channels || output_channels > RR_AUDIO_MAX_DEVICE_CHANNELS ||
+       (edge_count && !edges) ||
+       frames > SIZE_MAX / (output_channels * sizeof(*output)))
+      return false;
+   for (size_t e = 0; e < edge_count; e++) {
+      const rr_pcm_channel_mix_edge_s16_t *edge = &edges[e];
+      if (!edge->samples || !edge->stride ||
+          edge->sink_channel >= output_channels || edge->gain_percent > 200 ||
+          frames > SIZE_MAX / edge->stride || edge->samples == output)
+         return false;
+   }
+   /* Accumulate in 64-bit and clip once. No temporary buffer, heap work,
+    * or channel coupling; a second edge to the same sink is explicit fan-in. */
+   for (size_t f = 0; f < frames; f++) {
+      for (unsigned ch = 0; ch < output_channels; ch++) {
+         int64_t sum = 0;
+         for (size_t e = 0; e < edge_count; e++) {
+            const rr_pcm_channel_mix_edge_s16_t *edge = &edges[e];
+            if (edge->sink_channel == ch)
+               sum += (int64_t)edge->samples[f * edge->stride] * edge->gain_percent;
+         }
+         int64_t rounded = sum >= 0 ? (sum + 50) / 100 : (sum - 50) / 100;
+         output[f * output_channels + ch] =
+            (int16_t)CLAMP(rounded, INT16_MIN, INT16_MAX);
+      }
+   }
+   return true;
+}
 /* A channel edge is a topological connection, not an implicit speaker
  * downmix. Keep this routine headless so rrclient and rrserver share it. */
 bool rr_audio_channels_mix_s16(int16_t *output, size_t frames, unsigned sink_channels, const rr_audio_channel_edge_t *edges, size_t edge_count) {
