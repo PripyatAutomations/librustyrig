@@ -430,7 +430,16 @@ bool rr_audio_graph_add_port_link(rr_audio_graph_t *g, const char *src, const ch
       if (e->src == (guint)a && e->src_channels == src_channels && e->dst_channels == dst_channels) {
          return false;
       }
-      if (!g_str_has_prefix(from->id, "soundboard.") && e->src == (guint)a && e->src_channels == e->dst_channels && src_channels == dst_channels) {
+      /* Physical microphone L/R jacks are separate patch cords, even
+       * when both happen to connect the same two nodes. Never fold their
+       * independently editable links into a synthetic stereo edge. */
+      const gboolean independent_mic_cables =
+         g_str_has_prefix(from->id, "local.dsp0.mic.") ||
+         g_str_has_prefix(to->id, "local.dsp0.mic.");
+      if (!independent_mic_cables &&
+          !g_str_has_prefix(from->id, "soundboard.") &&
+          e->src == (guint)a && e->src_channels == e->dst_channels &&
+          src_channels == dst_channels) {
          if (e->channels & src_channels) {
             return false;
          }
