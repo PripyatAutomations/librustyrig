@@ -98,7 +98,7 @@ static void test_other_server_document_blocks(void) {
    rr_audio_route_document_init(doc);
    const char *rig_uuid="7d0836f6-6314-45e0-a002-000000000001";
    rr_audio_route_rig_t *rig=rr_audio_route_document_ensure(doc,rig_uuid);
-   assert(rig);
+   assert(rig && rig->rtp_enabled); /* Old graphs retain RTP by default. */
    rr_audio_route_modem_t *modem=rr_audio_route_document_modem(doc,rig_uuid,"test-fwdsp",true);
    assert(modem);
    doc->sink_count=1;
@@ -119,6 +119,18 @@ static void test_other_server_document_blocks(void) {
    assert(p->describe(doc,rig_id,"remote_gain_percent",&descriptor));
    assert(descriptor.type==VAL_UINT);
    assert(descriptor.maximum.ui==200);
+   assert(p->describe(doc,rig_id,"rtp_enabled",&descriptor));
+   assert(descriptor.type==VAL_BOOL && descriptor.writable);
+   assert(rr_block_property_set(p,doc,rig_id,"rtp_enabled",VAL_BOOL,
+      &(dict_value_t){.i=0},NULL,NULL)==RR_CONTROL_OK);
+   assert(!rig->rtp_enabled);
+   char *rtp_serialized=rr_audio_route_document_format(doc);
+   assert(rtp_serialized);
+   rr_audio_route_document_t *rtp_restored=calloc(1,sizeof(*rtp_restored));
+   assert(rtp_restored && rr_audio_route_document_parse(rtp_serialized,rtp_restored,NULL,0));
+   assert(rtp_restored->rig_count==1 && !rtp_restored->rigs[0].rtp_enabled);
+   g_free(rtp_serialized);
+   free(rtp_restored);
    assert(rr_block_property_set(p,doc,rig_id,"remote_gain_percent",VAL_UINT,
       &(dict_value_t){.ui=75},NULL,NULL)==RR_CONTROL_OK);
    assert(rig->state.remote_gain_percent==75);
