@@ -265,6 +265,7 @@ typedef struct {
 #define GF_DOUBLE(T,member,name,label,min,max) {name,label,NULL,VAL_DOUBLE,offsetof(T,member),0,min,max,1,true}
 #define GF_STRING(T,member,name,label,write) {name,label,NULL,VAL_STR,offsetof(T,member),sizeof(((T *)0)->member),0,0,0,write}
 static const graph_field_t graph_rig_fields[]={
+   GF_BOOL(rr_audio_route_rig_t,rtp_enabled,"rtp_enabled","Allow RTP (RX/TX transport)"),
    GF_BOOL(rr_audio_route_rig_t,state.remote_rx,"remote_rx","Remote RX"),
    GF_BOOL(rr_audio_route_rig_t,state.serial_rx,"serial_rx","Serial RX"),
    GF_UINT(rr_audio_route_rig_t,state.remote_gain_percent,"remote_gain_percent","Remote RX gain",0,200),
