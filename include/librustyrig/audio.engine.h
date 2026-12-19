@@ -108,6 +108,12 @@ bool rr_audio_channels_mix_s16(int16_t *output, size_t frames, unsigned sink_cha
  * to two channels. New graph edges should use channel views above instead.
  * Returns false without changing output for invalid input. */
 bool rr_audio_channels_capture_lane_s16(int16_t *output, const int16_t *stereo, size_t frames, unsigned channel);
+/* Pack only the explicitly wired L/R lanes at a transport boundary.
+ * mask: 1=L (mono), 2=R (mono), 3=L+R (interleaved stereo).
+ * No downmix, duplication, silence detection or hidden gain adjustment.
+ * Caller allocates frames * popcount(mask) output samples. */
+bool rr_pcm_pack_transport_s16(int16_t *output, const int16_t *stereo,
+                               size_t frames, unsigned mask);
 typedef void (*rr_audio_output_fn)(const int16_t *stereo, size_t frames, void *user);
 typedef struct {
    uint64_t blocks, late_ticks, max_late_us, skipped_blocks;
