@@ -10,6 +10,7 @@ import math
 import os
 from pathlib import Path
 import shlex
+import struct
 import subprocess
 import sys
 import tempfile
@@ -35,6 +36,30 @@ def unpack(data):
 
 def pack(chunks):
     return b"".join(len(x).to_bytes(4, "big") + x for x in chunks)
+
+def relay_wire(codec, chunks, direction):
+    """Model a complete RR binframe at each encoded network hop.
+
+    Wire header is the exact 28-byte librrprotocol/ws.binframe.h v2
+    layout. Never infer stream codec or PCM channel count from payload.
+    """
+    routed = []
+    sequence = 0
+    for payload in chunks:
+        sequence += 1
+        header = struct.pack("!2sBB4sBBBBIIQ", b"RR", 2, 1,
+                             codec.encode("ascii"), direction, 255, 255, 7,
+                             sequence, len(payload), 0)
+        frame = header + payload
+        magic, version, subsystem, magic_codec, wire_dir, vfo, rig, stream, seq, length, timestamp = (
+            struct.unpack("!2sBB4sBBBBIIQ", frame[:28]))
+        assert (magic, version, subsystem) == (b"RR", 2, 1)
+        assert magic_codec == codec.encode("ascii")
+        assert (wire_dir, vfo, rig, stream) == (direction, 255, 255, 7)
+        assert seq == sequence and length == len(frame) - 28
+        assert timestamp == 0
+        routed.append(frame[28:])
+    return routed
 
 def pcm_generate(rate, channels, blocks=35):
     wave = array.array("h")
@@ -149,12 +174,13 @@ with tempfile.TemporaryDirectory(prefix="rr-hq-media-") as temp:
             chunks = [raw[i:i + input_size] for i in range(0, len(raw), input_size)]
             encoded = run_worker(work / (first + "-" + codec + ".cfg"), codec, "tx", pack(chunks))
             intermediate = b"".join(run_worker(
-                work / (second + "-" + codec + ".cfg"), codec, "rx", pack(encoded)))
+                work / (second + "-" + codec + ".cfg"), codec, "rx",
+                pack(relay_wire(codec, encoded, 1))))
             verify(intermediate, rate, channels, codec + " " + first + "->" + second)
             chunks = [intermediate[i:i + input_size] for i in range(0, len(intermediate), input_size)]
             encoded_back = run_worker(work / (second + "-" + codec + ".cfg"), codec, "tx", pack(chunks))
             decoded = b"".join(run_worker(work / (first + "-" + codec + ".cfg"),
-                                          codec, "rx", pack(encoded_back)))
+                                          codec, "rx", pack(relay_wire(codec, encoded_back, 0))))
             verify(decoded, rate, channels, codec + " " + second + "->" + first)
             print("PASS: %s %s TX -> %s RX -> %s TX -> %s RX (%uHz/%uch)" %
                   (codec, first, second, second, first, rate, channels), flush=True)
