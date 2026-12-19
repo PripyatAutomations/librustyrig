@@ -394,60 +394,38 @@ bool rr_audio_graph_add_port_link(rr_audio_graph_t *g, const char *src, const ch
       return false;
    }
 
-   /* Stereo processors can take different L/R sources, but never two feeds to the same channel. Mixers remain the only freely mixed nodes. Coalesce disjoint
-    * channel links from the same source for rendering. */
+   /* Every PCM cable is independently addressable.  Even when L and R
+    * connect the same pair of nodes, never combine them into one edge:
+    * disconnecting either pin must leave the other untouched. */
    for (guint i = 0; i < g->edges->len; i++) {
-      rr_ag_edge_t *e = &g_array_index(g->edges, rr_ag_edge_t, i);
+      const rr_ag_edge_t *e = &g_array_index(g->edges, rr_ag_edge_t, i);
+      if (e->dst != (guint)b || e->type != type) continue;
+      if (e->src == (guint)a && e->src_channels == src_channels &&
+          e->dst_channels == dst_channels) return false;
 
-      if (e->dst != (guint)b || e->type != type) {
-         continue;
-      }
-      gboolean stereo_processor = to->input_policy == RR_AG_INPUT_PER_CHANNEL;
-      /* rig.sink exposes a logical modem audio patch alongside its real TX
-       * transport feed. Both ultimately use the same encoder bus, so this
-       * metadata edge is not a second physical audio input to the rig. */
-      gboolean direct_modem_tx =
-         type == RR_AG_NORMAL && !strcmp(to->id, "rig.sink") && g_str_has_prefix(from->id, "modem") && g_str_has_suffix(from->id, ".tx");
-
-      /* rig.sink is a *view* over the one selected TX encoder bus:
-       * tx.transport is the real media feed, while modem audio represents
-       * separate TX mixer ingress. Allow these distinct edges to coexist,
-       * but never relax the single-feed rule for ordinary sinks. */
+      const gboolean per_channel = to->input_policy == RR_AG_INPUT_PER_CHANNEL;
       const rr_ag_node_t *prior = &g_array_index(g->nodes, rr_ag_node_t, e->src);
-      gboolean transport_feed = type == RR_AG_NORMAL && !strcmp(to->id, "rig.sink") && !strcmp(from->id, "tx.transport");
-      gboolean prior_transport = !strcmp(prior->id, "tx.transport");
-      gboolean prior_modem = g_str_has_prefix(prior->id, "modem") && g_str_has_suffix(prior->id, ".tx");
-      gboolean shared_tx_view = (direct_modem_tx && (prior_transport || prior_modem)) || (transport_feed && prior_modem);
+      /* rig.sink is a presentation view of the same TX bus.  The
+       * transport and modem patch remain distinct inputs to that view. */
+      const gboolean modem = type == RR_AG_NORMAL &&
+         !strcmp(to->id, "rig.sink") &&
+         g_str_has_prefix(from->id, "modem") &&
+         g_str_has_suffix(from->id, ".tx");
+      const gboolean transport = type == RR_AG_NORMAL &&
+         !strcmp(to->id, "rig.sink") && !strcmp(from->id, "tx.transport");
+      const gboolean prior_modem = g_str_has_prefix(prior->id, "modem") &&
+         g_str_has_suffix(prior->id, ".tx");
+      const gboolean prior_transport = !strcmp(prior->id, "tx.transport");
+      const gboolean shared_tx_view =
+         (modem && (prior_transport || prior_modem)) ||
+         (transport && prior_modem);
 
-      if (to->input_policy != RR_AG_INPUT_MIX && !stereo_processor && !shared_tx_view) {
-         return false;
-      }
-
-      if (stereo_processor && (e->dst_channels & dst_channels)) {
-         return false;
-      }
-
-      if (e->src == (guint)a && e->src_channels == src_channels && e->dst_channels == dst_channels) {
-         return false;
-      }
-      /* Physical microphone L/R jacks are separate patch cords, even
-       * when both happen to connect the same two nodes. Never fold their
-       * independently editable links into a synthetic stereo edge. */
-      const gboolean independent_mic_cables =
-         g_str_has_prefix(from->id, "local.dsp0.mic.") ||
-         g_str_has_prefix(to->id, "local.dsp0.mic.");
-      if (!independent_mic_cables &&
-          !g_str_has_prefix(from->id, "soundboard.") &&
-          e->src == (guint)a && e->src_channels == e->dst_channels &&
-          src_channels == dst_channels) {
-         if (e->channels & src_channels) {
+      if (to->input_policy != RR_AG_INPUT_MIX && !shared_tx_view) {
+         if (per_channel) {
+            if (e->dst_channels & dst_channels) return false;
+         } else {
             return false;
          }
-         e->channels |= (guint8)src_channels;
-         e->src_channels |= (guint8)src_channels;
-         e->dst_channels |= (guint8)dst_channels;
-
-         return true;
       }
    }
 
