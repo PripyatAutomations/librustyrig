@@ -668,6 +668,47 @@ int main(void) {
       assert(mic_out[i] == 0);
    rr_pcm_resampler_free(mic_src);
 
+   /* Four input lanes are independent even when they share one hardware
+    * interleaved block. Channel views introduce no allocations or copies. */
+   int16_t card[4 * 3] = {
+      100, 200, 300, 400,
+      101, 201, 301, 401,
+      102, 202, 302, 402
+   };
+   rr_pcm_channel_view_s16_t lane[4] = {{0}};
+   for (unsigned ch = 0; ch < 4; ch++) {
+      assert(rr_pcm_channel_view_interleaved_s16(&lane[ch], card, 4, ch));
+      assert(lane[ch].stride == 4 && lane[ch].samples[0] == 100 + (int)ch * 100);
+   }
+   assert(!rr_pcm_channel_view_interleaved_s16(&lane[0], card, 4, 4));
+   int16_t extracted[3] = {0};
+   assert(rr_pcm_channel_copy_s16(extracted, &lane[2], 3));
+   assert(extracted[0] == 300 && extracted[1] == 301 && extracted[2] == 302);
+   /* Two physical inputs can explicitly feed one mixer output, while a
+    * different input travels to another output without being coupled. */
+   rr_pcm_channel_mix_edge_s16_t paths[] = {
+      {.samples = lane[0].samples, .stride = 4, .sink_channel = 0, .gain_percent = 100},
+      {.samples = lane[1].samples, .stride = 4, .sink_channel = 0, .gain_percent = 100},
+      {.samples = lane[3].samples, .stride = 4, .sink_channel = 1, .gain_percent = 100}
+   };
+   int16_t mixed4[3 * 2] = {0};
+   assert(rr_pcm_channels_mix_views_s16(mixed4, 3, 2, paths, G_N_ELEMENTS(paths)));
+   assert(mixed4[0] == 300 && mixed4[1] == 400);
+   assert(mixed4[2] == 302 && mixed4[3] == 401);
+   assert(mixed4[4] == 304 && mixed4[5] == 402);
+   paths[2].sink_channel = 8;
+   assert(!rr_pcm_channels_mix_views_s16(mixed4, 3, 2, paths, G_N_ELEMENTS(paths)));
+   paths[2].sink_channel = 1;
+   /* Existing compatibility mixer now accepts sources with 8 channels. */
+   rr_audio_channel_edge_t physical = {
+      .pcm = card, .source_channels = 4, .source_channel = 2,
+      .sink_channel = 0, .gain_percent = 100
+   };
+   assert(rr_audio_channels_mix_s16(mixed4, 3, 2, &physical, 1));
+   assert(mixed4[0] == 300 && mixed4[2] == 301 && mixed4[4] == 302);
+   assert(mixed4[1] == 0 && mixed4[3] == 0 && mixed4[5] == 0);
+   puts("PASS: per-channel PCM views, 4-channel capture and explicit fan-in");
+
    puts("PASS: native 16k, 44.1/48k stereo, independent gains, bandlimited resampling, EOF");
 
    return 0;
