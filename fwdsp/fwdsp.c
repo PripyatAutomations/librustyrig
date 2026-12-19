@@ -1447,7 +1447,17 @@ static void run_loop(struct audio_config *cfg) {
 
                if (hub_buffer && gst_buffer_map(hub_buffer, &hub_map, GST_MAP_READ)) {
                   if (pcm_hub_mode && !cfg->tx_mode && !processor_mode) {
-                     fwdsp_pcm_backlog_append(&pcm, hub_map.data, hub_map.size);
+                     const GstCaps *caps = gst_sample_get_caps(hub_sample);
+                     const GstStructure *format = caps && !gst_caps_is_empty(caps)
+                        ? gst_caps_get_structure(caps, 0) : NULL;
+                     gint rate = 0, channels = 0;
+                     if (format && gst_structure_get_int(format, "rate", &rate) &&
+                         gst_structure_get_int(format, "channels", &channels)) {
+                        /* Preserve exactly 100ms of decoded PCM at the
+                         * actual negotiated codec clock and channel count. */
+                        fwdsp_pcm_backlog_append_format(&pcm, hub_map.data,
+                           hub_map.size, (unsigned)rate, (unsigned)channels);
+                     }
                   }
                   gst_buffer_unmap(hub_buffer, &hub_map);
                }
