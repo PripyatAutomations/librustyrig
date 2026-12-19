@@ -475,6 +475,29 @@ bool rr_audio_graph_add_numeric_link(rr_audio_graph_t *g, const char *source, co
 }
 
 bool rr_audio_graph_add_channel_link(rr_audio_graph_t *g, const char *src, const char *dst, rr_ag_link_type_t type, unsigned channels) {
+   /* Legacy callers may still ask to link an L/R pair in one operation.
+    * Split it into two editable wires wherever the receiver supports
+    * channel-specific inputs. Keep SINGLE inputs atomic for old schemas. */
+   if (g && channels == RR_AG_CHANNEL_STEREO && type == RR_AG_NORMAL) {
+      const gint index = lookup(g, dst);
+      if (index >= 0) {
+         const rr_ag_node_t *receiver =
+            &g_array_index(g->nodes, rr_ag_node_t, (guint)index);
+         if (receiver->input_policy != RR_AG_INPUT_SINGLE) {
+            const guint initial = g->edges->len;
+            if (initial + 2 > RR_AUDIO_GRAPH_MAX_LINKS)
+               return false;
+            if (rr_audio_graph_add_port_link(g, src, dst, type,
+                                             RR_AG_CHANNEL_LEFT, RR_AG_CHANNEL_LEFT) &&
+                rr_audio_graph_add_port_link(g, src, dst, type,
+                                             RR_AG_CHANNEL_RIGHT, RR_AG_CHANNEL_RIGHT))
+               return true;
+            /* Failure must never leave a half-connected stereo request. */
+            g_array_set_size(g->edges, initial);
+            return false;
+         }
+      }
+   }
    return rr_audio_graph_add_port_link(g, src, dst, type, channels, channels);
 }
 
