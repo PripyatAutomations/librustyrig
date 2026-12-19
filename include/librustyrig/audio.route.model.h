@@ -73,6 +73,7 @@ typedef struct {
     * Layout and physical pins are zero-based and persist in snapshot v6. */
    unsigned playback_channels, playback_left_channel, playback_right_channel;
    rr_audio_route_state_t state;
+   bool rtp_enabled; /* Server-owned per-rig RX/TX transport permission; default true. */
    double x[RR_AUDIO_ROUTE_RIG_BLOCKS], y[RR_AUDIO_ROUTE_RIG_BLOCKS];
    bool placed[RR_AUDIO_ROUTE_RIG_BLOCKS];
    /* Explicit read-only VFO observations feeding this backend's inputs.
