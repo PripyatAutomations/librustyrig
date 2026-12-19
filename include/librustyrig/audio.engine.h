@@ -95,7 +95,7 @@ bool rr_pcm_channels_mix_views_s16(int16_t *output, size_t frames,
                                     size_t edge_count);
 typedef struct {
    const int16_t *pcm;       /* Interleaved source, frames * source_channels */
-   unsigned source_channels; /* 1 or 2 */
+   unsigned source_channels; /* 1..RR_AUDIO_MAX_DEVICE_CHANNELS */
    unsigned source_channel;  /* 0-based index in source */
    unsigned sink_channel;    /* 0-based physical output channel */
    unsigned gain_percent;    /* 0..200, per edge */
@@ -104,8 +104,9 @@ typedef struct {
  * including multiple sources into one sink channel, and silences unconnected
  * channels. The output must not alias any source. Returns false on bad topology. */
 bool rr_audio_channels_mix_s16(int16_t *output, size_t frames, unsigned sink_channels, const rr_audio_channel_edge_t *edges, size_t edge_count);
-/* Extract one stereo capture lane into dual-mono HQ PCM for the existing
- * mixer. Returns false without changing output for invalid input. */
+/* Legacy codec/mixer adapter: explicitly duplicate one stereo capture lane
+ * to two channels. New graph edges should use channel views above instead.
+ * Returns false without changing output for invalid input. */
 bool rr_audio_channels_capture_lane_s16(int16_t *output, const int16_t *stereo, size_t frames, unsigned channel);
 typedef void (*rr_audio_output_fn)(const int16_t *stereo, size_t frames, void *user);
 typedef struct {
