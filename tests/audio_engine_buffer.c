@@ -8,6 +8,15 @@
 #include <stdlib.h>
 #include "../src/audio.engine.c"
 
+/* Keep deterministic mixer tests on the production four-argument tick()
+ * contract. Each active tick must report its contributing PCM lane(s). */
+static void test_tick(rr_audio_engine_t *engine, int16_t *stereo, bool *active) {
+   unsigned channel_mask = 0;
+   tick(engine, stereo, active, &channel_mask);
+   assert(channel_mask <= 3u);
+   assert((*active) == (channel_mask != 0u));
+}
+
 static int16_t last_pre_gain;
 static unsigned pre_gain_calls;
 static void verify_pre_gain(const int16_t *pcm, size_t frames, void *unused) {
@@ -29,7 +38,7 @@ static void test_iq_oscillator(void) {
    assert(rr_audio_engine_osc_get(e, 1, &check));
    assert(check.active && check.frequency_hz == 1000.);
    /* The graph's oscillator is silent until a consumer explicitly pulls it. */
-   tick(e, mixed, &active);
+   test_tick(e, mixed, &active);
    assert(!active);
    assert(rr_audio_engine_osc_render(e, 1, iq, AUDIO_BLOCK));
    assert(abs(iq[0]) <= 2 && iq[1] > 16000);
@@ -152,11 +161,11 @@ static void test_queue_watermarks(void) {
    assert(rr_audio_engine_push(e, "watermark", pcm, 1600));
    assert(rr_audio_engine_stream_status(e, "watermark", &s));
    assert(!s.queue_range_valid); /* Initial unprimed queue is not measured. */
-   tick(e, output, &active);
+   test_tick(e, output, &active);
    assert(active && rr_audio_engine_stream_status(e, "watermark", &s));
    assert(s.queue_range_valid && s.queue_max_frames == 1600);
    assert(s.queue_min_frames == 1280 && s.queued_frames == 1280);
-   for (unsigned i = 0; i < 4; i++) tick(e, output, &active);
+   for (unsigned i = 0; i < 4; i++) test_tick(e, output, &active);
    assert(rr_audio_engine_stream_status(e, "watermark", &s));
    assert(s.queue_min_frames == 0 && s.queue_max_frames == 1600);
    assert(rr_audio_engine_push(e, "watermark", pcm, 1920));
@@ -184,7 +193,7 @@ static void test_source_mute(void) {
    assert(status.muted && status.route == 'S' && !status.queued_frames);
    int16_t output[AUDIO_BLOCK * 2];
    bool active = false;
-   tick(engine, output, &active);
+   test_tick(engine, output, &active);
    assert(!active);
    for (size_t i = 0; i < G_N_ELEMENTS(output); ++i) assert(!output[i]);
    assert(rr_audio_engine_stream_mute(engine, "feedback", false));
@@ -214,18 +223,18 @@ static void test_chat_mix_wiring(void) {
    assert(rr_audio_engine_push_pcm(chat, "roomvoice.bob", bob, 960 * 5));
    int16_t output[960 * 2];
    bool active = false;
-   tick(chat, output, &active);
+   test_tick(chat, output, &active);
    assert(active && output[500 * 2] == 3000 && output[500 * 2 + 1] == 3000);
    /* Unpatch one voice while the other has buffered PCM. */
    assert(rr_audio_engine_route(chat, "roomvoice.bob", 'M'));
-   tick(chat, output, &active);
+   test_tick(chat, output, &active);
    assert(active && output[500 * 2] == 1000 && output[500 * 2 + 1] == 1000);
    rr_audio_stream_status_t state = {0};
    assert(rr_audio_engine_stream_status(chat, "roomvoice.bob", &state));
    assert(state.route == 'M' && state.queued_frames == 0);
    assert(!rr_audio_engine_push_pcm(chat, "roomvoice.bob", bob, 960));
    assert(rr_audio_engine_route(chat, "roomvoice.alice", 'M'));
-   tick(chat, output, &active);
+   test_tick(chat, output, &active);
    assert(!active);
    for (size_t i = 0; i < G_N_ELEMENTS(output); i++) assert(output[i] == 0);
    rr_audio_engine_free(chat);
@@ -284,7 +293,7 @@ int main(void) {
     * The mixer is inactive until it actually consumes samples; physical
     * sinks can independently opt into idle clock output. */
    assert(rr_audio_engine_push(engine, "receiver-a", pcm, 320));
-   tick(engine, stereo, &active);
+   test_tick(engine, stereo, &active);
    assert(!active && stereo[0] == 0 && stereo[200] == 0);
    rr_audio_engine_stats_t stats = {0};
    rr_audio_engine_stats(engine, &stats, false);
@@ -294,12 +303,12 @@ int main(void) {
 
    /* At 80 ms accumulated, play without waiting for the UI loop. */
    assert(rr_audio_engine_push(engine, "receiver-a", pcm, 960));
-   tick(engine, stereo, &active);
+   test_tick(engine, stereo, &active);
    assert(active && stereo[0] == 0 && stereo[200] == 1000);
-   tick(engine, stereo, &active);
-   tick(engine, stereo, &active);
-   tick(engine, stereo, &active);
-   tick(engine, stereo, &active); /* First genuine starvation. */
+   test_tick(engine, stereo, &active);
+   test_tick(engine, stereo, &active);
+   test_tick(engine, stereo, &active);
+   test_tick(engine, stereo, &active); /* First genuine starvation. */
    rr_audio_engine_stats(engine, &stats, false);
    assert(stats.starvation_events == 1 && stats.underrun_blocks == 1);
    assert(rr_audio_engine_stream_status(engine, "receiver-a", &stream_state));
@@ -307,10 +316,10 @@ int main(void) {
 
    /* Recovery also requires 80 ms; a single frame must remain buffered. */
    assert(rr_audio_engine_push(engine, "receiver-a", pcm, 320));
-   tick(engine, stereo, &active);
+   test_tick(engine, stereo, &active);
    assert(!active && stereo[0] == 0 && stereo[200] == 0);
    assert(rr_audio_engine_push(engine, "receiver-a", pcm, 960));
-   tick(engine, stereo, &active);
+   test_tick(engine, stereo, &active);
    assert(stereo[0] == 0 && stereo[200] == 1000);
    rr_audio_engine_stats(engine, &stats, false);
    assert(stats.rebuffer_blocks == 1 && stats.starvation_events == 1);
@@ -347,16 +356,16 @@ int main(void) {
    rr_audio_engine_gain(engine, 1, 0);
    assert(rr_audio_engine_push(engine, "receiver-a", pcm, 1600));
    unsigned calls_before = pre_gain_calls;
-   tick(engine, stereo, &active);
+   test_tick(engine, stereo, &active);
    assert(active && pre_gain_calls > calls_before);
    assert(last_pre_gain > 0 && stereo[200] == 0);
    rr_audio_engine_gain(engine, 0, 100);
    rr_audio_engine_gain(engine, 1, 100);
-   tick(engine, stereo, &active);
+   test_tick(engine, stereo, &active);
    assert(last_pre_gain > 0 && stereo[200] > 0);
 
    assert(rr_audio_engine_route(engine, "receiver-a", 'M'));
-   tick(engine, stereo, &active);
+   test_tick(engine, stereo, &active);
    assert(!active);
    uint64_t before = stats.underrun_blocks;
    rr_audio_engine_stats(engine, &stats, false);
@@ -366,14 +375,14 @@ int main(void) {
    engine = rr_audio_engine_new(NULL, NULL);
    assert(rr_audio_engine_add_stream(engine, "short-recording"));
    assert(rr_audio_engine_push(engine, "short-recording", pcm, 160));
-   tick(engine, stereo, &active);
+   test_tick(engine, stereo, &active);
    assert(rr_audio_engine_pending(engine, "short-recording") == 160);
    rr_audio_engine_finish_stream(engine, "short-recording");
-   tick(engine, stereo, &active);
+   test_tick(engine, stereo, &active);
    assert(active && stereo[100] == 1000);
    assert(rr_audio_engine_pending(engine, "short-recording") == 0);
    for (unsigned i = 0; i < 5; i++) {
-      tick(engine, stereo, &active);
+      test_tick(engine, stereo, &active);
       assert(!active);
    }
    rr_audio_engine_stats(engine, &stats, false);
@@ -389,7 +398,7 @@ int main(void) {
    assert(!rr_audio_engine_input_gain(engine, "graph.receiver", 0, 24.0));
    rr_audio_engine_set_pre_gain_tap(engine, verify_pre_gain, NULL);
    assert(rr_audio_engine_push(engine, "graph.receiver", pcm, 1600));
-   tick(engine, stereo, &active);
+   test_tick(engine, stereo, &active);
    /* Recording and analysis must stay at raw 1000 even when the speaker's mixer input has a -6 dB trim. */
    assert(last_pre_gain == 1000);
    assert(active && stereo[200] >= 490 && stereo[200] <= 510);
@@ -400,7 +409,7 @@ int main(void) {
    assert(rr_audio_engine_port_gain(engine, false, 0, -6.));
    assert(rr_audio_engine_port_gain(engine, true, 1, -6.));
    assert(!rr_audio_engine_port_gain(engine, false, 0, 18.));
-   tick(engine, stereo, &active);
+   test_tick(engine, stereo, &active);
    assert(last_pre_gain == 1000);
    assert(stereo[200] >= 245 && stereo[200] <= 255);
    assert(stereo[201] >= 490 && stereo[201] <= 510);
@@ -411,7 +420,7 @@ int main(void) {
    /* Changing a playback destination must not flush the buffered tail. */
    assert(rr_audio_engine_route_preserve(engine, "graph.receiver", 'R'));
    assert(rr_audio_engine_pending(engine, "graph.receiver") == queued);
-   tick(engine, stereo, &active);
+   test_tick(engine, stereo, &active);
    assert(stereo[200] == 0 && stereo[201] == 1000);
    rr_audio_engine_free(engine);
    /* Opt-in 48 kHz clock: output is 960 stereo frames per 20 ms, source queues retain an 80 ms prebuffer and 240 ms maximum. */
@@ -430,14 +439,14 @@ int main(void) {
 
    int16_t wide_stereo[960 * 2];
    assert(rr_audio_engine_push(engine, "wide", wide_pcm, 960));
-   tick(engine, wide_stereo, &active);
+   test_tick(engine, wide_stereo, &active);
    assert(!active && wide_stereo[200] == 0);
    assert(rr_audio_engine_push(engine, "wide", wide_pcm, 2880));
-   tick(engine, wide_stereo, &active);
+   test_tick(engine, wide_stereo, &active);
    assert(active && wide_stereo[200] == 1200 && wide_stereo[201] == 1200);
    assert(rr_audio_engine_pending(engine, "wide") == 2880);
    assert(rr_audio_engine_input_gain(engine, "wide", 0, -6.0));
-   tick(engine, wide_stereo, &active);
+   test_tick(engine, wide_stereo, &active);
    assert(wide_stereo[200] >= 590 && wide_stereo[200] <= 610);
    assert(wide_stereo[201] == 1200);
    rr_audio_stream_status_t wide_status = {0};
@@ -465,21 +474,21 @@ int main(void) {
    rr_audio_stream_status_t modem_status = {0};
    assert(rr_audio_engine_stream_status(engine, "modem1.tx", &modem_status));
    assert(modem_status.resampling && modem_status.source.sample_rate_hz == 16000 && modem_status.source.channels == 1 && modem_status.mixer_rate_hz == 48000);
-   tick(engine, wide_stereo, &active);
+   test_tick(engine, wide_stereo, &active);
    assert(!active);
    assert(rr_audio_engine_route(engine, "modem1.tx", 'S'));
    assert(!rr_audio_engine_push(engine, "modem1.tx", pcm, 1600));
    assert(rr_audio_engine_push_pcm(engine, "modem1.tx", pcm, 1600));
    gboolean tx_heard = FALSE;
    for (unsigned i = 0; i < 5; i++) {
-      tick(engine, wide_stereo, &active);
+      test_tick(engine, wide_stereo, &active);
       if (active && wide_stereo[200] > 0 && wide_stereo[201] > 0) {
          tx_heard = TRUE;
       }
    }
    assert(tx_heard);
    assert(rr_audio_engine_route(engine, "modem1.tx", 'M'));
-   tick(engine, wide_stereo, &active);
+   test_tick(engine, wide_stereo, &active);
    assert(!active);
    rr_audio_engine_free(engine);
    /* Two independent mixer clocks: the legacy 16 kHz radio bus is resampled once into 48 kHz, alongside a direct 48 kHz HQ source. */
@@ -508,7 +517,7 @@ int main(void) {
 
    for (unsigned i = 0; i < 10; i++) {
       bool narrow_active = false, hq_active = false;
-      tick(narrow_bus, narrow_out, &narrow_active);
+      test_tick(narrow_bus, narrow_out, &narrow_active);
 
       if (narrow_active) {
          assert(rr_audio_engine_push_pcm(hq_bus, "bus.rx16", narrow_out, 320));
@@ -517,7 +526,7 @@ int main(void) {
       if (i == 4) {
          assert(rr_audio_engine_push_pcm(hq_bus, "fm.broadcast", hq_direct, 4800));
       }
-      tick(hq_bus, wide_stereo, &hq_active);
+      test_tick(hq_bus, wide_stereo, &hq_active);
 
       if (hq_active && wide_stereo[200] > 2400 && wide_stereo[200] < 3200 && wide_stereo[201] > 300 && wide_stereo[201] < 1300) {
          heard_both = true;
@@ -566,14 +575,14 @@ int main(void) {
    assert(!rr_audio_engine_push_pcm(engine, "float-source", float_frames, 4800));
 
    for (unsigned i = 0; i < 4; i++) {
-      tick(engine, wide_stereo, &active);
+      test_tick(engine, wide_stereo, &active);
       assert(active);
    }
 
    assert(wide_stereo[200] >= 1300 && wide_stereo[200] <= 1500);
    assert(wide_stereo[201] <= -640 && wide_stereo[201] >= -760);
    assert(rr_audio_engine_route_preserve(engine, "broadcast", 'L'));
-   tick(engine, wide_stereo, &active);
+   test_tick(engine, wide_stereo, &active);
    assert(wide_stereo[201] == 0 && wide_stereo[200] >= 1300);
    rr_audio_engine_free(engine);
 
@@ -607,7 +616,7 @@ int main(void) {
    assert(rr_audio_engine_add_stream_format(engine, "cd-float", &float_48));
    assert(rr_audio_engine_push_pcm(engine, "cd-float", float_frames, 4800));
    int16_t cd_stereo[882 * 2];
-   tick(engine, cd_stereo, &active);
+   test_tick(engine, cd_stereo, &active);
    assert(active && cd_stereo[200] > 0 && cd_stereo[201] < 0);
    rr_audio_engine_free(engine);
    /* A user-created mixer must accept native-rate 48 kHz stereo and
