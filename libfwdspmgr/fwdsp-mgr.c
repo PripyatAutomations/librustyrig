@@ -36,6 +36,7 @@
 #include <librustyaxe/reactor.glib.h>
 #include <librustyaxe/util.file.h>
 #include <librrprotocol/rrprotocol.h>
+#include <librrprotocol/codecneg.h>
 #include <fwdsp/default-pipelines.h>
 #include <libfwdspmgr/pcm-backlog.h>
 #include <libfwdspmgr/fwdsp-mgr.h>
@@ -414,7 +415,8 @@ static bool fwdsp_write_frame(int fd, const uint8_t *data, size_t len) {
 }
 
 /* Count complete newer decoded samples already received from a child. Keep encoded packets untouched; the PCM playout path may discard old sound. */
-static size_t newer_pcm_bytes(const uint8_t *data, size_t size, size_t position) {
+static size_t newer_pcm_bytes(const uint8_t *data, size_t size, size_t position,
+                              size_t capacity) {
    size_t bytes = 0;
    while (position + FWDSP_FRAME_HEADER_SIZE <= size) {
       uint32_t flags = frame_length_decode(data + position);
@@ -427,8 +429,8 @@ static size_t newer_pcm_bytes(const uint8_t *data, size_t size, size_t position)
       if ((flags & FWDSP_FRAME_PCM_TAP) && !(flags & FWDSP_FRAME_STREAM_HEADER) && !(len & 1)) {
          bytes += len;
 
-         if (bytes >= FWDSP_PCM_BACKLOG_BYTES) {
-            return FWDSP_PCM_BACKLOG_BYTES;
+         if (bytes >= capacity) {
+            return capacity;
          }
       }
       position += FWDSP_FRAME_HEADER_SIZE + len;
@@ -672,13 +674,25 @@ static void fwdsp_parse_read(struct fwdsp_io_conn *ctx) {
                void *output_data = sp->processor_output_data;
                char name[sizeof(sp->channel_uuid)];
                snprintf(name, sizeof(name), "%s", sp->channel_uuid);
-               size_t newer = newer_pcm_bytes(ctx->recv->data, ctx->recv->len, total_len);
-               size_t keep = FWDSP_PCM_BACKLOG_BYTES - newer;
+               rr_audio_codec_format_t pcm_format = {0};
+               if (!rr_audio_codec_format(sp->pl_id, &pcm_format))
+                  pcm_format = (rr_audio_codec_format_t){16000, 1, 0};
+               const size_t frame_bytes = pcm_format.pcm_channels * sizeof(int16_t);
+               const size_t capacity = (pcm_format.pcm_rate_hz / 10u) * frame_bytes;
+               if (!capacity || capacity > FWDSP_PCM_BACKLOG_BYTES) {
+                  g_byte_array_remove_range(ctx->recv, 0, total_len);
+                  continue;
+               }
+               size_t newer = newer_pcm_bytes(ctx->recv->data, ctx->recv->len,
+                                               total_len, capacity);
+               size_t keep = capacity - newer;
 
                if (keep > frame_len) {
                   keep = frame_len;
                }
-
+               /* Discard only whole interleaved PCM frames, never half
+                * of a stereo pair when the reactor catches up. */
+               keep -= keep % frame_bytes;
                if (keep) {
                   output_cb(name, (const uint8_t *)ctx->recv->data + FWDSP_FRAME_HEADER_SIZE + frame_len - keep, keep, output_data);
                }
