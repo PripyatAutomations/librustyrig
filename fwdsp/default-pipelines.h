@@ -183,6 +183,39 @@
           "queue max-size-buffers=4 leaky=downstream ! "                                                                                                       \
           "appsink name=record-sink emit-signals=false sync=false max-buffers=4 drop=true"
 
+/* Optional HQ media profiles. The media codec ID is the PCM contract:
+ * op48 = 48k mono / 64 kbit Opus; ops2 = 48k stereo / 128 kbit.
+ * 44.1k device clocks need an explicit SRC at their transport boundary.
+ * Do NOT add to codecs.allowed until both media endpoints execute the
+ * profile and expose its rate/channel count. */
+#define FWDSP_OPUS_HQ_RX(channels) \
+   "appsrc name=rx-src is-live=true format=time do-timestamp=true " \
+   "caps=audio/x-opus,rate=48000,channels=" #channels ",channel-mapping-family=0 ! " \
+   "opusdec ! audioconvert ! " \
+   "audio/x-raw,format=S16LE,rate=48000,channels=" #channels ",layout=interleaved ! " \
+   "tee name=t " \
+   "t. ! queue max-size-buffers=4 leaky=downstream ! " \
+   "appsink name=record-sink emit-signals=false sync=false max-buffers=4 drop=true " \
+   "t. ! queue max-size-buffers=8 leaky=downstream ! " \
+   "appsink name=hub-sink emit-signals=false sync=false max-buffers=5 drop=true"
+
+#define FWDSP_OPUS_HQ_TX(source, channels, bitrate) \
+   source " ! volume name=tx-vol ! " \
+   "audio/x-raw,format=S16LE,rate=48000,channels=" #channels ",layout=interleaved ! " \
+   "tee name=t " \
+   "t. ! queue max-size-buffers=2 leaky=downstream ! " \
+   "opusenc name=rr-encoder audio-type=generic frame-size=20 bitrate=" #bitrate " bitrate-type=vbr ! " \
+   "appsink name=tx-sink emit-signals=false sync=false max-buffers=8 drop=false " \
+   "t. ! queue max-size-buffers=4 leaky=downstream ! " \
+   "appsink name=record-sink emit-signals=false sync=false max-buffers=4 drop=true"
+
+#define FWDSP_RIG_PCM_SOURCE_HQ_MONO \
+   "appsrc name=tx-src is-live=true format=time do-timestamp=true " \
+   "caps=audio/x-raw,format=S16LE,rate=48000,channels=1,layout=interleaved"
+#define FWDSP_RIG_PCM_SOURCE_HQ_STEREO \
+   "appsrc name=tx-src is-live=true format=time do-timestamp=true " \
+   "caps=audio/x-raw,format=S16LE,rate=48000,channels=2,layout=interleaved"
+
 #define FWDSP_AAC_RX                                                                                                                                           \
    "appsrc name=rx-src is-live=true format=time do-timestamp=true caps=audio/mpeg,mpegversion=4,stream-format=adts,framed=true,rate=16000,channels=1 ! "       \
    " aacparse ! avdec_aac ! audioconvert ! audioresample ! "                                                                                                   \
@@ -312,6 +345,10 @@
       {"pipeline:mu0P.rx", FWDSP_MU08_RX, "Default mu0P.rx audio pipeline"},                                                                                   \
       {"pipeline:mu0P.tx", FWDSP_MU08_TX(FWDSP_NOISE_SOURCE), "Default mu0P.tx audio pipeline"},                                                               \
       {"pipeline:opus.rx", FWDSP_OPUS_RX, "Default opus.rx audio pipeline"}, {"pipeline:opus.tx", FWDSP_OPUS_TX(source), "Default opus.tx audio pipeline"},    \
+      {"pipeline:op48.rx", FWDSP_OPUS_HQ_RX(1), "Optional 48 kHz mono Opus RX"}, \
+      {"pipeline:op48.tx", FWDSP_OPUS_HQ_TX(FWDSP_RIG_PCM_SOURCE_HQ_MONO, 1, 64000), "Optional 48 kHz mono Opus TX"}, \
+      {"pipeline:ops2.rx", FWDSP_OPUS_HQ_RX(2), "Optional 48 kHz stereo Opus RX"}, \
+      {"pipeline:ops2.tx", FWDSP_OPUS_HQ_TX(FWDSP_RIG_PCM_SOURCE_HQ_STEREO, 2, 128000), "Optional 48 kHz stereo Opus TX"},    \
       {"pipeline:opuT.rx", FWDSP_OPUS_RX, "Default opuT.rx audio pipeline"},                                                                                   \
       {"pipeline:opuT.tx", FWDSP_OPUS_TX("audiotestsrc is-live=true wave=sine freq=600 samplesperbuffer=320 do-timestamp=true"),                               \
        "Default opuT.tx audio pipeline"},                                                                                                                      \
