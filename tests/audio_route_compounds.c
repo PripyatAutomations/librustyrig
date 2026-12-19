@@ -14,6 +14,34 @@ static bool gst_inventory_probe(const rr_audio_gst_factory_info_t *info,void *us
    return *count<3;
 }
 int main(void) {
+   /* The server editor and live codec adapters must agree on the PCM
+    * clock and independent L/R pins for every negotiated format. */
+   rr_audio_route_port_descriptor_t port={0};
+   assert(rr_audio_route_transport_pin_count(1)==1);
+   assert(rr_audio_route_transport_pin_count(2)==2);
+   assert(rr_audio_route_transport_pin_count(0)==0);
+   assert(rr_audio_route_transport_port_format_at("rig.test.transport",false,
+                                                  16000,1,0,&port));
+   assert(!strcmp(port.pin_id,"L_IN") && port.rate_hz==16000 &&
+          !port.output && port.signal==RR_AUDIO_ROUTE_PORT_PCM);
+   assert(!rr_audio_route_transport_port_format_at("rig.test.transport",false,
+                                                   16000,1,1,&port));
+   assert(rr_audio_route_transport_port_format_at("rig.test.transport",false,
+                                                  48000,2,0,&port));
+   assert(!strcmp(port.pin_id,"L_IN") && port.rate_hz==48000);
+   assert(rr_audio_route_transport_port_format_at("rig.test.transport",false,
+                                                  48000,2,1,&port));
+   assert(!strcmp(port.pin_id,"R_IN") && port.rate_hz==48000);
+   assert(rr_audio_route_transport_port_format_at("rig.test.transport",true,
+                                                  48000,2,0,&port));
+   assert(!strcmp(port.pin_id,"L_OUT") && port.output);
+   assert(rr_audio_route_transport_port_format_at("rig.test.transport",true,
+                                                  48000,2,1,&port));
+   assert(!strcmp(port.pin_id,"R_OUT") && port.output);
+   assert(!rr_audio_route_transport_port_format_at("rig.test.transport",true,
+                                                   32000,2,0,&port));
+   assert(!rr_audio_route_transport_port_format_at("rig.test.transport",true,
+                                                   48000,3,0,&port));
    unsigned factories=0;
    size_t scanned=rr_audio_gst_factory_foreach(gst_inventory_probe,&factories);
    assert(scanned==factories && factories<=3);
