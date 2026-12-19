@@ -50,6 +50,24 @@ int main(void) {
    assert(snapshot.links[1].dst_channels == RR_AG_CHANNEL_RIGHT);
    rr_audio_graph_free(g);
 
+   /* A legacy stereo request becomes two separate mixer wires. */
+   g = rr_audio_graph_new();
+   assert(g);
+   assert(rr_audio_graph_add_node(g, "source", RR_AG_SOURCE));
+   assert(rr_audio_graph_add_node(g, "mixer", RR_AG_MIXER));
+   assert(rr_audio_graph_add_link(g, "source", "mixer", RR_AG_NORMAL));
+   memset(&snapshot, 0, sizeof(snapshot));
+   assert(rr_audio_graph_snapshot(g, &snapshot));
+   assert(snapshot.link_count == 2);
+   assert(snapshot.links[0].src_channels == RR_AG_CHANNEL_LEFT);
+   assert(snapshot.links[1].src_channels == RR_AG_CHANNEL_RIGHT);
+   /* Trying the same request twice must not add a duplicate or a partial wire. */
+   assert(!rr_audio_graph_add_link(g, "source", "mixer", RR_AG_NORMAL));
+   memset(&snapshot, 0, sizeof(snapshot));
+   assert(rr_audio_graph_snapshot(g, &snapshot));
+   assert(snapshot.link_count == 2);
+   rr_audio_graph_free(g);
+
    g = rr_audio_graph_new();
    assert(g);
    assert(rr_audio_graph_add_node(g, "source", RR_AG_SOURCE));
