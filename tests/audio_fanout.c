@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <math.h>
+#include <string.h>
 
 static rr_audio_engine_t *make_sink(unsigned output_rate) {
    rr_audio_engine_t *engine = rr_audio_engine_new_rate(output_rate, NULL, NULL);
@@ -174,6 +175,19 @@ int main(void) {
    assert(left_state.source.sample_rate_hz == 44100 && left_state.resampling);
    assert(right_state.source.sample_rate_hz == 44100 && right_state.resampling);
    rr_audio_engine_free(stereo_effect);
+   /* Transport framing selects physical lanes, not a stereo average. */
+   {
+      const int16_t stereo[] = {1000, -3000, 2000, -4000};
+      int16_t packed[4] = {0};
+      assert(rr_pcm_pack_transport_s16(packed, stereo, 2, 1));
+      assert(packed[0] == 1000 && packed[1] == 2000);
+      assert(rr_pcm_pack_transport_s16(packed, stereo, 2, 2));
+      assert(packed[0] == -3000 && packed[1] == -4000);
+      assert(rr_pcm_pack_transport_s16(packed, stereo, 2, 3));
+      assert(memcmp(packed, stereo, sizeof(stereo)) == 0);
+      assert(!rr_pcm_pack_transport_s16(packed, stereo, 2, 0));
+      assert(!rr_pcm_pack_transport_s16(packed, stereo, 2, 4));
+   }
    puts("PCM shared FIR fan-out, atomic stereo retune and live rate replacement: PASS");
    return 0;
 }
