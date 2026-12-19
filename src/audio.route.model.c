@@ -160,15 +160,28 @@ bool rr_audio_route_pcm_endpoint_port(const char *block_id, unsigned sample_rate
                                              .rate_hz = sample_rate_hz};
    return true;
 }
-bool rr_audio_route_transport_port_at(const char *block_id, bool output, rr_audio_route_port_descriptor_t *out) {
-   if (!block_id || !*block_id || !out) {
+unsigned rr_audio_route_transport_pin_count(unsigned channels) {
+   return channels == 1 || channels == 2 ? channels : 0;
+}
+bool rr_audio_route_transport_port_format_at(const char *block_id,
+                                              bool output, unsigned rate_hz,
+                                              unsigned channels, unsigned lane,
+                                              rr_audio_route_port_descriptor_t *out) {
+   if (!block_id || !*block_id || !out ||
+       (rate_hz != 16000 && rate_hz != 44100 && rate_hz != 48000) ||
+       !rr_audio_route_transport_pin_count(channels) || lane >= channels)
       return false;
-   }
-   if (!rr_audio_route_pcm_endpoint_port(block_id, 16000, output, out)) {
+   if (!rr_audio_route_pcm_endpoint_port(block_id, rate_hz, output, out))
       return false;
-   }
    out->kind = "fwdsp-transport";
+   out->pin_id = lane ? (output ? "R_OUT" : "R_IN")
+                      : (output ? "L_OUT" : "L_IN");
+   out->unit = "PCM mono";
    return true;
+}
+bool rr_audio_route_transport_port_at(const char *block_id, bool output, rr_audio_route_port_descriptor_t *out) {
+   return rr_audio_route_transport_port_format_at(block_id, output,
+                                                  16000, 1, 0, out);
 }
 bool rr_audio_route_codec_id(const char *rig_uuid, bool encode, char *out, size_t capacity) {
    if (!rig_uuid || !*rig_uuid || !out || !capacity || strchr(rig_uuid, '.')) {
