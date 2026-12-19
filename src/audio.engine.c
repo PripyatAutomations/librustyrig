@@ -184,6 +184,7 @@ struct rr_audio_engine {
    stream_t *streams;
    oscillator_t oscillators[RR_AUDIO_OSC_MAX];
    rr_audio_output_fn output;
+   rr_audio_output_channels_fn output_channels;
    void *user;
    rr_audio_output_fn pre_gain_tap;
    void *pre_gain_user;
@@ -214,12 +215,13 @@ static stream_t *find_stream(rr_audio_engine_t *e, const char *id) {
 }
 
 /* All per-stream state lives under e->lock; the output callback runs only after the lock is released. Never wait on fwdsp or GTK under this lock. */
-static void tick(rr_audio_engine_t *e, int16_t *stereo, bool *active) {
+static void tick(rr_audio_engine_t *e, int16_t *stereo, bool *active, unsigned *channel_mask) {
    const size_t block = e->block_frames;
    /* Analysis/recording take raw routed PCM before per-port trims and master gain. Only the speaker mix consumes input gain adjustments. */
    int32_t raw_accum[AUDIO_MAX_BLOCK * 2] = {0};
    int32_t accum[AUDIO_MAX_BLOCK * 2] = {0};
    *active = false;
+   *channel_mask = 0;
    g_mutex_lock(&e->lock);
 
    for (stream_t *s = e->streams; s; s = s->next) {
@@ -267,6 +269,7 @@ static void tick(rr_audio_engine_t *e, int16_t *stereo, bool *active) {
       size_t take = MIN(s->count, block);
       if (take > 0) {
          *active = true;
+         *channel_mask |= s->route == 'L' ? 1u : s->route == 'R' ? 2u : 3u;
       }
 
       if (take < block && !s->finishing) {
@@ -374,10 +377,14 @@ static gpointer audio_thread(gpointer data) {
       deadline += (elapsed + 1) * AUDIO_PERIOD_US;
       int16_t pcm[AUDIO_MAX_BLOCK * 2];
       bool active;
-      tick(e, pcm, &active);
+      unsigned channel_mask;
+      tick(e, pcm, &active, &channel_mask);
 
-      if ((active || idle_output) && e->output) {
-         e->output(pcm, e->block_frames, e->user);
+      if (active || idle_output) {
+         if (e->output_channels)
+            e->output_channels(pcm, e->block_frames, channel_mask, e->user);
+         else if (e->output)
+            e->output(pcm, e->block_frames, e->user);
       }
    }
 
@@ -399,6 +406,15 @@ rr_audio_engine_t *rr_audio_engine_new_rate(uint32_t rate, rr_audio_output_fn fn
    e->output = fn;
    e->user = user;
 
+   return e;
+}
+
+rr_audio_engine_t *rr_audio_engine_new_rate_channels(uint32_t rate,
+                                                    rr_audio_output_channels_fn fn,
+                                                    void *user) {
+   if (!fn) return NULL;
+   rr_audio_engine_t *e = rr_audio_engine_new_rate(rate, NULL, user);
+   if (e) e->output_channels = fn;
    return e;
 }
 
