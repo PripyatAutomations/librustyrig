@@ -92,25 +92,26 @@ def run_worker(cfg, codec, role, data):
         command.append("-t")
     else:
         command.append("-H")
-    proc = subprocess.Popen(command, stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            env=ENV)
-    try:
-        # Feeding appsrc without a media clock can overwhelm the codec's
-        # deliberately tiny leaky queues and make the test pass despite
-        # discarding most of a channel. Preserve 20 ms pacing.
-        chunks = unpack(data)
-        for chunk in chunks:
-            proc.stdin.write(len(chunk).to_bytes(4, "big") + chunk)
-            proc.stdin.flush()
-            time.sleep(.02)
-        proc.stdin.close()
-        proc.stdin = None
-        output, errors = proc.communicate(timeout=25)
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
+    # A stereo decoder can return >128 kB in 0.7s; ordinary pipe
+    # buffering would stall the child before the parent reads it.
+    with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+        proc = subprocess.Popen(command, stdin=subprocess.PIPE,
+                                stdout=stdout, stderr=stderr, env=ENV)
+        try:
+            # Appsrc's leaky queues require realistic 20 ms pacing.
+            for chunk in unpack(data):
+                proc.stdin.write(len(chunk).to_bytes(4, "big") + chunk)
+                proc.stdin.flush()
+                time.sleep(.02)
+            proc.stdin.close()
+            proc.wait(timeout=25)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        stdout.seek(0)
+        stderr.seek(0)
+        output, errors = stdout.read(), stderr.read()
     log = errors.decode(errors="replace")
     assert proc.returncode == 0 and SENTINEL not in log and "CRITICAL" not in log, (
         codec, role, proc.returncode, log)
