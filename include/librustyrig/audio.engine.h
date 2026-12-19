@@ -66,6 +66,33 @@ bool rr_audio_engine_osc_render(rr_audio_engine_t *engine, unsigned slot, int16_
  * in GStreamer canonical channel order). The caller owns its clock and
  * provides fully populated, same-rate frames from the graph scheduler. */
 #define RR_AUDIO_MAX_DEVICE_CHANNELS 8u
+/* A wire is ONE channel, independent of hardware buffer layout.
+ * An interleaved source is exposed by a strided view; no deinterleaving
+ * allocation or copy occurs until a DSP consumer explicitly requires it.
+ * Planar sources use stride=1. The owner keeps the samples alive for
+ * the duration of the synchronous graph dispatch. */
+typedef struct {
+   const int16_t *samples;
+   size_t stride;  /* S16 elements between successive frames; >=1 */
+} rr_pcm_channel_view_s16_t;
+typedef struct {
+   const int16_t *samples;
+   size_t stride;
+   unsigned sink_channel;
+   unsigned gain_percent; /* 0..200; fan-in is explicit mixer behavior */
+} rr_pcm_channel_mix_edge_s16_t;
+bool rr_pcm_channel_view_interleaved_s16(rr_pcm_channel_view_s16_t *out,
+                                          const int16_t *interleaved,
+                                          unsigned channels, unsigned channel);
+bool rr_pcm_channel_copy_s16(int16_t *output, const rr_pcm_channel_view_s16_t *source,
+                             size_t frames);
+/* Mix individual channel wires into N independent physical output lanes.
+ * Exactly one DSP mixer operation performs fan-in; this is not an automatic
+ * translation at a sound-card port. No heap allocation in the audio path. */
+bool rr_pcm_channels_mix_views_s16(int16_t *output, size_t frames,
+                                    unsigned output_channels,
+                                    const rr_pcm_channel_mix_edge_s16_t *edges,
+                                    size_t edge_count);
 typedef struct {
    const int16_t *pcm;       /* Interleaved source, frames * source_channels */
    unsigned source_channels; /* 1 or 2 */
