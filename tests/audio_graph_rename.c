@@ -24,10 +24,19 @@ int main(void) {
    assert(rr_audio_graph_rename_nodes(g, names, 3));
    rr_audio_graph_snapshot_t snapshot = {0};
    assert(rr_audio_graph_snapshot(g, &snapshot));
-   assert(snapshot.node_count == 3 && snapshot.link_count == 2);
-   assert(!strcmp(snapshot.nodes[snapshot.links[0].src].id, "local.dsp0.mic.hq"));
-   assert(!strcmp(snapshot.nodes[snapshot.links[0].dst].id, "local.mix.rx.lq"));
-   assert(!strcmp(snapshot.nodes[snapshot.links[1].dst].id, "local.dsp0.speaker.hq"));
+   assert(snapshot.node_count == 3 && snapshot.link_count == 3);
+   /* The mixer's two input pins are distinct edges; the SINGLE sink
+    * retains one combined input edge. Rename must preserve all three. */
+   for (unsigned i = 0; i < 2; i++) {
+      assert(!strcmp(snapshot.nodes[snapshot.links[i].src].id, "local.dsp0.mic.hq"));
+      assert(!strcmp(snapshot.nodes[snapshot.links[i].dst].id, "local.mix.rx.lq"));
+      assert(snapshot.links[i].src_channels == (i ? RR_AG_CHANNEL_RIGHT : RR_AG_CHANNEL_LEFT));
+      assert(snapshot.links[i].dst_channels == (i ? RR_AG_CHANNEL_RIGHT : RR_AG_CHANNEL_LEFT));
+   }
+   assert(!strcmp(snapshot.nodes[snapshot.links[2].src].id, "local.mix.rx.lq"));
+   assert(!strcmp(snapshot.nodes[snapshot.links[2].dst].id, "local.dsp0.speaker.hq"));
+   assert(snapshot.links[2].src_channels == RR_AG_CHANNEL_STEREO);
+   assert(snapshot.links[2].dst_channels == RR_AG_CHANNEL_STEREO);
    rr_audio_graph_free(g);
 
    /* L and R are two independent cables, even with identical endpoints. */
