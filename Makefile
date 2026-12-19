@@ -203,9 +203,13 @@ check test: test-audio-route-compounds test-compound-graph test-gr-worker test-s
 # Extended worker integration needs the application's configured pipelines
 # and codec plugins. Run it from a full rrpk checkout or override the
 # RRCLIENT_TEST_CONFIG/RRSERVER_CONFIG/RRSERVER_PIPELINES_CONFIG variables.
+.PHONY: test-hq-media
+test-hq-media: all
+	bash fwdsp/tests/test_hq_media_roundtrip.sh
+
 .PHONY: test-worker
 test-worker: all
-	@set -e; for test in fwdsp/tests/test_*.sh; do bash "$$test"; done
+	@set -e; for test in fwdsp/tests/test_*.sh; do bash "$test"; done
 
 ifeq ($(MSYSTEM),UCRT64)
 install: all
