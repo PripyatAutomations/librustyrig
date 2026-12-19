@@ -115,6 +115,13 @@ bool rr_audio_channels_capture_lane_s16(int16_t *output, const int16_t *stereo, 
 bool rr_pcm_pack_transport_s16(int16_t *output, const int16_t *stereo,
                                size_t frames, unsigned mask);
 typedef void (*rr_audio_output_fn)(const int16_t *stereo, size_t frames, void *user);
+/* Channel-aware mixer output. A mask bit is set only for a lane that had
+ * actual routed PCM during this tick, independent of sample amplitude.
+ * A transport may encode mono from either lane or negotiate two channels.
+ * Interleaving remains an implementation detail of this callback. */
+typedef void (*rr_audio_output_channels_fn)(const int16_t *interleaved,
+                                             size_t frames, unsigned mask,
+                                             void *user);
 typedef struct {
    uint64_t blocks, late_ticks, max_late_us, skipped_blocks;
    uint64_t underrun_blocks, overflow_samples;
@@ -125,6 +132,11 @@ typedef struct {
 /* Native 16 kHz compatibility constructor; optional 44.1/48 kHz mix clock. */
 rr_audio_engine_t *rr_audio_engine_new(rr_audio_output_fn output, void *user);
 rr_audio_engine_t *rr_audio_engine_new_rate(uint32_t sample_rate_hz, rr_audio_output_fn output, void *user);
+/* Variant for physical/network boundaries that require explicit L/R status.
+ * Does not insert stereo processing into any other graph node. */
+rr_audio_engine_t *rr_audio_engine_new_rate_channels(uint32_t sample_rate_hz,
+                                                    rr_audio_output_channels_fn output,
+                                                    void *user);
 uint32_t rr_audio_engine_sample_rate(const rr_audio_engine_t *engine);
 
 /* Independent pre-gain tap; receives routed/mixed PCM before L/R listening gain. */
