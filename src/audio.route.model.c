@@ -1412,6 +1412,7 @@ rr_audio_route_rig_t *rr_audio_route_document_ensure(rr_audio_route_document_t *
    g_strlcpy(rig->uuid, rig_uuid, sizeof(rig->uuid));
    /* New blocks never inherit signal cables from document defaults. */
    rig->state = disconnected_rig_state();
+   rig->rtp_enabled = true;
    rig->state.ptt_control_enabled = doc->defaults.ptt_control_enabled;
    rig->state.modem_input_enabled = doc->defaults.modem_input_enabled;
    return rig;
@@ -1746,7 +1747,7 @@ static bool document_keys_valid(GKeyFile *kf, const char *group, bool root) {
                                    "source_endpoint", "sink_endpoint",
                                    "modem_input_enabled",  "ptt_control_enabled", "playback_channels", "playback_left_channel", "playback_right_channel",
                                    "talkback_to_codec",    "talkback_to_serial",  "capture_monitor",   "aux_to_transport",      "aux_to_playback",
-                                   "frequency_source_rig", "mode_source_rig", "key_source"};
+                                   "frequency_source_rig", "mode_source_rig", "key_source", "rtp_enabled"};
    GError *error = NULL;
    gsize count = 0;
    gchar **keys = g_key_file_get_keys(kf, group, &count, &error);
@@ -2057,6 +2058,7 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
       char group[80];
       g_snprintf(group, sizeof(group), "rig.%s", rig->uuid);
       document_write_state(kf, group, &rig->state);
+      g_key_file_set_boolean(kf, group, "rtp_enabled", rig->rtp_enabled);
       if (!document_device_valid(rig->capture_device) || !document_device_valid(rig->playback_device) ||
           !document_endpoint_valid(rig->source_endpoint) || !document_endpoint_valid(rig->sink_endpoint)) {
          valid = false;
@@ -3167,6 +3169,14 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
              !document_read_endpoint(kf, group, "sink_endpoint", rig->sink_endpoint)) {
             ok = false;
             break;
+         }
+         if (g_key_file_has_key(kf, group, "rtp_enabled", NULL)) {
+            rig->rtp_enabled = g_key_file_get_boolean(kf, group, "rtp_enabled", &e);
+            if (e) {
+               g_clear_error(&e);
+               ok = false;
+               break;
+            }
          }
          if (g_key_file_has_key(kf, group, "frequency_source_rig", NULL)) {
             gchar *source = g_key_file_get_string(kf, group, "frequency_source_rig", &e);
