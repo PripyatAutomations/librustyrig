@@ -1373,6 +1373,7 @@ static void run_loop(struct audio_config *cfg) {
       record_requested = false; // application supplies recording policy and identity
       bool pipeline_paused = false;
       bool input_eos = false;
+      const char *exit_reason = "unspecified shutdown";
       /* Native effect workers must explicitly acknowledge a completed
        * GStreamer PLAYING transition before a shadow may become live.
        * The manager consumes this protocol line from stderr only; framed
@@ -1553,6 +1554,7 @@ static void run_loop(struct audio_config *cfg) {
                gchar *dbg;
                gst_message_parse_error(msg, &err, &dbg);
                fprintf(stderr, "fwdsp: GStreamer error: %s\n", err->message);
+               exit_reason = "GStreamer error";
 
                if (dbg) {
                   fprintf(stderr, "fwdsp: GStreamer details: %s\n", dbg);
@@ -1562,6 +1564,7 @@ static void run_loop(struct audio_config *cfg) {
                dying = true;
             } else if (GST_MESSAGE_TYPE(msg) == GST_MESSAGE_EOS) {
                fprintf(stderr, "fwdsp: GStreamer EOS received\n");
+               exit_reason = "GStreamer EOS";
                dying = true;
             }
             gst_message_unref(msg);
@@ -1583,6 +1586,8 @@ static void run_loop(struct audio_config *cfg) {
                      dying = true;
                   }
                } else if (bytes == 0) {
+                  exit_reason = "PCM stdin EOF";
+                  fprintf(stderr, "fwdsp: PCM stdin EOF; draining pipeline\n");
                   gst_app_src_end_of_stream(GST_APP_SRC(appsrc));
                   // Let decoders drain their final access unit before the
                   // loop exits. This matters for codecs such as AAC whose
@@ -1610,6 +1615,7 @@ static void run_loop(struct audio_config *cfg) {
 
                if (control.magic != FWDSP_CTRL_MAGIC) {
                   Log(LOG_WARN, "fwdsp", "Invalid control message magic");
+                  exit_reason = "invalid control message";
                   dying = true;
                   continue;
                }
@@ -1700,6 +1706,7 @@ static void run_loop(struct audio_config *cfg) {
                   }
 
                   case FWDSP_CTRL_SHUTDOWN: {
+                     exit_reason = "explicit SHUTDOWN control";
                      dying = true;
                      break;
                   }
@@ -1719,9 +1726,14 @@ static void run_loop(struct audio_config *cfg) {
          int poll_rc = rr_fwdsp_poll(pending, 2, wait_ms);
 
          if (poll_rc > 0 && pending[1].revents & (POLLHUP | POLLERR | POLLNVAL)) {
+            exit_reason = "control IPC closed or errored";
             dying = true;
          }
       }
+      fprintf(stderr, "fwdsp: %s.%s worker ending: %s (input-eos=%s)\n",
+              processor_mode ? processor_name : config_codec,
+              cfg->tx_mode ? "tx" : "rx", exit_reason,
+              input_eos ? "yes" : "no");
       gst_object_unref(bus);
 
       if (appsrc) {
