@@ -751,11 +751,10 @@ void rr_audio_autonotch_process(rr_audio_autonotch_t *n,const float *in,float *o
                                 size_t frames,float reduction_db) {
    if(!n || !in || !out) return;
    const float depth=bounded(reduction_db,0.f,120.f);
-   /* 120 is a hard cut, not an approximately -120 dB IIR notch.
-    * Zero the entire PCM sample while any enabled detector track is held:
-    * simultaneous speech/music is also muted by design at this setting. */
-   const bool hard_cut=depth>=120.f;
-   const float dry=hard_cut?0.f:powf(10.f,-depth/20.f);
+   /* 120 removes the parallel dry contribution entirely, leaving only
+    * the narrow notched signal. Never zero the broadband PCM sample:
+    * speech and other frequencies must continue through the filter. */
+   const float dry=depth>=120.f?0.f:powf(10.f,-depth/20.f);
    for(size_t i=0;i<frames;i++) {
       const float input=isfinite(in[i]) ? bounded(in[i],-1.f,1.f) : 0.f;
       n->window[n->window_count++]=input;
@@ -764,14 +763,11 @@ void rr_audio_autonotch_process(rr_audio_autonotch_t *n,const float *in,float *o
          n->window_count=0;
       }
       float filtered=input;
-      bool cut_active=false;
       for(unsigned j=0;j<RR_AUDIO_AUTONOTCH_TRACKS;j++) {
          rr_audio_notch_track_t *t=&n->tracks[j];
          if(t->hz<=0.f) continue;
          if(t->hold_frames) t->hold_frames--;
          const bool enabled=(t->mode==1 ? n->cw_enabled : n->carrier_enabled);
-         if(hard_cut && enabled && t->hold_frames && t->mode)
-            cut_active=true;
          const float target=t->hold_frames && enabled && depth>0.f ? 1.f:0.f;
          t->blend+=(target-t->blend)*(target>t->blend ? .00623f:.00178f);
          if(t->blend<.00001f) continue;
@@ -798,7 +794,7 @@ void rr_audio_autonotch_process(rr_audio_autonotch_t *n,const float *in,float *o
             filtered=input;
          }
       }
-      out[i]=cut_active?0.f:(isfinite(filtered)?bounded(filtered,-1.f,1.f):input);
+      out[i]=isfinite(filtered)?bounded(filtered,-1.f,1.f):input;
    }
    /* Legacy status for existing scripts/inspector clients. */
    n->active_count=0;n->hold_frames=0;n->blend=0.f;n->frequency_hz=0.f;
