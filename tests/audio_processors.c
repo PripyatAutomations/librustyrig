@@ -706,6 +706,35 @@ static void autonotch_test(void) {
 
 /* A corrupt IIR history must not latch the entire downstream voice path
  * into silence.  The next broadband PCM frame must be forwarded. */
+/* The maximum is a true digital cut while the detector holds a tone. */
+static void autonotch_hard_cut_test(void) {
+   rr_audio_autonotch_t notch;
+   rr_audio_autonotch_init(&notch);
+   float input[320], output[320];
+   bool observed_cut=false;
+   for(unsigned window=0;window<130;window++) {
+      for(unsigned i=0;i<320;i++)
+         input[i]=.45f*sinf(2.f*3.14159265358979323846f*
+                            1000.f*(float)(window*320u+i)/16000.f);
+      rr_audio_autonotch_process(&notch,input,output,320,120.f);
+      if(notch.active_count) {
+         bool all_zero=true;
+         for(unsigned i=80;i<320;i++)
+            if(output[i]!=0.f) all_zero=false;
+         if(all_zero) observed_cut=true;
+      }
+   }
+   assert(observed_cut);
+   notch.cw_enabled=false;
+   notch.carrier_enabled=false;
+   for(unsigned i=0;i<320;i++)
+      input[i]=.2f*sinf(2.f*3.14159265358979323846f*1000.f*i/16000.f);
+   rr_audio_autonotch_process(&notch,input,output,320,120.f);
+   bool passed=false;
+   for(unsigned i=0;i<320;i++)
+      if(fabsf(output[i])>.00001f) passed=true;
+   assert(passed);
+}
 static void autonotch_corrupt_state_failopen_test(void) {
    rr_audio_autonotch_t notch;
    rr_audio_autonotch_init(&notch);
@@ -807,6 +836,7 @@ int main(void) {
    shared_stereo_comfort_test();
    limiter_test();
    autonotch_test();
+   autonotch_hard_cut_test();
    autonotch_corrupt_state_failopen_test();
    puts("PASS: audio gate, squelch, A/B switch, speech and adaptive CW notch");
    return 0;
