@@ -90,6 +90,21 @@ bool rr_audio_channels_mix_s16(int16_t *output, size_t frames, unsigned sink_cha
    }
    return true;
 }
+bool rr_pcm_pack_transport_s16(int16_t *output, const int16_t *stereo,
+                               size_t frames, unsigned mask) {
+   if (!output || !stereo || output == stereo || !mask || (mask & ~3u) ||
+       frames > SIZE_MAX / (2u * sizeof(int16_t)))
+      return false;
+   if (mask == 3u) {
+      memcpy(output, stereo, frames * 2u * sizeof(int16_t));
+   } else {
+      const unsigned lane = mask == 2u ? 1u : 0u;
+      for (size_t i = 0; i < frames; i++)
+         output[i] = stereo[2u * i + lane];
+   }
+   return true;
+}
+
 bool rr_audio_channels_capture_lane_s16(int16_t *output, const int16_t *stereo, size_t frames, unsigned channel) {
    if (!output || !stereo || channel > 1 || frames > SIZE_MAX / (2u * sizeof(int16_t)) || output == stereo) {
       return false;
