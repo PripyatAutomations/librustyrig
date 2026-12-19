@@ -67,7 +67,7 @@ bool rr_audio_channels_mix_s16(int16_t *output, size_t frames, unsigned sink_cha
    }
    for (size_t e = 0; e < edge_count; e++) {
       const rr_audio_channel_edge_t *edge = &edges[e];
-      if (!edge->pcm || (edge->source_channels != 1 && edge->source_channels != 2) || edge->source_channel >= edge->source_channels ||
+      if (!edge->pcm || (!edge->source_channels || edge->source_channels > RR_AUDIO_MAX_DEVICE_CHANNELS) || edge->source_channel >= edge->source_channels ||
           edge->sink_channel >= sink_channels || edge->gain_percent > 200 || (frames && edge->pcm == output)) {
          return false;
       }
