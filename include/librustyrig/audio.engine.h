@@ -176,6 +176,21 @@ typedef struct {
 } rr_audio_stream_status_t;
 bool rr_audio_engine_stream_status(rr_audio_engine_t *engine, const char *id, rr_audio_stream_status_t *status);
 
+/* Control-thread diagnostic snapshot of the worst-starved, explicitly
+ * routed PCM producers during the current observation window.
+ * Source identity is copied; no pointers into live mixer state escape.
+ * The optional reset clears only these diagnostics, never PCM/route state.
+ * The returned output contains up to capacity highest-underrun producers. */
+typedef struct {
+   char source[128];
+   uint64_t underrun_blocks, rebuffer_blocks, starvation_events;
+   size_t queued_frames;
+   char route;
+} rr_audio_source_health_t;
+size_t rr_audio_engine_source_health(rr_audio_engine_t *engine,
+                                    rr_audio_source_health_t *out,
+                                    size_t capacity, bool reset);
+
 /* Transactionally move a group of registered sources to a different mixer.
  * Preserve source identity, route and input gains; reset old-clock PCM and
  * conversion history. On any missing/duplicate/conflicting stream or changed
