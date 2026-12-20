@@ -2,6 +2,7 @@
 /* Shared PCM routing model. No server database or GTK dependencies.
  * The server owns live state; the client only validates/describes copies. */
 #include <librustyrig/audio.route.model.h>
+#include <librustyrig/audio.test-generators.h>
 #include <librustyrig/compound.graph.h>
 #include <librustyrig/audio.processors.h>
 #include <glib.h>
@@ -1563,6 +1564,15 @@ static bool document_sink_edge_valid(const rr_audio_route_document_t *doc, const
 static bool document_capture_node_valid(const rr_audio_route_document_t *doc, const rr_audio_route_capture_node_t *node) {
    if (!doc || !node)
       return false;
+   if (g_str_has_prefix(node->name, "testgen:")) {
+      rr_testgen_kind_t kind;
+      if (!rr_testgen_source_parse(node->name, &kind) ||
+          node->sink_ref || node->virtual_slot ||
+          (node->channels != 1 && node->channels != 2) ||
+          (node->sample_rate_hz != 16000 &&
+           node->sample_rate_hz != 44100 &&
+           node->sample_rate_hz != 48000)) return false;
+   }
    if (node->virtual_slot) {
       if (node->virtual_slot > RR_AUDIO_ROUTE_MAX_VIRTUAL_DEVICES || !node->sink_ref || node->sink_ref > doc->sink_count ||
           node->channels != 2 || node->sample_rate_hz != 48000)
@@ -1585,7 +1595,9 @@ static bool document_capture_node_valid(const rr_audio_route_document_t *doc, co
    }
    return doc && node &&
           ((node->channels == 0 && !node->name[0] && !node->sample_rate_hz) ||
-           (document_device_valid(node->name) && *node->name && (node->sample_rate_hz == 44100 || node->sample_rate_hz == 48000) &&
+           (document_device_valid(node->name) && *node->name &&
+            (node->sample_rate_hz == 44100 || node->sample_rate_hz == 48000 ||
+             (node->sample_rate_hz == 16000 && g_str_has_prefix(node->name, "testgen:"))) &&
             (node->channels == 1 || node->channels == 2))) &&
           (!node->sink_ref || node->sink_ref <= doc->sink_count) && (node->channels != 0 || node->sink_ref != 0) && isfinite(node->x) && isfinite(node->y) &&
           node->x >= 0 && node->x <= 100000 && node->y >= 0 && node->y <= 100000;
