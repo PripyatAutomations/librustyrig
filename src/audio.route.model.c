@@ -3467,7 +3467,6 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
    if (ok) {
       *out = *staged;
    }
-finish_staged:
    g_free(staged);
 done:
    if (!ok && error && error_size && !error[0]) {
