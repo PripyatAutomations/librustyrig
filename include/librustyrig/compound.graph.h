@@ -191,4 +191,12 @@ size_t rr_compound_plan_island_count(const rr_compound_plan_t *plan);
 const rr_compound_plan_node_t *rr_compound_plan_node(const rr_compound_plan_t *plan, size_t index);
 const rr_compound_plan_wire_t *rr_compound_plan_wire(const rr_compound_plan_t *plan, size_t index);
 
+/* Generate a portable GStreamer pipeline for a typed page/compound plan.
+ * Factories and pads are explicit; no implicit links or converters.
+ * Pure compilation: does not instantiate GStreamer, open hardware or start
+ * an fwdsp worker. The destination host must revalidate its plugin catalog.
+ * The returned string is g_free()-owned. */
+char *rr_gst_pipeline_generate(const rr_compound_plan_t *plan,
+   char *error, size_t capacity);
+
 #endif
