@@ -14,6 +14,22 @@ static bool gst_inventory_probe(const rr_audio_gst_factory_info_t *info,void *us
    return *count<3;
 }
 int main(void) {
+   /* Built-in typed codec pages use the same launch strings as headless
+    * fwdsp. Definitions must stay named exactly as [pipelines] keys. */
+   static const char *const keys[]={
+      "opus.rx","opus.tx","oggv.rx","oggv.tx","flac.rx","flac.tx"
+   };
+   assert(rr_audio_codec_default_count()==G_N_ELEMENTS(keys));
+   for(size_t i=0;i<G_N_ELEMENTS(keys);i++) {
+      rr_audio_codec_template_t entry={0};
+      assert(rr_audio_codec_default_at(i,&entry));
+      assert(!strcmp(entry.name,keys[i]));
+      assert(entry.launch && strstr(entry.launch,"appsink name="));
+      assert(strstr(entry.launch,i%2?"name=tx-src":"name=rx-src"));
+      assert(strstr(entry.launch,"tee name="));
+   }
+   assert(!rr_audio_codec_default_at(G_N_ELEMENTS(keys),NULL));
+
    /* The server editor and live codec adapters must agree on the PCM
     * clock and independent L/R pins for every negotiated format. */
    rr_audio_route_port_descriptor_t port={0};
