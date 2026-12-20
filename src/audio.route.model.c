@@ -18,6 +18,8 @@
 /* The headless built-in definitions and GUI templates share one source.
  * These are NOT implicit audio routes: they are inert named templates. */
 static const rr_audio_codec_template_t rr_codec_defaults[]={
+   {"pc16.rx",FWDSP_PC16_RX},
+   {"pc16.tx",FWDSP_PC16_TX(FWDSP_RIG_PCM_SOURCE)},
    {"opus.rx",FWDSP_OPUS_RX},
    {"opus.tx",FWDSP_OPUS_TX(FWDSP_RIG_PCM_SOURCE)},
    {"oggv.rx",FWDSP_OGGV_RX},
