@@ -163,7 +163,7 @@ typedef struct stream {
    /* Accumulate per-source health independently of the 10s engine totals.
     * Only the control thread reads/resets these; the mixer lock protects
     * every increment and snapshot. */
-   uint64_t health_underruns, health_rebuffers, health_starves;
+   uint64_t health_underruns, health_rebuffers, health_starves, health_drops;
    double source_position;
    /* A batched source push converts once and copies output-clock PCM to
     * independent destination queues. These fields are producer-only under
@@ -799,7 +799,7 @@ size_t rr_audio_engine_source_health(rr_audio_engine_t *e,
    g_mutex_lock(&e->lock);
    for (stream_t *s = e->streams; s; s = s->next) {
       if (s->health_underruns || s->health_rebuffers ||
-          s->health_starves) {
+          s->health_starves || s->health_drops) {
          affected++;
          if (capacity) {
             rr_audio_source_health_t item = {0};
@@ -807,6 +807,7 @@ size_t rr_audio_engine_source_health(rr_audio_engine_t *e,
             item.underrun_blocks = s->health_underruns;
             item.rebuffer_blocks = s->health_rebuffers;
             item.starvation_events = s->health_starves;
+            item.overflow_frames = s->health_drops;
             item.queued_frames = s->count;
             item.route = s->route;
             if (selected < capacity) {
@@ -814,15 +815,18 @@ size_t rr_audio_engine_source_health(rr_audio_engine_t *e,
             } else {
                size_t least = 0;
                for (size_t i = 1; i < selected; i++)
-                  if (out[i].underrun_blocks < out[least].underrun_blocks)
+                  if (out[i].underrun_blocks + out[i].overflow_frames <
+                      out[least].underrun_blocks + out[least].overflow_frames)
                      least = i;
-               if (item.underrun_blocks > out[least].underrun_blocks)
+               if (item.underrun_blocks + item.overflow_frames >
+                   out[least].underrun_blocks + out[least].overflow_frames)
                   out[least] = item;
             }
          }
       }
       if (reset)
-         s->health_underruns = s->health_rebuffers = s->health_starves = 0;
+         s->health_underruns = s->health_rebuffers =
+            s->health_starves = s->health_drops = 0;
    }
    g_mutex_unlock(&e->lock);
    return affected;
@@ -960,6 +964,7 @@ static void enqueue_stereo(rr_audio_engine_t *e, stream_t *s, float l, float r) 
       s->count--;
       e->stats.overflow_samples++;
       s->dropped_frames++;
+      s->health_drops++;
    }
    size_t index = (s->head + s->count) % AUDIO_CAPACITY;
    s->samples[2 * index] = (int16_t)CLAMP(l, (float)INT16_MIN, (float)INT16_MAX);
@@ -1142,6 +1147,7 @@ static size_t discard_source_burst(rr_audio_engine_t *e, stream_t *s, size_t fra
    const uint64_t discarded = s->count;
    e->stats.overflow_samples += lost + discarded;
    s->dropped_frames += lost + discarded;
+   s->health_drops += lost + discarded;
    s->head = s->count = 0;
    s->primed = s->ever_primed = s->starved = false;
    s->fade_in = 0;
