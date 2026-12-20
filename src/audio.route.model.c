@@ -121,6 +121,7 @@ size_t rr_audio_gst_pad_foreach(const char *factory,
       void *(*caps)(void *);
       char *(*caps_text)(const void *);
       void (*mini_unref)(void *);
+      void (*object_unref)(void *);
    } api={0};
 #define GST_PAD_SYMBOL(field,name) do { \
       gpointer address=NULL; \
@@ -133,6 +134,7 @@ size_t rr_audio_gst_pad_foreach(const char *factory,
    GST_PAD_SYMBOL(caps,gst_static_pad_template_get_caps);
    GST_PAD_SYMBOL(caps_text,gst_caps_to_string);
    GST_PAD_SYMBOL(mini_unref,gst_mini_object_unref);
+   GST_PAD_SYMBOL(object_unref,gst_object_unref);
 #undef GST_PAD_SYMBOL
    GError *error=NULL;
    if(!api.init_check(NULL,NULL,&error)) {
@@ -162,7 +164,7 @@ size_t rr_audio_gst_pad_foreach(const char *factory,
       count++;
       if(visit && !visit(&info,user)) break;
    }
-   g_object_unref(element);
+   api.object_unref(element);
    g_module_make_resident(module);
    g_module_close(module);
    return count;
