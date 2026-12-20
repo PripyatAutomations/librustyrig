@@ -302,6 +302,15 @@ typedef struct {
 typedef bool (*rr_audio_gst_factory_visit_fn)(
    const rr_audio_gst_factory_info_t *info, void *user);
 size_t rr_audio_gst_factory_foreach(rr_audio_gst_factory_visit_fn visit,void *user);
+/* GNU Radio Companion block definitions are read from the installed GRC
+ * YAML registry. This is metadata-only discovery; it does not import Python
+ * modules or instantiate GNU Radio flowgraphs. Both hosts use this contract. */
+typedef struct {
+   const char *id, *label, *category, *filename;
+} rr_audio_gr_block_info_t;
+typedef bool (*rr_audio_gr_block_visit_fn)(
+   const rr_audio_gr_block_info_t *info,void *user);
+size_t rr_audio_gr_block_foreach(rr_audio_gr_block_visit_fn visit,void *user);
 #define RR_AUDIO_ROUTE_IC_PLUGIN "rr-core:compound"
 bool rr_audio_route_compound_instance_add(rr_audio_route_document_t *doc,
    const char *definition_id, unsigned parent_page, double x, double y,
