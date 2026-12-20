@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <librustyrig/compound.graph.h>
+#include <glib.h>
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
