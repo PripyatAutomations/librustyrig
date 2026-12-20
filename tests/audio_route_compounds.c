@@ -17,7 +17,8 @@ int main(void) {
    /* Built-in typed codec pages use the same launch strings as headless
     * fwdsp. Definitions must stay named exactly as [pipelines] keys. */
    static const char *const keys[]={
-      "opus.rx","opus.tx","oggv.rx","oggv.tx","flac.rx","flac.tx"
+      "pc16.rx","pc16.tx","opus.rx","opus.tx",
+      "oggv.rx","oggv.tx","flac.rx","flac.tx"
    };
    assert(rr_audio_codec_default_count()==G_N_ELEMENTS(keys));
    for(size_t i=0;i<G_N_ELEMENTS(keys);i++) {
