@@ -313,6 +313,21 @@ int main(void) {
    assert(stats.starvation_events == 1 && stats.underrun_blocks == 1);
    assert(rr_audio_engine_stream_status(engine, "receiver-a", &stream_state));
    assert(stream_state.starvation_events == 1);
+   /* The actual starving input is attributable without modifying its PCM
+    * queue. Sampling a second time without reset is repeatable; resetting
+    * clears only health counters, never the registered source or its route. */
+   rr_audio_source_health_t offenders[2] = {{0}};
+   assert(rr_audio_engine_source_health(NULL, offenders, 2, TRUE) == 0);
+   assert(rr_audio_engine_source_health(engine, offenders, 2, FALSE) == 1);
+   assert(!strcmp(offenders[0].source, "receiver-a"));
+   assert(offenders[0].underrun_blocks == 1 &&
+          offenders[0].starvation_events == 1 &&
+          offenders[0].rebuffer_blocks == 0 &&
+          offenders[0].route == 'S');
+   assert(rr_audio_engine_source_health(engine, offenders, 2, TRUE) == 1);
+   assert(rr_audio_engine_source_health(engine, offenders, 2, TRUE) == 0);
+   assert(rr_audio_engine_stream_status(engine, "receiver-a", &stream_state));
+   assert(stream_state.starvation_events == 1);
 
    /* Recovery also requires 80 ms; a single frame must remain buffered. */
    assert(rr_audio_engine_push(engine, "receiver-a", pcm, 320));
