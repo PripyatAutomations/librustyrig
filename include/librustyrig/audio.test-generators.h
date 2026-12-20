@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 typedef enum {
    RR_TESTGEN_SINE,
@@ -32,6 +33,39 @@ static inline const char *rr_testgen_kind_label(rr_testgen_kind_t kind) {
    case RR_TESTGEN_SILENCE:  return "Silence";
    default:                  return NULL;
    }
+}
+/* Stable URI for graph-backed, software-only PCM capture sources:
+ * testgen:<kind>:<positive instance number>. A distinct ID owns each
+ * generator state and only an explicit graph cable activates its worker. */
+static inline const char *rr_testgen_kind_id(rr_testgen_kind_t kind) {
+   switch (kind) {
+   case RR_TESTGEN_SINE: return "sine";
+   case RR_TESTGEN_TWO_TONE: return "two-tone";
+   case RR_TESTGEN_SWEEP: return "sweep";
+   case RR_TESTGEN_WHITE: return "white";
+   case RR_TESTGEN_PINK: return "pink";
+   case RR_TESTGEN_SILENCE: return "silence";
+   default: return NULL;
+   }
+}
+static inline bool rr_testgen_source_parse(const char *source,
+                                            rr_testgen_kind_t *kind) {
+   if (!source || !kind) return false;
+   const char *prefix = "testgen:";
+   for (unsigned k = RR_TESTGEN_SINE; k <= RR_TESTGEN_SILENCE; k++) {
+      const char *name = rr_testgen_kind_id((rr_testgen_kind_t)k);
+      const size_t n = strlen(name);
+      if (strncmp(source, prefix, strlen(prefix)) ||
+          strncmp(source + strlen(prefix), name, n) ||
+          source[strlen(prefix) + n] != ':') continue;
+      const char *id = source + strlen(prefix) + n + 1;
+      if (!*id || *id == '0') return false;
+      for (const char *p = id; *p; p++)
+         if (*p < '0' || *p > '9') return false;
+      *kind = (rr_testgen_kind_t)k;
+      return true;
+   }
+   return false;
 }
 static inline unsigned rr_testgen_kind_count(void) {
    return (unsigned)RR_TESTGEN_SILENCE + 1u;
