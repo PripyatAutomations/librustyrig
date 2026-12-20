@@ -292,3 +292,20 @@ per-instance provider values still need host-level integration and tests.
 Do not treat catalog publication as permission to transmit or activate any
 stream or worker. Unit tests are committed but native compilation has
 not been verified in the repository editing environment.
+
+
+## Shared default codec IC recipes
+
+The shared audio routing model exposes an inert inventory of six built-in
+GStreamer launch recipes named exactly like fwdsp's configuration entries:
+`opus.rx`, `opus.tx`, `oggv.rx`, `oggv.tx`, `flac.rx`, `flac.tx`.
+Each template points directly to the same `fwdsp/default-pipelines.h`
+definition used by headless execution. The GTK IC library can seed separate
+reusable GStreamer definitions from these names, preserving the complete
+launch string as an archival reference through catalog serialization.
+
+**These are templates, not graph edges or running workers.** Missing
+plugins and unresolved dynamic pads must remain visible as inert/partial
+drafts. An IC instance needs its own identity and explicit external wires,
+validated at its owning host's runtime boundary. User configuration-file
+pipeline overrides remain supported and retain precedence over defaults.
