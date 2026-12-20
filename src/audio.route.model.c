@@ -90,6 +90,87 @@ unavailable:
    return 0;
 }
 
+/* Read only the stable public prefix of GstStaticPadTemplate; its
+ * trailing GstStaticCaps is never dereferenced. GStreamer itself owns pad
+ * template strings. Core remains usable on hosts without GStreamer. */
+typedef struct {
+   const char *name_template;
+   int direction, presence;
+} rr_gst_pad_template_prefix_t;
+size_t rr_audio_gst_pad_foreach(const char *factory,
+   rr_audio_gst_pad_visit_fn visit,void *user) {
+   if(!factory || !*factory || strlen(factory)>160) return 0;
+   static const char *const sonames[]={
+#ifdef G_OS_WIN32
+      "libgstreamer-1.0-0.dll",
+#elif defined(__APPLE__)
+      "libgstreamer-1.0.0.dylib",
+#else
+      "libgstreamer-1.0.so.0",
+#endif
+      NULL
+   };
+   GModule *module=NULL;
+   for(unsigned i=0;sonames[i] && !module;i++)
+      module=g_module_open(sonames[i],G_MODULE_BIND_LAZY);
+   if(!module) return 0;
+   struct {
+      gboolean (*init_check)(int *,char ***,GError **);
+      void *(*find)(const char *);
+      const GList *(*templates)(void *);
+      void *(*caps)(void *);
+      char *(*caps_text)(const void *);
+      void (*mini_unref)(void *);
+   } api={0};
+#define GST_PAD_SYMBOL(field,name) do { \
+      gpointer address=NULL; \
+      if(!g_module_symbol(module,#name,&address) || !address) goto unavailable; \
+      memcpy(&api.field,&address,sizeof(api.field)); \
+   } while(0)
+   GST_PAD_SYMBOL(init_check,gst_init_check);
+   GST_PAD_SYMBOL(find,gst_element_factory_find);
+   GST_PAD_SYMBOL(templates,gst_element_factory_get_static_pad_templates);
+   GST_PAD_SYMBOL(caps,gst_static_pad_template_get_caps);
+   GST_PAD_SYMBOL(caps_text,gst_caps_to_string);
+   GST_PAD_SYMBOL(mini_unref,gst_mini_object_unref);
+#undef GST_PAD_SYMBOL
+   GError *error=NULL;
+   if(!api.init_check(NULL,NULL,&error)) {
+      g_clear_error(&error);
+      goto unavailable;
+   }
+   void *element=api.find(factory);
+   if(!element) goto unavailable;
+   size_t count=0;
+   for(const GList *it=api.templates(element);it && count<64;it=it->next) {
+      const rr_gst_pad_template_prefix_t *pad=it->data;
+      if(!pad || !pad->name_template ||
+         (pad->direction!=1 && pad->direction!=2) ||
+         (pad->presence!=0 && pad->presence!=2) ||
+         strlen(pad->name_template)>=RR_COMPOUND_NAME_MAX) continue;
+      void *caps=api.caps(it->data);
+      char *description=caps?api.caps_text(caps):NULL;
+      const bool audio=description &&
+         (strstr(description,"audio/x-raw") || !strcmp(description,"ANY"));
+      g_free(description);
+      if(caps) api.mini_unref(caps);
+      if(!audio) continue;
+      const rr_audio_gst_pad_info_t info={
+         .name_template=pad->name_template,.signal_type=3,
+         .output=pad->direction==1,.request=pad->presence==2
+      };
+      count++;
+      if(visit && !visit(&info,user)) break;
+   }
+   g_object_unref(element);
+   g_module_make_resident(module);
+   g_module_close(module);
+   return count;
+unavailable:
+   g_module_close(module);
+   return 0;
+}
+
 /* GNU Radio Companion installs declarative *.block.yml inventories. This
  * native metadata scanner avoids requiring a Python runtime in rrserver.
  * The eventual GNU Radio worker must revalidate each block on its own host. */
