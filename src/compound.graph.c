@@ -1013,3 +1013,91 @@ bad:
    g_key_file_unref(kf);
    return NULL;
 }
+
+/* Compile only graph-explicit GStreamer edges. Names in the saved graph
+ * are stable IDs; generated aliases avoid collisions with Gst syntax. */
+static void gst_generate_error(char *error,size_t capacity,const char *reason) {
+   if(error && capacity) g_strlcpy(error,reason,capacity);
+}
+static bool gst_generate_identifier(const char *value,bool factory) {
+   if(!value || !*value) return false;
+   for(const unsigned char *p=(const unsigned char *)value;*p;p++) {
+      if(g_ascii_isalnum(*p) || *p=='_' ||
+         (factory && *p=='-')) continue;
+      return false;
+   }
+   return true;
+}
+static size_t gst_generate_node_index(const rr_compound_plan_t *plan,
+   const char *path) {
+   for(size_t i=0;i<rr_compound_plan_node_count(plan);i++) {
+      const rr_compound_plan_node_t *n=rr_compound_plan_node(plan,i);
+      if(n && !strcmp(n->path,path)) return i;
+   }
+   return rr_compound_plan_node_count(plan);
+}
+char *rr_gst_pipeline_generate(const rr_compound_plan_t *plan,
+   char *error,size_t capacity) {
+   if(error && capacity) *error=0;
+   const size_t count=rr_compound_plan_node_count(plan);
+   const size_t wires=rr_compound_plan_wire_count(plan);
+   if(!plan || !count || count>4096 || wires>16384) {
+      gst_generate_error(error,capacity,"GStreamer: empty or oversized graph");
+      return NULL;
+   }
+   for(size_t i=0;i<count;i++) {
+      const rr_compound_plan_node_t *n=rr_compound_plan_node(plan,i);
+      if(!n || strcmp(n->provider,"gst") ||
+         n->page_type!=RR_COMPOUND_PAGE_GSTREAMER ||
+         strncmp(n->plugin_id,"gst:",4) ||
+         !gst_generate_identifier(n->plugin_id+4,true)) {
+         gst_generate_error(error,capacity,
+            "GStreamer: graph contains unsupported provider or factory");
+         return NULL;
+      }
+   }
+   /* We do not insert a tee, audioconvert, resampler, queue, or ghost pad.
+    * A fan-out must be represented by distinct pads on an explicit element.
+    * GStreamer launch syntax cannot connect a single pad twice. */
+   for(size_t i=0;i<wires;i++) {
+      const rr_compound_plan_wire_t *w=rr_compound_plan_wire(plan,i);
+      if(!w || !gst_generate_identifier(w->output,false) ||
+         !gst_generate_identifier(w->input,false) ||
+         gst_generate_node_index(plan,w->source)==count ||
+         gst_generate_node_index(plan,w->target)==count) {
+         gst_generate_error(error,capacity,
+            "GStreamer: unresolved node or non-concrete pad identifier");
+         return NULL;
+      }
+      for(size_t j=0;j<i;j++) {
+         const rr_compound_plan_wire_t *prior=rr_compound_plan_wire(plan,j);
+         if((!strcmp(w->source,prior->source) &&
+             !strcmp(w->output,prior->output)) ||
+            (!strcmp(w->target,prior->target) &&
+             !strcmp(w->input,prior->input))) {
+            gst_generate_error(error,capacity,
+               "GStreamer: a pad is wired more than once; add an explicit tee/mixer");
+            return NULL;
+         }
+      }
+   }
+   GString *output=g_string_sized_new(count*48+wires*36);
+   if(!output) {
+      gst_generate_error(error,capacity,"GStreamer: out of memory");
+      return NULL;
+   }
+   for(size_t i=0;i<count;i++) {
+      const rr_compound_plan_node_t *n=rr_compound_plan_node(plan,i);
+      g_string_append_printf(output,"%s name=rrn%zu ",
+         n->plugin_id+4,i);
+   }
+   for(size_t i=0;i<wires;i++) {
+      const rr_compound_plan_wire_t *w=rr_compound_plan_wire(plan,i);
+      size_t from=gst_generate_node_index(plan,w->source);
+      size_t to=gst_generate_node_index(plan,w->target);
+      g_string_append_printf(output,"rrn%zu.%s ! rrn%zu.%s ",
+         from,w->output,to,w->input);
+   }
+   g_strchomp(output->str);
+   return g_string_free(output,FALSE);
+}
