@@ -184,6 +184,7 @@ bool rr_audio_engine_stream_status(rr_audio_engine_t *engine, const char *id, rr
 typedef struct {
    char source[128];
    uint64_t underrun_blocks, rebuffer_blocks, starvation_events;
+   uint64_t overflow_frames; /* dropped oldest PCM in this stream's bounded queue */
    size_t queued_frames;
    char route;
 } rr_audio_source_health_t;
