@@ -240,7 +240,30 @@ static void test_chat_mix_wiring(void) {
    rr_audio_engine_free(chat);
 }
 
+/* Queue overflow is a different fault from a starved consumer. Log the
+ * actual producer that overflowed, without altering its routing or PCM. */
+static void test_source_overflow_health(void) {
+   rr_audio_engine_t *e = rr_audio_engine_new(NULL, NULL);
+   assert(e && rr_audio_engine_add_stream(e, "receiver-bursty"));
+   int16_t pcm[3200] = {0};
+   assert(rr_audio_engine_push_pcm(e, "receiver-bursty", pcm, 3200));
+   assert(rr_audio_engine_push_pcm(e, "receiver-bursty", pcm, 3200));
+   rr_audio_stream_status_t status = {0};
+   assert(rr_audio_engine_stream_status(e, "receiver-bursty", &status));
+   assert(status.dropped_frames > 0);
+   rr_audio_source_health_t health = {0};
+   assert(rr_audio_engine_source_health(e, &health, 1, FALSE) == 1);
+   assert(!strcmp(health.source, "receiver-bursty"));
+   assert(health.overflow_frames == status.dropped_frames);
+   assert(health.underrun_blocks == 0 && health.starvation_events == 0);
+   assert(rr_audio_engine_source_health(e, &health, 1, TRUE) == 1);
+   assert(rr_audio_engine_source_health(e, &health, 1, TRUE) == 0);
+   assert(rr_audio_engine_stream_status(e, "receiver-bursty", &status));
+   assert(status.dropped_frames > 0);
+   rr_audio_engine_free(e);
+}
 int main(void) {
+   test_source_overflow_health();
    test_queue_watermarks();
    test_chat_mix_wiring();
    test_source_mute();
