@@ -302,6 +302,20 @@ typedef struct {
 typedef bool (*rr_audio_gst_factory_visit_fn)(
    const rr_audio_gst_factory_info_t *info, void *user);
 size_t rr_audio_gst_factory_foreach(rr_audio_gst_factory_visit_fn visit,void *user);
+/* Host-native GStreamer pad templates, queried without starting a worker
+ * or linking libgstreamer into the core. REQUEST templates (e.g. src_%u)
+ * are metadata: each concrete pad must be explicitly instantiated/wired.
+ * type=3 means audio/x-raw or unconstrained Gst caps on an audio page.
+ * Pads with non-PCM caps are deliberately not misidentified as audio. */
+typedef struct {
+   const char *name_template;
+   uint32_t signal_type;
+   bool output, request;
+} rr_audio_gst_pad_info_t;
+typedef bool (*rr_audio_gst_pad_visit_fn)(
+   const rr_audio_gst_pad_info_t *info,void *user);
+size_t rr_audio_gst_pad_foreach(const char *factory,
+   rr_audio_gst_pad_visit_fn visit,void *user);
 /* GNU Radio Companion block definitions are read from the installed GRC
  * YAML registry. This is metadata-only discovery; it does not import Python
  * modules or instantiate GNU Radio flowgraphs. Both hosts use this contract. */
