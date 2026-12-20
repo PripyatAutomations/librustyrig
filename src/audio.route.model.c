@@ -3328,27 +3328,21 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
             }
          }
       }
-      /* Migration for v5 documents with standalone speaker nodes: each
-       * becomes a sound-card block unless already represented by a
-       * bidirectional capture entry. The backing PCM sink stays unchanged.
-       * Saved cables retain their old sink indices and remain executable. */
+      /* Schema 7 requires an explicit graph-owned sound-card block for
+       * each playback sink. Never create phantom cards from old layout. */
       if (ok) {
-         for (unsigned s = 0; s < staged->sink_count; s++) {
-            bool attached = false;
+         for (unsigned n = 0; n < staged->sink_count; n++) {
+            bool found = false;
             for (unsigned i = 0; i < staged->capture_count; i++) {
-               if (staged->captures[i].sink_ref == s + 1) {
-                  attached = true;
-               }
-            }
-            if (!attached) {
-               if (staged->capture_count >= RR_AUDIO_ROUTE_MAX_CAPTURES) {
-                  ok = false;
+               if (staged->captures[i].sink_ref == n + 1) {
+                  found = true;
                   break;
                }
-               rr_audio_route_capture_node_t *node = &staged->captures[staged->capture_count++];
-               node->sink_ref = s + 1;
-               node->x = staged->sinks[s].x;
-               node->y = staged->sinks[s].y;
+            }
+            if (!found) {
+               ok = false;
+               failure_phase = "playback sink lacks an explicit sound-card block";
+               break;
             }
          }
       }
