@@ -6,6 +6,7 @@
 #include <librustyrig/compound.graph.h>
 #include <librustyrig/audio.processors.h>
 #include <glib.h>
+#include <glib/gstdio.h>
 #include <gmodule.h>
 #include <stdint.h>
 #include <limits.h>
@@ -87,6 +88,117 @@ size_t rr_audio_gst_factory_foreach(rr_audio_gst_factory_visit_fn visit,void *us
 unavailable:
    g_module_close(module);
    return 0;
+}
+
+/* GNU Radio Companion installs declarative *.block.yml inventories. This
+ * native metadata scanner avoids requiring a Python runtime in rrserver.
+ * The eventual GNU Radio worker must revalidate each block on its own host. */
+typedef struct {
+   rr_audio_gr_block_visit_fn visit;
+   void *user;
+   GHashTable *seen;
+   size_t count;
+   bool stopped;
+} rr_gr_registry_scan_t;
+static char *grc_yaml_top_field(const char *yaml,const char *key) {
+   if(!yaml || !key) return NULL;
+   gchar **lines=g_strsplit(yaml,"\n",-1);
+   char *result=NULL;
+   const size_t length=strlen(key);
+   for(guint i=0;lines[i];i++) {
+      const char *line=lines[i];
+      if(strncmp(line,key,length) || line[length]!=':') continue;
+      char *value=g_strdup(line+length+1);
+      g_strstrip(value);
+      size_t len=strlen(value);
+      if(len>=2 && (value[0]=='"' || value[0]=='\'') &&
+         value[len-1]==value[0]) {
+         value[len-1]=0;
+         memmove(value,value+1,len-1);
+      }
+      if(!*value) {g_free(value);continue;}
+      result=value;
+      break;
+   }
+   g_strfreev(lines);
+   return result;
+}
+static bool grc_id_safe(const char *id) {
+   if(!id || !*id || strlen(id)>=160) return false;
+   for(const unsigned char *p=(const unsigned char *)id;*p;p++)
+      if(!g_ascii_isalnum(*p) && *p!='_' && *p!='-') return false;
+   return true;
+}
+static void grc_registry_walk(const char *dir,unsigned depth,
+   rr_gr_registry_scan_t *scan) {
+   if(!dir || !*dir || depth>3 || scan->stopped || scan->count>=4096) return;
+   GDir *listing=g_dir_open(dir,0,NULL);
+   if(!listing) return;
+   const char *name;
+   while((name=g_dir_read_name(listing)) && !scan->stopped &&
+         scan->count<4096) {
+      if(name[0]=='.') continue;
+      char *path=g_build_filename(dir,name,NULL);
+      if(depth<3 && g_file_test(path,G_FILE_TEST_IS_DIR)) {
+         grc_registry_walk(path,depth+1,scan);
+      } else if(g_str_has_suffix(name,".block.yml")) {
+         GStatBuf statbuf;
+         if(g_stat(path,&statbuf)==0 && statbuf.st_size>0 &&
+            statbuf.st_size<=262144) {
+            gchar *data=NULL;
+            if(g_file_get_contents(path,&data,NULL,NULL)) {
+               char *id=grc_yaml_top_field(data,"id");
+               if(grc_id_safe(id) && !g_hash_table_contains(scan->seen,id)) {
+                  char *label=grc_yaml_top_field(data,"label");
+                  char *category=grc_yaml_top_field(data,"category");
+                  const rr_audio_gr_block_info_t info={
+                     .id=id,.label=label && *label?label:id,
+                     .category=category && *category?category:"Other",
+                     .filename=path};
+                  g_hash_table_add(scan->seen,g_strdup(id));
+                  scan->count++;
+                  if(scan->visit && !scan->visit(&info,scan->user))
+                     scan->stopped=true;
+                  g_free(label);g_free(category);
+               }
+               g_free(id);
+               g_free(data);
+            }
+         }
+      }
+      g_free(path);
+   }
+   g_dir_close(listing);
+}
+size_t rr_audio_gr_block_foreach(rr_audio_gr_block_visit_fn visit,void *user) {
+   rr_gr_registry_scan_t scan={
+      .visit=visit,.user=user,
+      .seen=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL)};
+   const char *override=g_getenv("GRC_BLOCKS_PATH");
+   if(override && *override) {
+      gchar **paths=g_strsplit(override,G_SEARCHPATH_SEPARATOR_S,-1);
+      for(guint i=0;paths[i];i++) grc_registry_walk(paths[i],0,&scan);
+      g_strfreev(paths);
+   }
+   const char *const roots[]={
+      g_get_user_data_dir(),"/usr/local/share","/usr/share",NULL
+   };
+   const char *const suffixes[]={"gnuradio/grc/blocks","grc/blocks",NULL};
+   for(guint i=0;roots[i] && !scan.stopped;i++)
+      for(guint j=0;suffixes[j] && !scan.stopped;j++) {
+         char *path=g_build_filename(roots[i],suffixes[j],NULL);
+         grc_registry_walk(path,0,&scan);
+         g_free(path);
+      }
+   const gchar *const *system=g_get_system_data_dirs();
+   for(guint i=0;system && system[i] && !scan.stopped;i++)
+      for(guint j=0;suffixes[j] && !scan.stopped;j++) {
+         char *path=g_build_filename(system[i],suffixes[j],NULL);
+         grc_registry_walk(path,0,&scan);
+         g_free(path);
+      }
+   g_hash_table_unref(scan.seen);
+   return scan.count;
 }
 
 /* Default state is safe even when a saved graph is missing a rig. */
