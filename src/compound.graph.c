@@ -42,6 +42,8 @@ struct rr_compound_graph {
    wire_t wire[MAX_WIRES];
    binding_t binding[MAX_BINDINGS];
    property_t property[MAX_PROPERTIES];
+   /* Exact, inert configuration provenance (not the live worker recipe). */
+   char import_source[8192];
 };
 typedef struct {
    char id[RR_COMPOUND_NAME_MAX];
@@ -158,6 +160,19 @@ bool rr_compound_graph_set_page_type(rr_compound_graph_t *g,
              !compound_provider_allowed(type,g->node[i].provider)) return false;
    g->page_type=type;
    return true;
+}
+bool rr_compound_graph_import_source_set(rr_compound_graph_t *graph,
+   const char *launch) {
+   if (!graph || graph->page_type != RR_COMPOUND_PAGE_GSTREAMER ||
+       !launch || !*launch || strlen(launch)>=sizeof(graph->import_source) ||
+       !g_utf8_validate(launch,-1,NULL)) return false;
+   for(const unsigned char *p=(const unsigned char *)launch;*p;p++)
+      if(*p<32 || *p==127) return false;
+   strcpy(graph->import_source,launch);
+   return true;
+}
+const char *rr_compound_graph_import_source(const rr_compound_graph_t *graph) {
+   return graph && graph->import_source[0] ? graph->import_source : NULL;
 }
 rr_compound_graph_t *rr_compound_graph_new(void) { return calloc(1,sizeof(rr_compound_graph_t)); }
 void rr_compound_graph_free(rr_compound_graph_t *graph) { free(graph); }
@@ -779,6 +794,8 @@ char *rr_compound_catalog_format(const rr_compound_catalog_t *cat) {
       g_key_file_set_string(kf,group,"id",def->id);
       g_key_file_set_uint64(kf,group,"revision",def->revision);
       g_key_file_set_integer(kf,group,"page-type",(int)g->page_type);
+      if (g->import_source[0])
+         g_key_file_set_string(kf,group,"import-source",g->import_source);
       g_key_file_set_integer(kf,group,"nodes",(int)g->nodes);
       g_key_file_set_integer(kf,group,"ports",(int)g->ports);
       g_key_file_set_integer(kf,group,"wires",(int)g->wires);
@@ -910,6 +927,13 @@ rr_compound_catalog_t *rr_compound_catalog_parse(const char *text,
          if (!codec_uint(kf,group,"page-type",&value,
                          RR_COMPOUND_PAGE_LV2)) goto bad;
          g->page_type=(rr_compound_page_type_t)value;
+      }
+      if (g_key_file_has_key(kf,group,"import-source",NULL)) {
+         gchar *source=g_key_file_get_string(kf,group,"import-source",NULL);
+         const bool imported=source &&
+            rr_compound_graph_import_source_set(g,source);
+         g_free(source);
+         if(!imported) goto bad;
       }
 #define READ_COUNT(member, limit) \
       do { if (!codec_uint(kf,group,#member,&value,(limit))) goto bad; \
