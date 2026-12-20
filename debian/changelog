@@ -1,5 +1,11 @@
 librustyrig (1.1.7) testing; urgency=medium
 
+  * Provide host-local GStreamer ALWAYS/REQUEST audio pad-template discovery
+    and static GNU Radio GRC YAML IQ/real stream pin enumeration in C.
+    Keep the shared graph model and generator free of hidden conversions.
+  * Test explicit tee branches and GStreamer/GNU Radio/LV2 Complex Block
+    public pin bindings and opaque provider workers.
+
   * Accept only version-7 PCM graphs; drop the version-6 layout migration
     and reject playback sinks missing their graph-owned sound-card block.
   * Remove pre-UUID codec worker lookup and obsolete temporary rig0 PCM
