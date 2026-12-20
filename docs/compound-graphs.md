@@ -3,7 +3,7 @@
 Status (December 17, 2026): **model, versioned catalog codec, common GTK
 compound workbench, local database save and revisioned server-document staging
 are committed on `main`**. In Routing and SrvRouting, open
-**Add → Routing → Compound Library / Schematics…**. Both surfaces use the same
+**Add → Routing → Complex Block Library / Schematics…**. Both surfaces use the same
 `rrclient/gtk/gtk.compound-editor.h` workbench and
 `librustyui/gtk.patchbay.editor.h` navigation/selection controller.
 It renders virtual input and output glue blocks using the common GTK painter.
@@ -62,7 +62,7 @@ definition as an executable IC before the host has activated its plan.
 ## IC placement and server preflight (December 18, 2026)
 
 A first end-to-end **Remote editor IC placement** is available for testing
-without running a DSP process: **Add → Special → Compound Block (IC)** lists
+without running a DSP process: **Add → Special → Complex Block (IC)** lists
 the Remote server's published compound catalog. Selecting a definition creates
 a separate, stable `ic.N` instance, with `rr-core:compound` as the inert
 addon provider and a `definition-id=...` reference. Each instance has
@@ -109,7 +109,7 @@ to per-worker health; inspect the server's `ic.worker` and `fwdsp` logs.
 For a first process-lifetime smoke test, publish a GStreamer compound
 with a single `volume` or `identity` element, expose its `sink` and
 `src` ports as typed audio pins, insert two ICs under **Remote →
-Special → Compound Block (IC)** and Apply. You should see distinct
+Special → Complex Block (IC)** and Apply. You should see distinct
 `proc.ic.N` children; removing one IC should stop only that instance.
 This tests instance lifecycle, **not** audible signal routing.
 
@@ -140,6 +140,26 @@ health/state reporting. The visible Remote IC is a saved graph object, not
 an operational signal-processing pipeline. Do not claim that an accepted
 routing revision means a DSP subprocess has started.
 
+**Native pad discovery (December 20, 2026):** The shared
+`rr_audio_gst_pad_foreach()` dynamically loads the installed GStreamer
+registry on the execution host and publishes `ALWAYS` PCM pads plus
+`REQUEST` templates such as `tee.src_%u`. Explicit ports `src_0`
+and `src_1` become independent, wireable output terminals; they do
+not create automatic fan-out. The native GRC YAML scanner discovers
+statically declared complex/IQ and real stream pins, skipping unresolved
+parameter-driven types. LV2 factories use the same GStreamer pad scanner.
+Local and Remote typed pages serialize these pins into the same compound
+definition schema. The Remote admin factory catalog carries server-owned
+pad templates, rather than substituting GTK's local registry.
+
+The shared typed-page renderer shows **Complex Inputs** and
+**Complex Outputs** virtual connectors, independently stacked left/right
+pins, and explicit binding wires. Ordinary IC faces carry **See pg N**
+references for printed/exported schematics. Public typed ports are
+declarative until a matching host worker is validated and connected
+through the authorized runtime graph. Static fwdsp configuration-file
+pipelines remain a permanent supported interface.
+
 ## Model
 
 The provider-neutral API is `<librustyrig/compound.graph.h>`.
@@ -153,7 +173,7 @@ is a cloned child graph published under a new ID, not a copied UI group.
 The editor can obtain a borrowed read-only child schematic using
 `rr_compound_catalog_graph()`. The `node_at`, `wire_at`, and
 `interface_at` APIs expose its visual inventory. Each child schematic should
-render two **virtual glue blocks**: **Compound Inputs** and **Compound
+render two **virtual glue blocks**: **Complex Inputs** and **Compound
 Outputs**. Their pins are derived from published interface bindings;
 they are not runtime/DSP nodes. A binding is typed and has an immutable
 external pin ID. An input binding may fan out to several child inputs;
