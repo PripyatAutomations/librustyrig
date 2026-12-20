@@ -80,6 +80,9 @@ int main(void) {
    rr_compound_graph_t *gstdef=rr_compound_graph_new();
    assert(gstdef && rr_compound_graph_set_page_type(gstdef,RR_COMPOUND_PAGE_GSTREAMER));
    assert(rr_compound_graph_add_native(gstdef,"gain","volume","gst"));
+   assert(rr_compound_graph_import_source_set(gstdef,
+      "appsrc name=rx-src ! volume ! appsink name=hub-sink"));
+   assert(!rr_compound_graph_import_source_set(gstdef,"bad\nnewline"));
    assert(rr_compound_catalog_publish(cat,"user.fx.gain",1,gstdef,error,sizeof(error)));
    rr_compound_graph_t *two_hosts=rr_compound_graph_new();
    assert(two_hosts && rr_compound_graph_add_instance(two_hosts,"instance0","user.fx.gain"));
@@ -395,6 +398,12 @@ int main(void) {
    char *serialized=rr_compound_catalog_format(cat);
    assert(serialized && strstr(serialized,"[compound-catalog]"));
    rr_compound_catalog_t *restored=rr_compound_catalog_parse(serialized,error,sizeof(error));
+   assert(restored);
+   const rr_compound_graph_t *saved_gst=rr_compound_catalog_graph(restored,
+      "user.fx.gain");
+   assert(saved_gst && rr_compound_graph_import_source(saved_gst) &&
+      !strcmp(rr_compound_graph_import_source(saved_gst),
+              "appsrc name=rx-src ! volume ! appsink name=hub-sink"));
    if (!restored) fprintf(stderr,"catalog parse failed: %s\n",error);
    assert(restored);
    assert(rr_compound_catalog_definition_count(restored)==rr_compound_catalog_definition_count(cat));
