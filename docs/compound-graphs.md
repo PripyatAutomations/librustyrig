@@ -296,9 +296,10 @@ not been verified in the repository editing environment.
 
 ## Shared default codec IC recipes
 
-The shared audio routing model exposes an inert inventory of six built-in
+The shared audio routing model exposes an inert inventory of eight built-in
 GStreamer launch recipes named exactly like fwdsp's configuration entries:
-`opus.rx`, `opus.tx`, `oggv.rx`, `oggv.tx`, `flac.rx`, `flac.tx`.
+`pc16.rx`, `pc16.tx`, `opus.rx`, `opus.tx`, `oggv.rx`, `oggv.tx`,
+`flac.rx`, `flac.tx`.
 Each template points directly to the same `fwdsp/default-pipelines.h`
 definition used by headless execution. The GTK IC library can seed separate
 reusable GStreamer definitions from these names, preserving the complete
