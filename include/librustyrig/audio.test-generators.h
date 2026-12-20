@@ -55,8 +55,10 @@ static inline bool rr_testgen_init(rr_testgen_t *g, rr_testgen_kind_t kind,
    g->rate = rate;
    g->channels = channels;
    g->level = 0.10; /* intentionally quiet until an operator adjusts gain */
-   g->frequency = 600.;
-   g->secondary_frequency = 1000.;
+   /* A practical default for transmitter two-tone IMD checks.
+    * Each independent instance can override both values. */
+   g->frequency = kind == RR_TESTGEN_TWO_TONE ? 700. : 1000.;
+   g->secondary_frequency = 1900.;
    g->sweep_end = 3000.;
    g->sweep_seconds = 5.;
    g->random_state = 0x4a3c192du;
