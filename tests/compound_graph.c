@@ -54,6 +54,7 @@ int main(void) {
    assert(domain && rr_compound_graph_page_type(domain)==RR_COMPOUND_PAGE_GRAPH);
    assert(!rr_compound_graph_add_native(domain,"gst0","gst:volume","gst"));
    assert(!rr_compound_graph_add_native(domain,"gr0","gr:filter","gr"));
+   assert(!rr_compound_graph_add_native(domain,"lv20","lv2:effect","lv2"));
    assert(rr_compound_graph_set_page_type(domain,RR_COMPOUND_PAGE_GSTREAMER));
    assert(rr_compound_graph_add_native(domain,"gst0","gst:volume","gst"));
    assert(!rr_compound_graph_add_native(domain,"gr0","gr:filter","gr"));
