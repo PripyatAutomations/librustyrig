@@ -1824,6 +1824,14 @@ bool rr_audio_route_document_provision_rig_on_page(rr_audio_route_document_t *do
    rr_audio_route_rig_t *rig = rr_audio_route_document_ensure(candidate, rig_uuid);
    ok = ok && rig != NULL;
    if (ok) {
+      /* These are real, visible graph cables, not legacy PCM fallbacks.
+       * Provision the receive chain through its network encoder and the
+       * decoded network TX chain through its HQ mixer. Neither cable owns
+       * a physical capture/playback device or grants PTT authorization.
+       * A user-selected sound card is attached separately by explicit
+       * capture/sink edges in the same revisioned graph. */
+      rig->state.remote_rx = true;
+      rig->state.tx_playback = true;
       for (unsigned i = 0; i < RR_AUDIO_ROUTE_RIG_BLOCKS && ok; i++) {
          char block_id[128];
          int written = g_snprintf(block_id, sizeof(block_id), "%s.%s", alias, slots[i].name);

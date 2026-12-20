@@ -13,7 +13,46 @@ static bool gst_inventory_probe(const rr_audio_gst_factory_info_t *info,void *us
    ++*count;
    return *count<3;
 }
+/* A newly added rig comes with its complete internal network PCM chain,
+ * but must not claim an RX/TX hardware device without an explicit choice. */
+static void provisioned_rig_transport_test(void) {
+   rr_audio_route_document_t *doc=g_new0(rr_audio_route_document_t,1);
+   rr_audio_route_document_t *decoded=g_new0(rr_audio_route_document_t,1);
+   assert(doc && decoded);
+   rr_audio_route_document_init(doc);
+   const char *uuid="a83eb2b3-6952-4b71-98d6-6386e5fe4071";
+   unsigned page=0;
+   assert(rr_audio_route_document_provision_rig_on_page(doc,uuid,"rig0",1,&page));
+   assert(page==1 && doc->rig_count==1);
+   assert(doc->capture_edge_count==0 && doc->sink_edge_count==0);
+   assert(doc->capture_count==0 && doc->sink_count==0);
+   const rr_audio_route_rig_t *rig=&doc->rigs[0];
+   assert(rig->rtp_enabled && rig->state.remote_rx && rig->state.tx_playback);
+   assert(!rig->state.capture_to_rx && !rig->state.playback_to_device);
+   assert(!rig->state.serial_rx && !rig->state.capture_monitor);
+   assert(!rig->state.talkback_to_serial && !rig->state.talkback_to_codec);
+   for(unsigned i=0;i<RR_AUDIO_ROUTE_RIG_BLOCKS;i++) assert(rig->placed[i]);
+   rr_audio_route_matrix_t matrix={0};
+   assert(rr_audio_route_compile_matrix(&rig->state,&matrix));
+   assert(rr_audio_route_matrix_connected(&matrix,RR_AUDIO_ROUTE_SOURCE_CAPTURE,
+                                          RR_AUDIO_ROUTE_SINK_TRANSPORT));
+   assert(rr_audio_route_matrix_connected(&matrix,RR_AUDIO_ROUTE_SOURCE_TRANSPORT,
+                                          RR_AUDIO_ROUTE_SINK_PLAYBACK));
+   assert(!rr_audio_route_matrix_connected(&matrix,RR_AUDIO_ROUTE_SOURCE_CAPTURE,
+                                           RR_AUDIO_ROUTE_SINK_PLAYBACK));
+   char *snapshot=rr_audio_route_document_format(doc);
+   assert(snapshot && rr_audio_route_document_parse(snapshot,decoded,NULL,0));
+   assert(decoded->rig_count==1 && decoded->rigs[0].state.remote_rx &&
+          decoded->rigs[0].state.tx_playback);
+   assert(decoded->capture_edge_count==0 && decoded->sink_edge_count==0);
+   assert(rr_audio_route_document_provision_rig_on_page(decoded,uuid,"rig0",1,NULL));
+   assert(decoded->rig_count==1);
+   g_free(snapshot);
+   g_free(decoded);
+   g_free(doc);
+}
 int main(void) {
+   provisioned_rig_transport_test();
    /* Built-in typed codec pages use the same launch strings as headless
     * fwdsp. Definitions must stay named exactly as [pipelines] keys. */
    static const char *const keys[]={

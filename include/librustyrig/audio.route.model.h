@@ -66,6 +66,8 @@ typedef struct {
    /* Imported explicit fwdsp pipeline references, owned by the graph after
     * first-boot conversion. These do not claim a hardware sound card. */
    char source_endpoint[256], sink_endpoint[256];
+   /* An explicitly provisioned new rig gets internal transport cables,
+    * but physical capture/playback remain unwired until selected. */
    /* 0 = inherit existing capture; 1 = stereo left; 2 = stereo right.
     * The two explicit choices share one physical fwdsp capture worker. */
    unsigned capture_channel;
