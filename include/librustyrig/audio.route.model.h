@@ -291,6 +291,16 @@ bool rr_audio_route_document_addon_remove(rr_audio_route_document_t *doc, const 
 /* Reusable IC block: one published definition, one distinct graph-instance
  * identity per placement. This stages an inert node only; the authorized
  * backend supervisor must activate a validated subprocess explicitly. */
+/* Shared, exact built-in GStreamer codec launch templates. Names match
+ * [pipelines] config keys (opus.rx, oggv.tx, flac.rx, etc.). Templates
+ * are inert reference text until explicitly instantiated and wired;
+ * file-configured overrides remain authoritative for headless fwdsp. */
+typedef struct {
+   const char *name;
+   const char *launch;
+} rr_audio_codec_template_t;
+size_t rr_audio_codec_default_count(void);
+bool rr_audio_codec_default_at(size_t index, rr_audio_codec_template_t *out);
 /* Host-local GStreamer factory inventory. This deliberately does not link
  * GTK or GStreamer into the core: the shared loader discovers libgstreamer
  * at runtime, and returns borrowed metadata only during each callback.
