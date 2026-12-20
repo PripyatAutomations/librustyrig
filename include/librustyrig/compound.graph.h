@@ -54,6 +54,15 @@ void rr_compound_graph_free(rr_compound_graph_t *graph);
 /* Clone a definition before publishing under a new ID (Make Independent Copy).
  * Published definitions remain catalog-owned; edited copies are caller-owned. */
 rr_compound_graph_t *rr_compound_graph_clone(const rr_compound_graph_t *graph);
+/* The exact launch text from an imported codec.rx / codec.tx configuration
+ * is retained as an audit/reference snapshot. It is NEVER executed by the
+ * IC runtime, which only accepts validated explicit graph cables. A source
+ * text snapshot is not equivalent to graph activation or live IO binding. */
+#define RR_COMPOUND_GST_STREAM 9u /* opaque GStreamer stream, not raw PCM */
+bool rr_compound_graph_import_source_set(rr_compound_graph_t *graph,
+   const char *launch);
+const char *rr_compound_graph_import_source(const rr_compound_graph_t *graph);
+
 
 typedef struct {
    const char *instance_id, *plugin_id, *provider, *definition_id;
