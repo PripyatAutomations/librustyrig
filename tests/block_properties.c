@@ -109,6 +109,8 @@ static void test_other_server_document_blocks(void) {
    strcpy(doc->captures[0].name,"alsa_input.mock");
    doc->captures[0].sample_rate_hz=48000;
    doc->captures[0].channels=2;
+   /* Both sides belong to the same explicit server sound-card block. */
+   doc->captures[0].sink_ref=1;
    char *initial=rr_audio_route_document_format(doc);
    assert(initial);
    g_free(initial);
