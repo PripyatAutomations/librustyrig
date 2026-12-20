@@ -5,6 +5,7 @@
 #include <librustyrig/audio.test-generators.h>
 #include <librustyrig/compound.graph.h>
 #include <librustyrig/audio.processors.h>
+#include "../fwdsp/default-pipelines.h"
 #include <glib.h>
 #include <glib/gstdio.h>
 #include <gmodule.h>
@@ -13,6 +14,25 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* The headless built-in definitions and GUI templates share one source.
+ * These are NOT implicit audio routes: they are inert named templates. */
+static const rr_audio_codec_template_t rr_codec_defaults[]={
+   {"opus.rx",FWDSP_OPUS_RX},
+   {"opus.tx",FWDSP_OPUS_TX(FWDSP_RIG_PCM_SOURCE)},
+   {"oggv.rx",FWDSP_OGGV_RX},
+   {"oggv.tx",FWDSP_OGGV_TX(FWDSP_RIG_PCM_SOURCE)},
+   {"flac.rx",FWDSP_FLAC_RX},
+   {"flac.tx",FWDSP_FLAC_TX(FWDSP_RIG_PCM_SOURCE)}
+};
+size_t rr_audio_codec_default_count(void) {
+   return G_N_ELEMENTS(rr_codec_defaults);
+}
+bool rr_audio_codec_default_at(size_t index,rr_audio_codec_template_t *out) {
+   if(!out || index>=G_N_ELEMENTS(rr_codec_defaults)) return false;
+   *out=rr_codec_defaults[index];
+   return true;
+}
 
 /* Optional host-local GStreamer plugin registry. The client and the
  * server intentionally use the same discovery code, rather than shipping
