@@ -132,7 +132,8 @@ static bool compound_provider_allowed(rr_compound_page_type_t type,
                                       const char *provider) {
    if (!provider) return false;
    if (type == RR_COMPOUND_PAGE_GRAPH)
-      return strcmp(provider,"gst") && strcmp(provider,"gr");
+      return strcmp(provider,"gst") && strcmp(provider,"gr") &&
+             strcmp(provider,"lv2");
    if (type == RR_COMPOUND_PAGE_GSTREAMER) return !strcmp(provider,"gst");
    if (type == RR_COMPOUND_PAGE_GNURADIO) return !strcmp(provider,"gr");
    if (type == RR_COMPOUND_PAGE_LV2) return !strcmp(provider,"lv2");
