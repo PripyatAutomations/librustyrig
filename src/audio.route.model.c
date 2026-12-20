@@ -1071,15 +1071,47 @@ unsigned rr_audio_route_page_of(const rr_audio_route_document_t *doc, const char
    }
    return 1;
 }
-static bool audio_page_is_routing(const rr_audio_route_document_t *doc,unsigned page) {
-   if (!doc || !page) return false;
+static rr_audio_page_type_t audio_page_domain(const rr_audio_route_document_t *doc,
+   unsigned page) {
+   if (!doc || !page) return RR_AUDIO_PAGE_ROUTING;
    for (unsigned i=0;i<doc->page_count;i++)
-      if (doc->pages[i].id==page)
-         return doc->pages[i].type==RR_AUDIO_PAGE_ROUTING;
-   return false;
+      if (doc->pages[i].id==page) return doc->pages[i].type;
+   return RR_AUDIO_PAGE_ROUTING;
+}
+static bool audio_page_is_routing(const rr_audio_route_document_t *doc,unsigned page) {
+   return rr_audio_route_page_valid(doc,page) &&
+      audio_page_domain(doc,page)==RR_AUDIO_PAGE_ROUTING;
+}
+/* Specialized page membership is deliberately explicit: no native graph
+ * element can accidentally appear on an ordinary PCM page or cross into
+ * another subprocess runtime. Unknown add-ons stay routing-only. */
+static rr_audio_page_type_t audio_typed_addon_domain(
+   const rr_audio_route_document_t *doc,const char *id) {
+   if(!doc || !id) return RR_AUDIO_PAGE_ROUTING;
+   for(unsigned i=0;i<doc->addon_count;i++) {
+      const rr_audio_route_addon_t *node=&doc->addons[i];
+      if(strcmp(node->id,id)) continue;
+      if(g_str_has_prefix(node->plugin_id,"gst:"))
+         return RR_AUDIO_PAGE_GSTREAMER;
+      if(g_str_has_prefix(node->plugin_id,"lv2:"))
+         return RR_AUDIO_PAGE_LV2;
+      if(g_str_has_prefix(node->plugin_id,"gr:"))
+         return RR_AUDIO_PAGE_GNURADIO;
+      break;
+   }
+   return RR_AUDIO_PAGE_ROUTING;
+}
+static bool audio_block_page_compatible(const rr_audio_route_document_t *doc,
+   const char *id,unsigned page) {
+   if(!rr_audio_route_page_valid(doc,page)) return false;
+   const rr_audio_page_type_t target=audio_page_domain(doc,page);
+   if(target!=RR_AUDIO_PAGE_ROUTING)
+      return audio_typed_addon_domain(doc,id)==target;
+   return audio_typed_addon_domain(doc,id)==RR_AUDIO_PAGE_ROUTING;
 }
 bool rr_audio_route_page_move(rr_audio_route_document_t *doc, const char *block_id, unsigned page) {
-   if (!doc || !block_id || !*block_id || strlen(block_id) >= 128 || !audio_page_is_routing(doc, page)) {
+   if (!doc || !block_id || !*block_id || strlen(block_id) >= 128 ||
+       !audio_block_page_compatible(doc,block_id,page)) {
       return false;
    }
    for (unsigned i = 0; i < doc->page_block_count; i++) {
@@ -3319,7 +3351,7 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
       }
       for (unsigned i = 0; ok && i < staged->page_block_count; i++) {
          rr_audio_route_page_block_t *p = &staged->page_blocks[i];
-         if (!*p->block_id || !audio_page_is_routing(staged, p->page_id)) {
+         if (!*p->block_id || !audio_block_page_compatible(staged,p->block_id,p->page_id)) {
             ok = false;
          }
          for (unsigned j = 0; j < i; j++) {
