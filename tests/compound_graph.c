@@ -275,6 +275,15 @@ int main(void) {
    assert(p && rr_compound_plan_node_count(p)==3 &&
           rr_compound_plan_wire_count(p)==2);
    assert(rr_compound_plan_node(p,0)->page_type==RR_COMPOUND_PAGE_GSTREAMER);
+   /* Launch syntax is deterministic and preserves each explicit pad wire.
+    * The compiler is pure and need not have GStreamer installed. */
+   char *launch=rr_gst_pipeline_generate(p,error,sizeof(error));
+   assert(launch && strstr(launch,"appsrc name=rrn0") &&
+          strstr(launch,"volume name=rrn1") &&
+          strstr(launch,"appsink name=rrn2"));
+   assert(strstr(launch,"rrn0.pcm ! rrn1.in") &&
+          strstr(launch,"rrn1.out ! rrn2.pcm"));
+   g_free(launch);
    rr_compound_plan_free(p);
    rr_compound_graph_t *outer=rr_compound_graph_new();
    assert(outer && rr_compound_graph_add_instance(outer,"worker","user.dsp.gst"));
