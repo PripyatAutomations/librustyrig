@@ -160,6 +160,10 @@ typedef struct stream {
    float *fir;                          /* 256 phases x 32 taps, allocated on registration */
    uint64_t received;
    uint64_t dropped_frames, starvation_events;
+   /* Accumulate per-source health independently of the 10s engine totals.
+    * Only the control thread reads/resets these; the mixer lock protects
+    * every increment and snapshot. */
+   uint64_t health_underruns, health_rebuffers, health_starves;
    double source_position;
    /* A batched source push converts once and copies output-clock PCM to
     * independent destination queues. These fields are producer-only under
@@ -248,11 +252,14 @@ static void tick(rr_audio_engine_t *e, int16_t *stereo, bool *active, unsigned *
             /* Don't mislabel a receiver's initial startup as a dropout. Count subsequent silence separately from the audio clock. */
             if (s->ever_primed) {
                e->stats.underrun_blocks++;
+               s->health_underruns++;
                e->stats.rebuffer_blocks++;
+               s->health_rebuffers++;
 
                if (!s->starved) {
                   e->stats.starvation_events++;
                   s->starvation_events++;
+                  s->health_starves++;
                }
                s->starved = true;
             } else if (s->count && !s->finishing) {
@@ -274,10 +281,12 @@ static void tick(rr_audio_engine_t *e, int16_t *stereo, bool *active, unsigned *
 
       if (take < block && !s->finishing) {
          e->stats.underrun_blocks++;
+         s->health_underruns++;
 
          if (!s->starved) {
             e->stats.starvation_events++;
             s->starvation_events++;
+            s->health_starves++;
          }
          s->starved = true;
          s->primed = false; /* Refill before resuming, rather than sputtering. */
@@ -778,6 +787,46 @@ bool rr_audio_engine_stream_status(rr_audio_engine_t *e, const char *id, rr_audi
 }
 
 
+/* Snapshot the actual culprit sources, rather than assuming that every
+ * aggregate RX underrun came from the last remote decoder or the speaker.
+ * These counters are independent of the ten-second engine stats reset. */
+size_t rr_audio_engine_source_health(rr_audio_engine_t *e,
+                                     rr_audio_source_health_t *out,
+                                     size_t capacity, bool reset) {
+   if (!e) return 0;
+   if (!out) capacity = 0;
+   size_t affected = 0, selected = 0;
+   g_mutex_lock(&e->lock);
+   for (stream_t *s = e->streams; s; s = s->next) {
+      if (s->health_underruns || s->health_rebuffers ||
+          s->health_starves) {
+         affected++;
+         if (capacity) {
+            rr_audio_source_health_t item = {0};
+            g_strlcpy(item.source, s->id, sizeof(item.source));
+            item.underrun_blocks = s->health_underruns;
+            item.rebuffer_blocks = s->health_rebuffers;
+            item.starvation_events = s->health_starves;
+            item.queued_frames = s->count;
+            item.route = s->route;
+            if (selected < capacity) {
+               out[selected++] = item;
+            } else {
+               size_t least = 0;
+               for (size_t i = 1; i < selected; i++)
+                  if (out[i].underrun_blocks < out[least].underrun_blocks)
+                     least = i;
+               if (item.underrun_blocks > out[least].underrun_blocks)
+                  out[least] = item;
+            }
+         }
+      }
+      if (reset)
+         s->health_underruns = s->health_rebuffers = s->health_starves = 0;
+   }
+   g_mutex_unlock(&e->lock);
+   return affected;
+}
 /* Move an entire stream set between mixer clock domains under one
  * two-engine critical section. The caller must hold its graph/producer edit
  * gate so a dispatch cannot race an epoch switch. No allocation, DSP
