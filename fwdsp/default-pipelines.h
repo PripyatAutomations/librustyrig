@@ -57,24 +57,6 @@
    "volume name=processor-vol ! audioconvert ! audioresample ! capsfilter name=processor-device-caps caps=audio/x-raw,rate=48000 ! "                           \
    FWDSP_CLIENT_SPEAKER_SINK
 
-// Temporary PCM hub endpoints used by rrserver while rig audio hardware is
-// not yet connected. Keep these separate from codec TX/RX pipelines so the
-// hub has stable canonical-PCM source and sink points.
-#define FWDSP_PCM_RIG_RX_TEST_SOURCE                                                                                                                           \
-   "audiotestsrc is-live=true wave=pink-noise volume=0.15 "                                                                                                    \
-   "samplesperbuffer=320 do-timestamp=true ! "                                                                                                                 \
-   "audio/x-raw,format=S16LE,rate=16000,channels=1,layout=interleaved ! "                                                                                      \
-   "queue max-size-buffers=8 max-size-time=100000000 leaky=downstream ! "                                                                                      \
-   "appsink name=processor-sink emit-signals=false sync=false max-buffers=5 drop=true"
-
-#define FWDSP_PCM_RIG_TX_FILE_SINK                                                                                                                             \
-   "appsrc name=processor-src is-live=true format=time do-timestamp=true "                                                                                     \
-   "caps=audio/x-raw,format=S16LE,rate=16000,channels=1,layout=interleaved ! "                                                                                 \
-   "queue max-size-buffers=8 max-size-time=100000000 leaky=downstream ! "                                                                                      \
-   "audioconvert ! audioresample ! "                                                                                                                           \
-   "audio/x-raw,format=S16LE,rate=16000,channels=1,layout=interleaved ! "                                                                                      \
-   "vorbisenc quality=0.3 ! oggmux ! filesink location=./rig-tx.ogg"
-
 #define FWDSP_PC16_RX                                                                                                                                          \
    "appsrc name=rx-src is-live=true format=time do-timestamp=true caps=audio/x-raw,format=S16LE,rate=16000,channels=1,layout=interleaved ! "                   \
    " tee name=t  t. ! "                                                                                                                                        \
@@ -376,8 +358,7 @@
       {"pipeline:sink.host-speaker", FWDSP_PCM_HOST_SPEAKER, "Canonical PCM to host speaker"},                                                                 \
       {"pipeline:local.dsp0.mic.lq", FWDSP_PCM_HOST_MIC, "Client microphone to canonical PCM"},                                                                   \
       {"pipeline:local.dsp0.mix.speaker.hq", FWDSP_PCM_CLIENT_MIX, "Stereo client RX mixer to speaker"},                                                                 \
-      {"pipeline:local.dsp0.speaker.hq", FWDSP_PCM_CLIENT_SPEAKER, "Canonical PCM to client speaker"},                                                              \
-      {"pipeline:src.rig0", FWDSP_PCM_RIG_RX_TEST_SOURCE, "Temporary pink-noise rig RX source to canonical PCM"},                                              \
-      {"pipeline:sink.rig0", FWDSP_PCM_RIG_TX_FILE_SINK, "Temporary canonical PCM rig TX sink to Ogg/Vorbis file"},
+      {"pipeline:local.dsp0.speaker.hq", FWDSP_PCM_CLIENT_SPEAKER, "Canonical PCM to client speaker"},                                                              
+
 
 #endif
