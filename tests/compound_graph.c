@@ -312,6 +312,63 @@ int main(void) {
                                         path,sizeof(path),property,sizeof(property)));
    rr_compound_plan_free(p);
    rr_compound_graph_free(outer);
+   /* The IC's public pins can bind directly to explicitly enumerated
+    * request pads. A tee needs distinct concrete src_N ports for branches;
+    * generated pipelines must not invent fan-out or hidden queues. */
+   rr_compound_graph_t *branch=rr_compound_graph_new();
+   assert(branch && rr_compound_graph_set_page_type(branch,RR_COMPOUND_PAGE_GSTREAMER));
+   assert(rr_compound_graph_add_native(branch,"split","gst:tee","gst"));
+   assert(rr_compound_graph_add_native(branch,"left","gst:queue","gst"));
+   assert(rr_compound_graph_add_native(branch,"right","gst:queue","gst"));
+   assert(rr_compound_graph_add_port(branch,"split","sink",AUDIO,48000,false,false));
+   assert(rr_compound_graph_add_port(branch,"split","src_0",AUDIO,48000,true,false));
+   assert(rr_compound_graph_add_port(branch,"split","src_1",AUDIO,48000,true,false));
+   assert(rr_compound_graph_add_port(branch,"left","sink",AUDIO,48000,false,false));
+   assert(rr_compound_graph_add_port(branch,"left","src",AUDIO,48000,true,false));
+   assert(rr_compound_graph_add_port(branch,"right","sink",AUDIO,48000,false,false));
+   assert(rr_compound_graph_add_port(branch,"right","src",AUDIO,48000,true,false));
+   assert(rr_compound_graph_connect(branch,cat,"split","src_0","left","sink"));
+   assert(rr_compound_graph_connect(branch,cat,"split","src_1","right","sink"));
+   assert(rr_compound_graph_expose(branch,cat,"IN",false,"split","sink"));
+   assert(rr_compound_graph_expose(branch,cat,"LEFT",true,"left","src"));
+   assert(rr_compound_graph_expose(branch,cat,"RIGHT",true,"right","src"));
+   assert(rr_compound_graph_interface_count(branch)==3);
+   assert(rr_compound_catalog_publish(cat,"user.gst.tee",1,branch,error,sizeof(error)));
+   p=rr_compound_subprocess_plan_build(cat,"user.gst.tee",error,sizeof(error));
+   assert(p && rr_compound_plan_wire_count(p)==2);
+   launch=rr_gst_pipeline_generate(p,error,sizeof(error));
+   assert(launch && strstr(launch,"tee name=rrn0") &&
+          strstr(launch,"rrn0.src_0 ! rrn1.sink") &&
+          strstr(launch,"rrn0.src_1 ! rrn2.sink"));
+   g_free(launch);
+   rr_compound_plan_free(p);
+   /* The exact same public IC interface is permitted for both alternative
+    * providers, but never leaks native children into a Routing page. */
+   for(unsigned domain_type=RR_COMPOUND_PAGE_GNURADIO;
+       domain_type<=RR_COMPOUND_PAGE_LV2;domain_type++) {
+      rr_compound_graph_t *typed=rr_compound_graph_new();
+      assert(typed && rr_compound_graph_set_page_type(typed,
+         (rr_compound_page_type_t)domain_type));
+      const char *provider=domain_type==RR_COMPOUND_PAGE_GNURADIO?"gr":"lv2";
+      const char *plugin=domain_type==RR_COMPOUND_PAGE_GNURADIO?
+         "gr:blocks_multiply_const_vxx":"lv2:gain";
+      assert(rr_compound_graph_add_native(typed,"processor",plugin,provider));
+      assert(rr_compound_graph_add_port(typed,"processor","in",AUDIO,48000,false,false));
+      assert(rr_compound_graph_add_port(typed,"processor","out",AUDIO,48000,true,false));
+      assert(rr_compound_graph_expose(typed,cat,"IN",false,"processor","in"));
+      assert(rr_compound_graph_expose(typed,cat,"OUT",true,"processor","out"));
+      const char *definition=domain_type==RR_COMPOUND_PAGE_GNURADIO?
+         "user.gr.test":"user.lv2.test";
+      assert(rr_compound_catalog_publish(cat,definition,1,typed,error,sizeof(error)));
+      rr_compound_graph_t *shell=rr_compound_graph_new();
+      assert(shell && rr_compound_graph_add_instance(shell,"ic",definition));
+      p=rr_compound_plan_build(cat,shell,error,sizeof(error));
+      assert(p && rr_compound_plan_node_count(p)==1);
+      assert(rr_compound_plan_node(p,0)->page_type==
+         (rr_compound_page_type_t)domain_type);
+      rr_compound_plan_free(p);
+      rr_compound_graph_free(shell);
+   }
    /* A malformed private worker plan must be rejected even though the
     * parent sees only the opaque host. In particular a stale binding
     * cannot accidentally turn into a new parent-visible endpoint. */
