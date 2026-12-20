@@ -2183,18 +2183,6 @@ int fwdsp_codec_stop_channel(const char *codec, bool is_tx, const char *channel_
    if (channel_uuid && *channel_uuid) {
       sp = fwdsp_find_channel_instance(codec, is_tx, channel_uuid);
 
-      /* Older pipelines were created before channel UUIDs were attached. Retire an otherwise unbound legacy instance during renegotiation so it cannot keep
-       * emitting packets with no media destination. */
-      if (!sp && fwdsp_subprocs) {
-         for (int i = 0; i < max_subprocs; i++) {
-            struct fwdsp_subproc *candidate = &fwdsp_subprocs[i];
-
-            if (candidate->pl_id[0] && candidate->is_tx == is_tx && !candidate->channel_uuid[0] && !strncmp(candidate->pl_id, codec, 4)) {
-               sp = candidate;
-               break;
-            }
-         }
-      }
    } else {
       sp = fwdsp_find_instance(codec, is_tx);
    }
