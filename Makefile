@@ -151,12 +151,17 @@ test-directory-schema: $(LIB)
 	  $(shell $(PKG_CONFIG) --libs glib-2.0 librustyaxe)
 	./build/test-directory-public
 
-.PHONY: test-audio-route-compounds
-test-audio-route-compounds: $(LIB)
+# The binary is a real target: make build/test-audio-route-compounds
+# must recompile on source/library changes rather than accept a stale
+# executable. The phony test target also executes it.
+build/test-audio-route-compounds: tests/audio_route_compounds.c $(LIB) Makefile
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) \
-		tests/audio_route_compounds.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) \
-		$(GRAPH_LIBS) -lm -o build/test-audio-route-compounds
+		$< -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) \
+		$(GRAPH_LIBS) -lm -o $@
+
+.PHONY: test-audio-route-compounds
+test-audio-route-compounds: build/test-audio-route-compounds
 	./build/test-audio-route-compounds
 
 .PHONY: test-gr-worker
