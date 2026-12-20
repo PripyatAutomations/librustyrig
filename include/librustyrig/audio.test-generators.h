@@ -19,6 +19,23 @@ typedef enum {
    RR_TESTGEN_SILENCE
 } rr_testgen_kind_t;
 
+/* Shared palette metadata for client and server. The type and default
+ * settings are an executable PCM generator contract, not permission to
+ * create audio routes or activate PTT. */
+static inline const char *rr_testgen_kind_label(rr_testgen_kind_t kind) {
+   switch (kind) {
+   case RR_TESTGEN_SINE:     return "Sine Wave";
+   case RR_TESTGEN_TWO_TONE: return "Two-Tone Test";
+   case RR_TESTGEN_SWEEP:    return "Frequency Sweep";
+   case RR_TESTGEN_WHITE:    return "White Noise";
+   case RR_TESTGEN_PINK:     return "Pink Noise";
+   case RR_TESTGEN_SILENCE:  return "Silence";
+   default:                  return NULL;
+   }
+}
+static inline unsigned rr_testgen_kind_count(void) {
+   return (unsigned)RR_TESTGEN_SILENCE + 1u;
+}
 typedef struct {
    rr_testgen_kind_t kind;
    unsigned rate, channels;
