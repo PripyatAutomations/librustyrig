@@ -67,7 +67,7 @@ jobs:
           cp -a ../library-under-test src/librustyrig
           git -C src/librustyrig rev-parse HEAD
       - name: Install native server dependencies
-        run: cd rrpk && ./install-deps.sh --with-server -j2
+        run: cd rrpk && bash toolkit install-deps --with-server -j2
       - name: Prepare disposable server installation
         run: cd rrpk && RRPK_CI_EPHEMERAL=1 bash scripts/ci-debian-install-env.sh
       - name: Build server and shared Debian packages
