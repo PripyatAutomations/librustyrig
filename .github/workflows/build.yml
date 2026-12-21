@@ -1,7 +1,7 @@
 name: Common Linux DSP smoke (librustyrig)
+# Release policy: one central nightly RRPK workflow at 01:00 America/New_York.
+# Ad-hoc verification is explicit; ordinary main commits never launch builds.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -33,7 +33,7 @@ jobs:
           cc -O2 -Wall -Wextra -Werror -std=gnu11 -Iinclude src/kiss.c src/modem.link.c tests/modem_link.c -o /tmp/test-modem-link
           /tmp/test-modem-link
   shared:
-    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.full_build == true) }}
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     container: debian:trixie
     env:
