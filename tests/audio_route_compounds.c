@@ -201,7 +201,11 @@ int main(void) {
    g_strlcpy(in.source_pin,"PCM OUT",sizeof(in.source_pin));
    g_strlcpy(in.target,first_ic,sizeof(in.target));
    g_strlcpy(in.target_pin,"PCM_IN",sizeof(in.target_pin));
-   assert(rr_audio_route_document_ic_link_put(doc,&in,ic_error,sizeof(ic_error)));
+   if(!rr_audio_route_document_ic_link_put(doc,&in,ic_error,sizeof(ic_error))) {
+      g_printerr("Native-to-IC fixture rejected: %s (source=%s target=%s)\n",
+                 ic_error,in.source,in.target);
+      abort();
+   }
    assert(rr_audio_route_document_ic_link_put(doc,&in,ic_error,sizeof(ic_error)));
    assert(doc->ic_link_count==1); /* duplicate insertion is idempotent */
    g_strlcpy(between.source,first_ic,sizeof(between.source));
