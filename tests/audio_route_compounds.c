@@ -197,7 +197,7 @@ int main(void) {
    rr_audio_route_ic_link_t in={0},between={0};
    const char *test_uuid="00000000-0000-4000-8000-000000000123";
    assert(rr_audio_route_document_ensure(doc,test_uuid));
-   g_snprintf(in.source,sizeof(in.source),"%s.capture.lq",test_uuid);
+   g_snprintf(in.source,sizeof(in.source),"%s.mix.rx.lq",test_uuid);
    g_strlcpy(in.source_pin,"PCM OUT",sizeof(in.source_pin));
    g_strlcpy(in.target,first_ic,sizeof(in.target));
    g_strlcpy(in.target_pin,"PCM_IN",sizeof(in.target_pin));
