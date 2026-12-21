@@ -125,6 +125,9 @@ bool rr_compound_graph_add_port(rr_compound_graph_t *graph,
 bool rr_compound_graph_connect(rr_compound_graph_t *graph,
    const rr_compound_catalog_t *catalog,
    const char *source, const char *output, const char *target, const char *input);
+/* Remove precisely one public or native typed cable, without altering pins. */
+bool rr_compound_graph_disconnect(rr_compound_graph_t *graph,
+   const char *source, const char *output, const char *target, const char *input);
 
 /* Input bindings may fan out to several child inputs. Each output has one
  * producer. Stable public port IDs survive pin order/label changes. */
