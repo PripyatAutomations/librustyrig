@@ -61,8 +61,10 @@ size_t rr_audio_gst_factory_foreach(rr_audio_gst_factory_visit_fn visit,void *us
       GList *(*feature_list)(void *,gsize);
       gsize (*factory_get_type)(void);
       const char *(*feature_name)(void *);
-      const char *(*factory_klass)(void *);
-      const char *(*factory_description)(void *);
+      /* Klass/description are metadata keys, not exported functions.
+       * Resolving gst_element_factory_get_klass or _get_description
+       * as symbols always fails, incorrectly returning zero factories. */
+      const char *(*factory_metadata)(void *,const char *);
       const char *(*feature_plugin)(void *);
       void (*feature_list_free)(GList *);
    } api={0};
@@ -76,8 +78,7 @@ size_t rr_audio_gst_factory_foreach(rr_audio_gst_factory_visit_fn visit,void *us
    GST_SYMBOL(feature_list,gst_registry_get_feature_list);
    GST_SYMBOL(factory_get_type,gst_element_factory_get_type);
    GST_SYMBOL(feature_name,gst_plugin_feature_get_name);
-   GST_SYMBOL(factory_klass,gst_element_factory_get_klass);
-   GST_SYMBOL(factory_description,gst_element_factory_get_description);
+   GST_SYMBOL(factory_metadata,gst_element_factory_get_metadata);
    GST_SYMBOL(feature_plugin,gst_plugin_feature_get_plugin_name);
    GST_SYMBOL(feature_list_free,gst_plugin_feature_list_free);
 #undef GST_SYMBOL
@@ -89,8 +90,8 @@ size_t rr_audio_gst_factory_foreach(rr_audio_gst_factory_visit_fn visit,void *us
    GList *features=api.feature_list(api.registry_get(),api.factory_get_type());
    size_t count=0;
    for(GList *it=features;it && count<4096;it=it->next) {
-      const char *klass=api.factory_klass(it->data);
-      const char *description=api.factory_description(it->data);
+      const char *klass=api.factory_metadata(it->data,"klass");
+      const char *description=api.factory_metadata(it->data,"description");
       const char *plugin=api.feature_plugin(it->data);
       const rr_audio_gst_factory_info_t info={
          .factory=api.feature_name(it->data),
