@@ -2,6 +2,7 @@
 #include <librustyrig/audio.route.model.h>
 #include <librustyrig/compound.graph.h>
 #include <glib.h>
+#include <gmodule.h>
 #include <assert.h>
 #include <string.h>
 /* Optional GStreamer discovery must stay headless and tolerate a host
@@ -12,6 +13,49 @@ static bool gst_inventory_probe(const rr_audio_gst_factory_info_t *info,void *us
    assert(info->klass && info->description && info->plugin);
    ++*count;
    return *count<3;
+}
+/* Independently ask the installed GStreamer registry whether it has any
+ * factories. If it does, our optional shared loader must enumerate at
+ * least one. A missing GStreamer runtime is a supported headless setup. */
+static bool gst_registry_has_factories(void) {
+#ifdef G_OS_WIN32
+   const char *soname="libgstreamer-1.0-0.dll";
+#elif defined(__APPLE__)
+   const char *soname="libgstreamer-1.0.0.dylib";
+#else
+   const char *soname="libgstreamer-1.0.so.0";
+#endif
+   GModule *module=g_module_open(soname,G_MODULE_BIND_LAZY);
+   if(!module) return false;
+   gpointer sym=NULL;
+   gboolean (*init)(int *,char ***,GError **)=NULL;
+   void *(*registry_get)(void)=NULL;
+   GList *(*feature_list)(void *,gsize)=NULL;
+   gsize (*factory_type)(void)=NULL;
+   void (*list_free)(GList *)=NULL;
+#define CHECK_GST_SYMBOL(dst,name) do { \
+      if(!g_module_symbol(module,#name,&sym) || !sym) goto done; \
+      memcpy(&(dst),&sym,sizeof(dst)); \
+   } while(0)
+   CHECK_GST_SYMBOL(init,gst_init_check);
+   CHECK_GST_SYMBOL(registry_get,gst_registry_get);
+   CHECK_GST_SYMBOL(feature_list,gst_registry_get_feature_list);
+   CHECK_GST_SYMBOL(factory_type,gst_element_factory_get_type);
+   CHECK_GST_SYMBOL(list_free,gst_plugin_feature_list_free);
+#undef CHECK_GST_SYMBOL
+   GError *error=NULL;
+   if(!init(NULL,NULL,&error)) {
+      g_clear_error(&error);
+      goto done;
+   }
+   GList *found=feature_list(registry_get(),factory_type());
+   const bool available=found!=NULL;
+   list_free(found);
+   g_module_close(module);
+   return available;
+done:
+   g_module_close(module);
+   return false;
 }
 /* A newly added rig comes with its complete internal network PCM chain,
  * but must not claim an RX/TX hardware device without an explicit choice. */
@@ -101,6 +145,9 @@ int main(void) {
    unsigned factories=0;
    size_t scanned=rr_audio_gst_factory_foreach(gst_inventory_probe,&factories);
    assert(scanned==factories && factories<=3);
+   /* Regression: unexported gst_element_factory_get_klass/description
+    * used to make the shared loader silently return zero here. */
+   if(gst_registry_has_factories()) assert(factories>0);
    rr_audio_route_document_t *doc=g_new0(rr_audio_route_document_t,1);
    rr_audio_route_document_init(doc);
    assert(rr_audio_route_page_move(doc,"local.source",1));
