@@ -176,6 +176,10 @@ int main(void) {
    assert(processor);
    assert(rr_compound_graph_set_page_type(processor,RR_COMPOUND_PAGE_GSTREAMER));
    assert(rr_compound_graph_add_native(processor,"gain","volume","gst"));
+   assert(rr_compound_graph_add_port(processor,"gain","sink",3,16000,false,false));
+   assert(rr_compound_graph_add_port(processor,"gain","src",3,16000,true,false));
+   assert(rr_compound_graph_expose(processor,catalog,"PCM_IN",false,"gain","sink"));
+   assert(rr_compound_graph_expose(processor,catalog,"PCM_OUT",true,"gain","src"));
    char ic_error[256]={0};
    assert(rr_compound_catalog_publish(catalog,"user.fx.gain",1,processor,
       ic_error,sizeof(ic_error)));
@@ -190,6 +194,26 @@ int main(void) {
       400.,100.,second_ic,sizeof(second_ic),ic_error,sizeof(ic_error)));
    assert(strcmp(first_ic,second_ic));
    assert(doc->addon_count==2);
+   rr_audio_route_ic_link_t in={0},between={0};
+   g_strlcpy(in.source,"local.mix.tx.lq",sizeof(in.source));
+   g_strlcpy(in.source_pin,"L",sizeof(in.source_pin));
+   g_strlcpy(in.target,first_ic,sizeof(in.target));
+   g_strlcpy(in.target_pin,"PCM_IN",sizeof(in.target_pin));
+   assert(rr_audio_route_document_ic_link_put(doc,&in,ic_error,sizeof(ic_error)));
+   assert(rr_audio_route_document_ic_link_put(doc,&in,ic_error,sizeof(ic_error)));
+   assert(doc->ic_link_count==1); /* duplicate insertion is idempotent */
+   g_strlcpy(between.source,first_ic,sizeof(between.source));
+   g_strlcpy(between.source_pin,"PCM_OUT",sizeof(between.source_pin));
+   g_strlcpy(between.target,second_ic,sizeof(between.target));
+   g_strlcpy(between.target_pin,"PCM_IN",sizeof(between.target_pin));
+   assert(rr_audio_route_document_ic_link_put(doc,&between,ic_error,sizeof(ic_error)));
+   rr_audio_route_ic_link_t invalid=between;
+   g_strlcpy(invalid.source_pin,"NOT_A_PIN",sizeof(invalid.source_pin));
+   assert(!rr_audio_route_document_ic_link_put(doc,&invalid,ic_error,sizeof(ic_error)));
+   invalid=in;
+   g_strlcpy(invalid.source,"other.source",sizeof(invalid.source));
+   assert(!rr_audio_route_document_ic_link_put(doc,&invalid,ic_error,sizeof(ic_error)));
+   assert(doc->ic_link_count==2);
    assert(!strcmp(rr_audio_route_compound_instance_definition(&doc->addons[0]),
       "user.fx.gain"));
    assert(!rr_audio_route_compound_instance_add(doc,"user.fx.gain",gst_page,
@@ -206,9 +230,14 @@ int main(void) {
    assert(typed_read->pages[3].type==RR_AUDIO_PAGE_GNURADIO);
    assert(typed_read->pages[4].type==RR_AUDIO_PAGE_LV2);
    assert(typed_read->addon_count==2);
+   assert(typed_read->ic_link_count==2);
+   assert(!strcmp(typed_read->ic_links[0].target,first_ic));
+   assert(!strcmp(typed_read->ic_links[1].source,first_ic));
    assert(strcmp(typed_read->addons[0].id,typed_read->addons[1].id));
    assert(!strcmp(rr_audio_route_compound_instance_definition(
       &typed_read->addons[1]),"user.fx.gain"));
+   assert(rr_audio_route_document_addon_remove(typed_read,first_ic));
+   assert(typed_read->ic_link_count==0); /* delete retires inbound/outbound cables */
    g_free(typed_read);
    g_free(typed);
 
