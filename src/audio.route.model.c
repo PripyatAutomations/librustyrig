@@ -1104,7 +1104,7 @@ static bool ic_link_native_port(const rr_audio_route_document_t *doc,
                     output?source_suffix[lane]:target_suffix[lane]);
          if(strcmp(node,endpoint) ||
             strcmp(pin,output?"PCM OUT":"PCM IN")) continue;
-         if(signal) *signal=RR_SIGNAL_PCM;
+         if(signal) *signal=3u; /* RR_SIGNAL_PCM (RustyScript audio signal type) */
          if(rate) *rate=lane==0?16000:0; /* native HQ host selects 44.1/48 */
          return true;
       }
