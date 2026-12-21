@@ -1935,15 +1935,18 @@ bool rr_audio_route_document_remove_rig(rr_audio_route_document_t *doc,
       memmove(&next->page_blocks[i], &next->page_blocks[i + 1],
               (--next->page_block_count - i) * sizeof(next->page_blocks[0]));
    }
-   /* A deleted rig is retired, not turned into a disabled/tombstoned
-    * graph block. Prune all cables that referenced its server UUID. */
+   /* Retirement must remove the actual UI alias namespace as well
+    * as the immutable UUID namespace. The old UUID-only cleanup left
+    * phantom rig1.* PCM cables in the serialized graph. */
    for(unsigned i=0;i<next->ic_link_count;) {
       rr_audio_route_ic_link_t *edge=&next->ic_links[i];
       const size_t length=strlen(uuid);
-      const bool source=!g_ascii_strncasecmp(edge->source,uuid,length) &&
-                        edge->source[length]=='.';
-      const bool target=!g_ascii_strncasecmp(edge->target,uuid,length) &&
-                        edge->target[length]=='.';
+      const bool source=rig_owns_block(edge->source,alias) ||
+          (!g_ascii_strncasecmp(edge->source,uuid,length) &&
+           (edge->source[length]=='.' || !edge->source[length]));
+      const bool target=rig_owns_block(edge->target,alias) ||
+          (!g_ascii_strncasecmp(edge->target,uuid,length) &&
+           (edge->target[length]=='.' || !edge->target[length]));
       if(!source && !target) {i++;continue;}
       memmove(edge,edge+1,(--next->ic_link_count-i)*sizeof(*edge));
       memset(&next->ic_links[next->ic_link_count],0,sizeof(next->ic_links[0]));
