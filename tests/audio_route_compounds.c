@@ -91,6 +91,31 @@ static void provisioned_rig_transport_test(void) {
    assert(decoded->capture_edge_count==0 && decoded->sink_edge_count==0);
    assert(rr_audio_route_document_provision_rig_on_page(decoded,uuid,"rig0",1,NULL));
    assert(decoded->rig_count==1);
+   /* Deleting rig0 must not turn its add-on face, page position or
+    * UUID/alias-referenced IC cables into permanent ghost graph blocks. */
+   rr_audio_route_addon_t *addon=&decoded->addons[decoded->addon_count++];
+   g_strlcpy(addon->id,"rig0.ic.debug",sizeof(addon->id));
+   g_strlcpy(addon->plugin_id,"test.debug",sizeof(addon->plugin_id));
+   rr_audio_route_page_block_t *placement=
+      &decoded->page_blocks[decoded->page_block_count++];
+   g_strlcpy(placement->block_id,"rig0.ic.debug",
+             sizeof(placement->block_id));
+   placement->page_id=1;
+   rr_audio_route_ic_link_t *a=&decoded->ic_links[decoded->ic_link_count++];
+   g_strlcpy(a->source,"rig0.mix.rx.lq",sizeof(a->source));
+   g_strlcpy(a->source_pin,"PCM_OUT",sizeof(a->source_pin));
+   g_strlcpy(a->target,"rig0.ic.debug",sizeof(a->target));
+   g_strlcpy(a->target_pin,"PCM_IN",sizeof(a->target_pin));
+   rr_audio_route_ic_link_t *b=&decoded->ic_links[decoded->ic_link_count++];
+   g_snprintf(b->source,sizeof(b->source),"%s.mix.tx.lq",uuid);
+   g_strlcpy(b->source_pin,"PCM_OUT",sizeof(b->source_pin));
+   g_strlcpy(b->target,"rig0.ic.debug",sizeof(b->target));
+   g_strlcpy(b->target_pin,"PCM_IN",sizeof(b->target_pin));
+   assert(rr_audio_route_document_remove_rig(decoded,uuid,"rig0"));
+   assert(decoded->rig_count==0 && decoded->addon_count==0);
+   assert(decoded->ic_link_count==0);
+   for(unsigned i=0;i<decoded->page_block_count;i++)
+      assert(g_ascii_strncasecmp(decoded->page_blocks[i].block_id,"rig0.",5));
    g_free(snapshot);
    g_free(decoded);
    g_free(doc);
