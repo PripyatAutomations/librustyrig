@@ -560,6 +560,7 @@ static void fwdsp_parse_read(struct fwdsp_io_conn *ctx) {
 
    if (ctx->is_stderr) {
       for (;;) {
+         if (!ctx->recv->len) break;
          uint8_t *newline = memchr(ctx->recv->data, '\n', ctx->recv->len);
 
          if (!newline) {
@@ -1323,20 +1324,44 @@ static bool fwdsp_audio_endpoint_start(const char *name, const char *pipeline, e
                                        void *user_data, unsigned device_rate_hz) {
    if ((device_rate_hz && device_rate_hz != 44100 && device_rate_hz != 48000) ||
        (device_rate_hz && processor_io != FWDSP_PROCESSOR_IO_CAPTURE && processor_io != FWDSP_PROCESSOR_IO_PLAYBACK)) {
+      Log(LOG_WARN, "fwdsp", "Cannot start audio endpoint %s: invalid device rate %u Hz for endpoint mode %d (only 44100/48000 Hz physical capture/playback supported)",
+          name ? name : "(unnamed)", device_rate_hz, (int)processor_io);
       return false;
    }
 
    if (!fwdsp_mgr_ready || !name || !*name || strlen(name) >= sizeof(((struct fwdsp_subproc *)0)->processor_name) ||
        (pipeline && strlen(pipeline) >= sizeof(((struct fwdsp_subproc *)0)->pipeline)) || (processor_io != FWDSP_PROCESSOR_IO_PLAYBACK && !output_cb) ||
        (processor_io == FWDSP_PROCESSOR_IO_PLAYBACK && output_cb)) {
+      Log(LOG_WARN, "fwdsp",
+          "Cannot start audio endpoint %.64s: %s; check the pipeline name, callback and manager initialization",
+          name ? name : "(unnamed)",
+          !fwdsp_mgr_ready ? "fwdsp manager not initialized" :
+          !name || !*name ? "missing endpoint identity" :
+          strlen(name) >= sizeof(((struct fwdsp_subproc *)0)->processor_name) ?
+             "endpoint name exceeds worker identifier limit" :
+          pipeline && strlen(pipeline) >= sizeof(((struct fwdsp_subproc *)0)->pipeline) ?
+             "pipeline description exceeds worker limit" :
+             "output callback does not match the endpoint direction");
       return false;
    }
    const char *namespace = processor_io == FWDSP_PROCESSOR_IO_CAPTURE ? "src" : processor_io == FWDSP_PROCESSOR_IO_PLAYBACK ? "sink" : "proc";
    char endpoint_namespace[8];
    char endpoint_name[64];
 
-   if (!fwdsp_endpoint_identity(name, namespace, endpoint_namespace, endpoint_name) || strcmp(endpoint_namespace, namespace) != 0 ||
-       fwdsp_find_processor(name, namespace) || active_slots >= max_subprocs || !fwdsp_subprocs) {
+   if (!fwdsp_endpoint_identity(name, namespace, endpoint_namespace, endpoint_name) ||
+       strcmp(endpoint_namespace, namespace) != 0) {
+      Log(LOG_WARN,"fwdsp",
+          "Cannot start %s endpoint %.64s: invalid or mismatched namespace; use an explicit %s.* identity",
+          namespace,name,namespace);
+      return false;
+   }
+   if (fwdsp_find_processor(name, namespace))
+      return false; /* Existing instance; normal during worker reconciliation. */
+   if (active_slots >= max_subprocs || !fwdsp_subprocs) {
+      Log(LOG_WARN, "fwdsp",
+          "Cannot start %s endpoint %.64s: worker capacity exhausted (%d/%d) or registry unavailable; "
+          "stop unused workers or increase fwdsp:subproc.max",
+          namespace,name,active_slots,max_subprocs);
       return false;
    }
 
@@ -1469,6 +1494,12 @@ bool fwdsp_processor_write(const char *name, const void *samples, size_t len) {
    if (fwdsp_write_frame(sp->fw_stdin, samples, len)) {
       return true;
    }
+   const int saved_errno=errno;
+   Log(LOG_WARN, "fwdsp",
+       "PCM worker %s pid=%ld rejected %zu bytes at input: %s; "
+       "retiring stream so its graph owner can restart it",
+       name ? name : "(unnamed)", (long)sp->process.pid, len,
+       saved_errno ? strerror(saved_errno) : "framed IPC write failure");
    fwdsp_destroy(sp);
 
    return false;
@@ -1948,6 +1979,11 @@ bool fwdsp_write_samples(const char codec_id[5], bool is_tx, const void *data, s
    if (fwdsp_write_frame(sp->fw_stdin, data, len)) {
       return false;
    }
+   const int saved_errno=errno;
+   Log(LOG_WARN,"fwdsp",
+       "Codec %s.%s pid=%ld could not accept %zu PCM/encoded bytes: %s; retiring damaged IPC stream",
+       codec_id,is_tx ? "tx" : "rx",(long)sp->process.pid,len,
+       saved_errno ? strerror(saved_errno) : "framed IPC write failure");
    /* A full child input socket must never stall the host. Retire the unhealthy process; the normal codec/endpoint owner will recreate it. */
    fwdsp_destroy(sp);
 
@@ -1967,6 +2003,13 @@ bool fwdsp_write_channel_samples(const char codec_id[5], bool is_tx, const char 
    if (fwdsp_write_frame(sp->fw_stdin, data, len)) {
       return true;
    }
+   const int saved_errno=errno;
+   Log(LOG_WARN,"fwdsp",
+       "Codec %s.%s channel=%s pid=%ld failed writing %zu input bytes: %s; "
+       "retiring worker (check matching encoder/decoder and media subscription)",
+       codec_id,is_tx ? "tx" : "rx",channel_uuid,
+       (long)sp->process.pid,len,
+       saved_errno ? strerror(saved_errno) : "framed IPC write failure");
    fwdsp_destroy(sp);
 
    return false;
