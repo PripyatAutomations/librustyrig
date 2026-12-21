@@ -1,3 +1,40 @@
+## Explicit IC cable boundary (December 2026 beta)
+
+The shared v7 routing document now has bounded, revisioned `ic-link.N`
+records with `source`, `output`, `target`, and `input` identifiers.
+The connection refers to stable public IC interface IDs, **never** internal
+GStreamer pad labels, screen coordinates, or a definition's shared identity.
+Each placed instance retains its own runtime path. The model checks public
+port direction, type, sample-rate compatibility and nonmixing destination
+constraints, rejects missing ICs, and removes crossing links when an IC
+placement is deleted. Native endpoints must still be resolved against the
+owning host's live registered socket inventory; saved metadata alone
+does not enable PCM.
+
+The server preflight lowers IC-to-IC boundary links into the shared
+compound planner and rejects zero-delay IC feedback cycles. For the initial
+GStreamer-only 1-in/1-out mono S16LE worker, the supervisor can forward
+processor output to another worker **only** when an explicit link is in the
+active graph, both children report PLAYING and their actual rates match.
+Publication clears the previous ready-route table before re-reconciliation.
+This is an IC-to-IC runtime segment, not an assertion of working physical
+input/output: local GUI cables, native graph endpoint adapters, speaker/rig
+output connections, and end-to-end audio tests are still outstanding.
+The server does not route IC output to a physical device/PTT by default.
+
+**Provider-neutral contract for follow-up GNU Radio and LV2 integration:**
+
+- Keep the same public instance/pin identities, graph link representation,
+  rate/type validation, authorization and revision lifecycle.
+- Supply backend-specific worker creation, readiness, sample-buffer
+  transport, properties and teardown behind a common host adapter.
+- Never infer hidden resamplers, IQ-to-PCM conversion, audio fan-out,
+  sink/PTT privilege or source routing from a worker's internal schematic.
+- Leave missing provider instances and connections visible/editable but
+  inactive. A running subprocess alone is not proof that any external pin
+  is carrying samples.
+- Preserve legacy config-file-driven fwdsp pipeline execution permanently.
+
 # Hierarchical compound graphs (core foundation)
 
 Status (December 17, 2026): **model, versioned catalog codec, common GTK
