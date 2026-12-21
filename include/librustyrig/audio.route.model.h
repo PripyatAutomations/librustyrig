@@ -242,6 +242,14 @@ typedef struct {
    char state[2048];     /* Opaque serialized configuration */
    double x, y;
 } rr_audio_route_addon_t;
+/* Exact public IC-pin connections, independent of backend (gst/gr/lv2).
+ * This is graph intent, not worker activation or TX/PTT authorization.
+ * A native endpoint is resolved by its owning host at activation time. */
+#define RR_AUDIO_ROUTE_MAX_IC_LINKS 128u
+typedef struct {
+   char source[96], source_pin[96];
+   char target[96], target_pin[96];
+} rr_audio_route_ic_link_t;
 typedef struct {
    rr_audio_route_state_t defaults;
    unsigned addon_count;
@@ -272,6 +280,8 @@ typedef struct {
     * The host's sink/PTT authorization is unchanged by these definitions. */
 #define RR_AUDIO_ROUTE_COMPOUND_TEXT_MAX 65536u
    char compound_catalog[RR_AUDIO_ROUTE_COMPOUND_TEXT_MAX];
+   unsigned ic_link_count;
+   rr_audio_route_ic_link_t ic_links[RR_AUDIO_ROUTE_MAX_IC_LINKS];
 } rr_audio_route_document_t;
 /* Name is the serial/PCM worker name, not its display label or an fd.
  * This never conveys permission for PTT or physical rig transmission. */
@@ -290,6 +300,13 @@ const char *rr_audio_route_document_compounds(const rr_audio_route_document_t *d
 bool rr_audio_route_document_addon_put(rr_audio_route_document_t *doc,
    const rr_audio_route_addon_t *node);
 bool rr_audio_route_document_addon_remove(rr_audio_route_document_t *doc, const char *id);
+/* A link has at least one published IC endpoint. IC pin direction/type/rate
+ * is verified against the catalog; native endpoints remain inert until
+ * their owning graph host validates their exact registered sockets. */
+bool rr_audio_route_document_ic_link_put(rr_audio_route_document_t *doc,
+   const rr_audio_route_ic_link_t *link, char *error, size_t capacity);
+bool rr_audio_route_document_ic_link_remove(rr_audio_route_document_t *doc,
+   const rr_audio_route_ic_link_t *link);
 /* Reusable IC block: one published definition, one distinct graph-instance
  * identity per placement. This stages an inert node only; the authorized
  * backend supervisor must activate a validated subprocess explicitly. */
