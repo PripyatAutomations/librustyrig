@@ -1081,10 +1081,12 @@ static bool ic_link_port(const rr_compound_graph_t *graph,const char *pin,
    }
    return false;
 }
-static bool ic_link_identifier_valid(const char *s,size_t capacity) {
+static bool ic_link_identifier_valid(const char *s,size_t capacity,bool pin) {
    if(!s || !memchr(s,0,capacity) || !*s) return false;
+   const size_t length=strlen(s);
+   if(pin && (s[0]==' ' || s[length-1]==' ')) return false;
    for(const unsigned char *p=(const unsigned char *)s;*p;p++)
-      if(*p<33 || *p>126 || *p=='[' || *p==']' || *p=='\\')
+      if(*p<(pin?32:33) || *p>126 || *p=='[' || *p==']' || *p=='\\')
          return false;
    return true;
 }
@@ -1115,10 +1117,10 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
    const rr_compound_catalog_t *catalog,const rr_audio_route_ic_link_t *link,
    char *error,size_t capacity) {
    if(!doc || !link ||
-      !ic_link_identifier_valid(link->source,sizeof(link->source)) ||
-      !ic_link_identifier_valid(link->source_pin,sizeof(link->source_pin)) ||
-      !ic_link_identifier_valid(link->target,sizeof(link->target)) ||
-      !ic_link_identifier_valid(link->target_pin,sizeof(link->target_pin)) ||
+      !ic_link_identifier_valid(link->source,sizeof(link->source),false) ||
+      !ic_link_identifier_valid(link->source_pin,sizeof(link->source_pin),true) ||
+      !ic_link_identifier_valid(link->target,sizeof(link->target),false) ||
+      !ic_link_identifier_valid(link->target_pin,sizeof(link->target_pin),true) ||
       !strcmp(link->source,link->target)) goto bad;
    const rr_compound_graph_t *from=ic_link_definition(doc,catalog,link->source);
    const rr_compound_graph_t *to=ic_link_definition(doc,catalog,link->target);
@@ -2938,10 +2940,10 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
    if(doc->ic_link_count>RR_AUDIO_ROUTE_MAX_IC_LINKS) valid=false;
    for(unsigned i=0;valid && i<doc->ic_link_count;i++) {
       const rr_audio_route_ic_link_t *link=&doc->ic_links[i];
-      if(!ic_link_identifier_valid(link->source,sizeof(link->source)) ||
-         !ic_link_identifier_valid(link->source_pin,sizeof(link->source_pin)) ||
-         !ic_link_identifier_valid(link->target,sizeof(link->target)) ||
-         !ic_link_identifier_valid(link->target_pin,sizeof(link->target_pin))) {
+      if(!ic_link_identifier_valid(link->source,sizeof(link->source),false) ||
+         !ic_link_identifier_valid(link->source_pin,sizeof(link->source_pin),true) ||
+         !ic_link_identifier_valid(link->target,sizeof(link->target),false) ||
+         !ic_link_identifier_valid(link->target_pin,sizeof(link->target_pin),true)) {
          valid=false;break;
       }
       char group[40];
