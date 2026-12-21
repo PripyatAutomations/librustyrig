@@ -536,6 +536,40 @@ void fwdsp_replay_client_tx_headers(const char codec[5]) {
    }
 }
 
+/* Per-room client encoders have independent identities. On warm reuse
+ * their original Ogg/FLAC setup frames must be replayed to the new media
+ * stream before the first compressed packet, just as the server does for
+ * subscribers. Never send headers to another room's encoder. */
+static void fwdsp_replay_named_tx_headers(struct fwdsp_subproc *sp,
+                                          const char codec[5]) {
+   if (!sp || !named_encoded_output || !sp->channel_uuid[0] ||
+       !sp->stream_headers || !sp->stream_headers_len) return;
+   unsigned count=0;
+   size_t bytes=0;
+   for(size_t pos=0;
+       pos + FWDSP_FRAME_HEADER_SIZE <= sp->stream_headers_len;) {
+      const uint32_t length=frame_length_decode(sp->stream_headers+pos);
+      pos+=FWDSP_FRAME_HEADER_SIZE;
+      if(!length || length>sp->stream_headers_len-pos) {
+         Log(LOG_WARN,"fwdsp",
+             "Cannot replay codec setup: room identity=%s codec=%s "
+             "corrupt cached header at offset=%zu of %zu; "
+             "restart the encoder before sending audio",
+             sp->channel_uuid,codec,pos,sp->stream_headers_len);
+         return;
+      }
+      named_encoded_output(sp->channel_uuid,codec,sp->stream_headers+pos,
+                           length,true,named_encoded_user);
+      pos+=length;
+      bytes+=length;
+      count++;
+   }
+   Log(LOG_INFO,"fwdsp",
+       "Replayed codec setup for room TX encoder: identity=%s codec=%s "
+       "setup-frames=%u bytes=%zu pid=%ld",
+       sp->channel_uuid,codec,count,bytes,(long)sp->process.pid);
+}
+
 void fwdsp_send_stream_headers(const char *uuid, rrconn_t *cptr) {
    if (!fwdsp_has_server_media()) {
       return;
@@ -767,6 +801,21 @@ static void fwdsp_parse_read(struct fwdsp_io_conn *ctx) {
                memcpy(codec, ctx->sp->pl_id, 4);
                if (ctx->sp->local_lifetime && ctx->sp->channel_uuid[0]) {
                   if (named_encoded_output) {
+                     /* A warm encoder can retain Ogg/FLAC setup state while
+                      * the media stream changes. Replay only for this
+                      * channel, before any fresh encoded payload. */
+                     if(ctx->sp->replay_headers) {
+                        ctx->sp->replay_headers=false;
+                        if(ctx->sp->stream_headers_len)
+                           fwdsp_replay_named_tx_headers(ctx->sp,codec);
+                        else if(!strcmp(codec,"oggv") || !strcmp(codec,"flac"))
+                           Log(LOG_WARN,"fwdsp",
+                               "Room TX encoder resumed without cached setup: "
+                               "identity=%s codec=%s pid=%ld; downstream "
+                               "decoder may need a fresh encoder instance",
+                               ctx->sp->channel_uuid,codec,
+                               (long)ctx->sp->process.pid);
+                     }
                      named_encoded_output(ctx->sp->channel_uuid, codec, ctx->recv->data + FWDSP_FRAME_HEADER_SIZE, frame_len, is_header, named_encoded_user);
                   }
                } else if (client_encoded_output) {
