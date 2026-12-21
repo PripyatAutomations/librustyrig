@@ -1087,6 +1087,25 @@ static bool ic_link_identifier_valid(const char *s,size_t capacity) {
          return false;
    return true;
 }
+/* Only these native 16 kHz ports have an implemented host adapter.
+ * Resolve the stable rig UUID, never a display alias or arbitrary name.
+ * Other native ports must wait for their actual backend registration. */
+static bool ic_link_native_port(const rr_audio_route_document_t *doc,
+   const char *node,const char *pin,bool output,uint32_t *signal,uint32_t *rate) {
+   if(!doc || !node || !pin) return false;
+   for(unsigned i=0;i<doc->rig_count;i++) {
+      const char *uuid=doc->rigs[i].uuid;
+      char endpoint[128];
+      g_snprintf(endpoint,sizeof(endpoint),"%s.%s",uuid,
+                 output?"capture.lq":"transport.pcm.in");
+      if(strcmp(node,endpoint) ||
+         strcmp(pin,output?"PCM OUT":"PCM IN")) continue;
+      if(signal) *signal=RR_SIGNAL_PCM;
+      if(rate) *rate=16000;
+      return true;
+   }
+   return false;
+}
 static bool ic_link_validate(const rr_audio_route_document_t *doc,
    const rr_compound_catalog_t *catalog,const rr_audio_route_ic_link_t *link,
    char *error,size_t capacity) {
@@ -1098,17 +1117,22 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
       !strcmp(link->source,link->target)) goto bad;
    const rr_compound_graph_t *from=ic_link_definition(doc,catalog,link->source);
    const rr_compound_graph_t *to=ic_link_definition(doc,catalog,link->target);
-   /* At least one endpoint must be an IC. References to removed ICs
-    * cannot become generic native endpoints on a later graph revision. */
-   if((!from && !to) ||
-      (!from && g_str_has_prefix(link->source,"ic.")) ||
-      (!to && g_str_has_prefix(link->target,"ic."))) goto bad;
+   /* Every native endpoint must be one of the exact sockets owned by
+    * the server's executable graph. Never accept opaque arbitrary names. */
+   if(!from && !to) goto bad;
    rr_compound_interface_view_t a={0},b={0};
-   if(from && !ic_link_port(from,link->source_pin,true,&a)) goto bad;
-   if(to && !ic_link_port(to,link->target_pin,false,&b)) goto bad;
-   if(from && to &&
-      (a.signal_type!=b.signal_type ||
-       (a.rate_hz && b.rate_hz && a.rate_hz!=b.rate_hz))) goto bad;
+   uint32_t a_type=0,b_type=0,a_rate=0,b_rate=0;
+   if(from) {
+      if(!ic_link_port(from,link->source_pin,true,&a)) goto bad;
+      a_type=a.signal_type; a_rate=a.rate_hz;
+   } else if(!ic_link_native_port(doc,link->source,link->source_pin,
+                                  true,&a_type,&a_rate)) goto bad;
+   if(to) {
+      if(!ic_link_port(to,link->target_pin,false,&b)) goto bad;
+      b_type=b.signal_type; b_rate=b.rate_hz;
+   } else if(!ic_link_native_port(doc,link->target,link->target_pin,
+                                  false,&b_type,&b_rate)) goto bad;
+   if(a_type!=b_type || (a_rate && b_rate && a_rate!=b_rate)) goto bad;
    /* Two producers to a nonmixing public input are never valid. */
    if(to && !b.allow_mix)
       for(unsigned i=0;i<doc->ic_link_count;i++) {
