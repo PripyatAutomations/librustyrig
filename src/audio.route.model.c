@@ -1095,14 +1095,18 @@ static bool ic_link_native_port(const rr_audio_route_document_t *doc,
    if(!doc || !node || !pin) return false;
    for(unsigned i=0;i<doc->rig_count;i++) {
       const char *uuid=doc->rigs[i].uuid;
-      char endpoint[128];
-      g_snprintf(endpoint,sizeof(endpoint),"%s.%s",uuid,
-                 output?"mix.rx.lq":"transport.pcm.in");
-      if(strcmp(node,endpoint) ||
-         strcmp(pin,output?"PCM OUT":"PCM IN")) continue;
-      if(signal) *signal=RR_SIGNAL_PCM;
-      if(rate) *rate=16000;
-      return true;
+      static const char *const source_suffix[]={"mix.rx.lq","mix.rx.hq"};
+      static const char *const target_suffix[]={"transport.pcm.in","transport.pcm.in.hq"};
+      for(unsigned lane=0;lane<2;lane++) {
+         char endpoint[128];
+         g_snprintf(endpoint,sizeof(endpoint),"%s.%s",uuid,
+                    output?source_suffix[lane]:target_suffix[lane]);
+         if(strcmp(node,endpoint) ||
+            strcmp(pin,output?"PCM OUT":"PCM IN")) continue;
+         if(signal) *signal=RR_SIGNAL_PCM;
+         if(rate) *rate=lane==0?16000:0; /* native HQ host selects 44.1/48 */
+         return true;
+      }
    }
    return false;
 }
@@ -1133,6 +1137,12 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
    } else if(!ic_link_native_port(doc,link->target,link->target_pin,
                                   false,&b_type,&b_rate)) goto bad;
    if(a_type!=b_type || (a_rate && b_rate && a_rate!=b_rate)) goto bad;
+   /* A native HQ socket can never silently accept 16k or resample it.
+    * The worker host confirms the exact 44.1/48k clock at activation. */
+   if(((!from && g_str_has_suffix(link->source,"mix.rx.hq")) ||
+       (!to && g_str_has_suffix(link->target,"transport.pcm.in.hq"))) &&
+      ((from && a_rate!=44100 && a_rate!=48000) ||
+       (to && b_rate!=44100 && b_rate!=48000))) goto bad;
    /* Two producers to a nonmixing public input are never valid. */
    if(to && !b.allow_mix)
       for(unsigned i=0;i<doc->ic_link_count;i++) {
