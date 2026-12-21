@@ -68,6 +68,11 @@ jobs:
         run: cd rrpk && ./packaging/build-debs.sh --with-server -j2
       - name: Validate typed IC graph and physical codec boundary models
         run: cd rrpk/src/librustyrig && make test-audio-route-compounds test-compound-graph test-graph-downstream
+      - name: Exercise native-rate GStreamer IC PCM framing and readiness
+        run: |
+          cd rrpk/src/librustyrig
+          export PATH="$PWD:$PATH" LD_LIBRARY_PATH="$PWD:${LD_LIBRARY_PATH:-}"
+          bash fwdsp/tests/test_pcm_processor.sh
       - name: Exercise Opus, Ogg/Vorbis and FLAC through real GStreamer fwdsp workers
         run: |
           cd rrpk/src/librustyrig
