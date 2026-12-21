@@ -2981,7 +2981,8 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
          RR_AUDIO_ROUTE_MAX_PAGE_BLOCKS +
          RR_AUDIO_ROUTE_MAX_TRUNKS * (RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS + 1u +
                                       RR_AUDIO_ROUTE_COMPOUND_MAX_CONTROLS) +
-         RR_AUDIO_ROUTE_MAX_TONES + RR_AUDIO_ROUTE_MAX_ADDONS + 1u;
+         RR_AUDIO_ROUTE_MAX_TONES + RR_AUDIO_ROUTE_MAX_ADDONS +
+         RR_AUDIO_ROUTE_MAX_IC_LINKS + 1u;
       if (count > group_limit) {
          ok = false;
          failure_phase = "too many graph sections";
@@ -2995,6 +2996,36 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
          g_strlcpy(failed_group, group, sizeof(failed_group));
          failure_phase = "section";
          if (!strcmp(group, "audio-routing")) {
+            continue;
+         }
+         if (g_str_has_prefix(group,"ic-link.")) {
+            static const char *const keys[]={"source","output","target","input"};
+            if(staged->ic_link_count>=RR_AUDIO_ROUTE_MAX_IC_LINKS ||
+               !document_group_keys(kf,group,keys,G_N_ELEMENTS(keys))) {
+               ok=false;break;
+            }
+            rr_audio_route_ic_link_t link={0};
+            gchar *source=g_key_file_get_string(kf,group,"source",&e);
+            gchar *output=e?NULL:g_key_file_get_string(kf,group,"output",&e);
+            gchar *target=e?NULL:g_key_file_get_string(kf,group,"target",&e);
+            gchar *input=e?NULL:g_key_file_get_string(kf,group,"input",&e);
+            if(e || !source || !output || !target || !input ||
+               strlen(source)>=sizeof(link.source) ||
+               strlen(output)>=sizeof(link.source_pin) ||
+               strlen(target)>=sizeof(link.target) ||
+               strlen(input)>=sizeof(link.target_pin)) ok=false;
+            else {
+               g_strlcpy(link.source,source,sizeof(link.source));
+               g_strlcpy(link.source_pin,output,sizeof(link.source_pin));
+               g_strlcpy(link.target,target,sizeof(link.target));
+               g_strlcpy(link.target_pin,input,sizeof(link.target_pin));
+               /* The catalog and add-on nodes may occur later in the
+                * snapshot; validate the complete set after parsing. */
+               staged->ic_links[staged->ic_link_count++]=link;
+            }
+            g_free(source);g_free(output);g_free(target);g_free(input);
+            g_clear_error(&e);
+            if(!ok) break;
             continue;
          }
          if (g_str_has_prefix(group,"addon.")) {
@@ -3948,7 +3979,7 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
    /* Catalog references are resolved only after the full snapshot has
     * been parsed: GKeyFile section order does not guarantee that the
     * compound catalog precedes each addon.N definition reference. */
-   if(ok && staged->addon_count) {
+   if(ok && (staged->addon_count || staged->ic_link_count)) {
       rr_compound_catalog_t *catalog=staged->compound_catalog[0] ?
          rr_compound_catalog_parse(staged->compound_catalog,error,error_size):NULL;
       for(unsigned i=0;i<staged->addon_count;i++) {
@@ -3963,6 +3994,18 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
             break;
          }
       }
+      for(unsigned i=0;ok && i<staged->ic_link_count;i++)
+         ok=ic_link_validate(staged,catalog,&staged->ic_links[i],
+                             error,error_size);
+      for(unsigned i=0;ok && i<staged->ic_link_count;i++)
+         for(unsigned j=0;j<i;j++) {
+            const rr_audio_route_ic_link_t *a=&staged->ic_links[i];
+            const rr_audio_route_ic_link_t *b=&staged->ic_links[j];
+            if(!strcmp(a->source,b->source) &&
+               !strcmp(a->source_pin,b->source_pin) &&
+               !strcmp(a->target,b->target) &&
+               !strcmp(a->target_pin,b->target_pin)) ok=false;
+         }
       rr_compound_catalog_free(catalog);
    }
    if (ok) {
