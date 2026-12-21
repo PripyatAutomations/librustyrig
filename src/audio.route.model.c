@@ -1920,17 +1920,32 @@ bool rr_audio_route_document_remove_rig(rr_audio_route_document_t *doc,
       memmove(&next->page_blocks[i], &next->page_blocks[i + 1],
               (--next->page_block_count - i) * sizeof(next->page_blocks[0]));
    }
-   /* Trunk pairs may be shared by several rigs. Disconnect only circuits
-    * ending on this rig, leaving the trunk and other circuits intact. */
-   for (unsigned i = 0; i < next->trunk_count; i++) {
-      rr_audio_route_trunk_t *trunk = &next->trunks[i];
-      for (unsigned j = 0; j < trunk->circuits; j++) {
-         rr_audio_route_trunk_circuit_t *wire = &trunk->channel[j];
-         /* Preserve typed pin identity and any unrelated peer endpoint. */
-         if (rig_owns_block(wire->source, alias))
-            wire->source[0] = 0;
-         if (rig_owns_block(wire->destination, alias))
-            wire->destination[0] = 0;
+   /* A deleted rig is retired, not turned into a disabled/tombstoned
+    * graph block. Prune all cables that referenced its server UUID. */
+   for(unsigned i=0;i<next->ic_link_count;) {
+      rr_audio_route_ic_link_t *edge=&next->ic_links[i];
+      const size_t length=strlen(uuid);
+      const bool source=!g_ascii_strncasecmp(edge->source,uuid,length) &&
+                        edge->source[length]=='.';
+      const bool target=!g_ascii_strncasecmp(edge->target,uuid,length) &&
+                        edge->target[length]=='.';
+      if(!source && !target) {i++;continue;}
+      memmove(edge,edge+1,(--next->ic_link_count-i)*sizeof(*edge));
+      memset(&next->ic_links[next->ic_link_count],0,sizeof(next->ic_links[0]));
+   }
+   /* Completely remove dangling trunk cables, not a ghost wire with one
+    * endpoint blank. Preserve unrelated circuits and compound boundaries. */
+   for(unsigned i=0;i<next->trunk_count;i++) {
+      rr_audio_route_trunk_t *trunk=&next->trunks[i];
+      for(unsigned j=0;j<trunk->circuits;) {
+         rr_audio_route_trunk_circuit_t *wire=&trunk->channel[j];
+         if(!rig_owns_block(wire->source,alias) &&
+            !rig_owns_block(wire->destination,alias)) {
+            j++;
+            continue;
+         }
+         memmove(wire,wire+1,(--trunk->circuits-j)*sizeof(*wire));
+         memset(&trunk->channel[trunk->circuits],0,sizeof(trunk->channel[0]));
       }
    }
    char *encoded = rr_audio_route_document_format(next);
