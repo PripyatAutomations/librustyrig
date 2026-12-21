@@ -313,6 +313,20 @@ bool rr_compound_graph_connect(rr_compound_graph_t *g, const rr_compound_catalog
    put(w->src,src); put(w->out,out); put(w->dst,dst); put(w->in,in);
    return true;
 }
+bool rr_compound_graph_disconnect(rr_compound_graph_t *g,
+   const char *src,const char *out,const char *dst,const char *in) {
+   if(!g || !src || !out || !dst || !in) return false;
+   for(size_t i=0;i<g->wires;i++) {
+      const wire_t *w=&g->wire[i];
+      if(strcmp(w->src,src) || strcmp(w->out,out) ||
+         strcmp(w->dst,dst) || strcmp(w->in,in)) continue;
+      memmove(&g->wire[i],&g->wire[i+1],
+              (g->wires-i-1)*sizeof(g->wire[0]));
+      memset(&g->wire[--g->wires],0,sizeof(g->wire[0]));
+      return true;
+   }
+   return false;
+}
 bool rr_compound_graph_expose(rr_compound_graph_t *g, const rr_compound_catalog_t *cat,
    const char *external, bool output, const char *node, const char *port) {
    uint32_t type,rate; bool mix;
