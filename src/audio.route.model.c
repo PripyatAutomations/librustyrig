@@ -5,6 +5,7 @@
 #include <librustyrig/audio.test-generators.h>
 #include <librustyrig/compound.graph.h>
 #include <librustyrig/audio.processors.h>
+#include <librustyscript/signal.gate.h>
 #include "../fwdsp/default-pipelines.h"
 #include <glib.h>
 #include <glib/gstdio.h>
