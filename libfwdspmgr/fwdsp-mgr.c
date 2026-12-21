@@ -776,7 +776,14 @@ static void fwdsp_parse_read(struct fwdsp_io_conn *ctx) {
 
          if (is_header) {
             struct fwdsp_subproc *sp = ctx->sp;
-
+            /* A resumed room encoder may start a new Ogg/FLAC container.
+             * Fresh setup replaces previously cached headers. */
+            if (sp->local_lifetime && sp->is_tx && sp->channel_uuid[0] &&
+                sp->replay_headers) {
+               free(sp->stream_headers);
+               sp->stream_headers = NULL;
+               sp->stream_headers_len = 0;
+            }
             // Bound retained codec setup data, independent of media payload size.
             if (total_len <= 256 * 1024 - sp->stream_headers_len) {
                uint8_t *headers = realloc(sp->stream_headers, sp->stream_headers_len + total_len);
@@ -786,9 +793,21 @@ static void fwdsp_parse_read(struct fwdsp_io_conn *ctx) {
                   frame_length_encode(headers + sp->stream_headers_len, frame_len);
                   memcpy(headers + sp->stream_headers_len + 4, ctx->recv->data + 4, frame_len);
                   sp->stream_headers_len += total_len;
+               } else {
+                  Log(LOG_WARN,"fwdsp",
+                      "Codec setup cache allocation failed: codec=%s identity=%s "
+                      "header=%u bytes cached=%zu pid=%ld; subsequent subscribers "
+                      "may fail to initialize the decoder",
+                      sp->pl_id,sp->channel_uuid[0]?sp->channel_uuid:"(shared)",
+                      frame_len,sp->stream_headers_len,(long)sp->process.pid);
                }
             } else {
-               Log(LOG_WARN, "fwdsp", "Codec initialization data exceeds cache limit");
+               Log(LOG_WARN,"fwdsp",
+                   "Codec setup cache full: codec=%s identity=%s "
+                   "header=%u bytes cached=%zu limit=262144 pid=%ld; "
+                   "check GStreamer stream framing",
+                   sp->pl_id,sp->channel_uuid[0]?sp->channel_uuid:"(shared)",
+                   frame_len,sp->stream_headers_len,(long)sp->process.pid);
             }
          }
 
@@ -806,7 +825,14 @@ static void fwdsp_parse_read(struct fwdsp_io_conn *ctx) {
                       * channel, before any fresh encoded payload. */
                      if(ctx->sp->replay_headers) {
                         ctx->sp->replay_headers=false;
-                        if(ctx->sp->stream_headers_len)
+                        if(is_header) {
+                           /* New setup is already the current frame: replaying
+                            * the previous container would corrupt handoff. */
+                           Log(LOG_DEBUG,"fwdsp",
+                               "Room TX encoder emitted fresh setup on resume: "
+                               "identity=%s codec=%s; stale headers discarded",
+                               ctx->sp->channel_uuid,codec);
+                        } else if(ctx->sp->stream_headers_len)
                            fwdsp_replay_named_tx_headers(ctx->sp,codec);
                         else if(!strcmp(codec,"oggv") || !strcmp(codec,"flac"))
                            Log(LOG_WARN,"fwdsp",
