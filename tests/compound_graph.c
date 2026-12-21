@@ -17,6 +17,9 @@ static rr_compound_graph_t *receiver(const rr_compound_catalog_t *cat) {
    assert(rr_compound_graph_add_port(g,"demod","in",IQ,48000,false,false));
    assert(rr_compound_graph_add_port(g,"demod","out",AUDIO,48000,true,false));
    assert(rr_compound_graph_connect(g,cat,"xlator","out","demod","in"));
+   assert(rr_compound_graph_disconnect(g,"xlator","out","demod","in"));
+   assert(!rr_compound_graph_disconnect(g,"xlator","out","demod","in"));
+   assert(rr_compound_graph_connect(g,cat,"xlator","out","demod","in"));
    assert(rr_compound_graph_expose(g,cat,"iq",false,"xlator","in"));
    assert(rr_compound_graph_expose(g,cat,"audio",true,"demod","out"));
    assert(rr_compound_graph_expose_property(g,"bandwidth","xlator","taps"));
