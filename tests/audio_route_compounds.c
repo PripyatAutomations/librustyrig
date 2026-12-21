@@ -195,8 +195,10 @@ int main(void) {
    assert(strcmp(first_ic,second_ic));
    assert(doc->addon_count==2);
    rr_audio_route_ic_link_t in={0},between={0};
-   g_strlcpy(in.source,"local.mix.tx.lq",sizeof(in.source));
-   g_strlcpy(in.source_pin,"L",sizeof(in.source_pin));
+   const char *test_uuid="00000000-0000-4000-8000-000000000123";
+   assert(rr_audio_route_document_ensure(doc,test_uuid));
+   g_snprintf(in.source,sizeof(in.source),"%s.capture.lq",test_uuid);
+   g_strlcpy(in.source_pin,"PCM OUT",sizeof(in.source_pin));
    g_strlcpy(in.target,first_ic,sizeof(in.target));
    g_strlcpy(in.target_pin,"PCM_IN",sizeof(in.target_pin));
    assert(rr_audio_route_document_ic_link_put(doc,&in,ic_error,sizeof(ic_error)));
