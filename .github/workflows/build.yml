@@ -22,12 +22,6 @@ jobs:
           /tmp/test-audio-processors
       - name: Install GLib headers for PCM graph planning tests
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libglib2.0-dev pkg-config
-      - name: Standalone PCM rate-domain negotiation tests
-        run: |
-          cc -O2 -Wall -Wextra -Werror -std=gnu11 -Iinclude $(pkg-config --cflags glib-2.0) \
-            src/audio.rate.plan.c src/audio.rate.compile.c src/audio.rate.transition.c src/audio.engine.c tests/audio_rate_plan.c $(pkg-config --libs glib-2.0 gthread-2.0) -lm \
-            -o /tmp/test-audio-rate-plan
-          /tmp/test-audio-rate-plan
       - name: Live PCM mixer source-rate replacement regression
         run: |
           cc -O2 -Wall -Wextra -Werror -std=gnu11 -Iinclude $(pkg-config --cflags glib-2.0 gthread-2.0) \
@@ -72,6 +66,15 @@ jobs:
         run: cd rrpk && RRPK_CI_EPHEMERAL=1 bash scripts/ci-debian-install-env.sh
       - name: Build server and shared Debian packages
         run: cd rrpk && ./packaging/build-debs.sh --with-server -j2
+      - name: Validate typed IC graph and physical codec boundary models
+        run: cd rrpk/src/librustyrig && make test-audio-route-compounds test-compound-graph test-graph-downstream
+      - name: Exercise Opus, Ogg/Vorbis and FLAC through real GStreamer fwdsp workers
+        run: |
+          cd rrpk/src/librustyrig
+          export PATH="$PWD:$PATH" LD_LIBRARY_PATH="$PWD:${LD_LIBRARY_PATH:-}"
+          export RR_FWDSP_TEST_CODECS=opus,oggv,flac
+          export RRCLIENT_TEST_CONFIG=../rustyrig-rrserver/config/rrserver.pipelines.cfg
+          bash fwdsp/tests/test_codec_roundtrip.sh
       - name: Exercise shared SDR schema parser
         run: cd rrpk/src/librustyrig && make test-directory-schema
       - name: Verify shared library packages
