@@ -1853,7 +1853,7 @@ static bool rig_owns_block(const char *id, const char *alias) {
       return false;
    }
    const size_t len = strlen(alias);
-   return !strncmp(id, alias, len) && id[len] == '.';
+   return !g_ascii_strncasecmp(id, alias, len) && id[len] == '.';
 }
 bool rr_audio_route_document_remove_rig(rr_audio_route_document_t *doc,
                                         const char *uuid, const char *alias) {
@@ -1927,8 +1927,24 @@ bool rr_audio_route_document_remove_rig(rr_audio_route_document_t *doc,
       memmove(&next->capture_edges[i], &next->capture_edges[i + 1],
               (--next->capture_edge_count - i) * sizeof(next->capture_edges[0]));
    }
+   /* Rig-owned add-on faceplates cannot survive their owner as inactive
+    * ghosts. Other user's IC definitions and unrelated add-ons are kept. */
+   for(unsigned i=0;i<next->addon_count;) {
+      const char *id=next->addons[i].id;
+      const size_t n=strlen(uuid);
+      if(!rig_owns_block(id,alias) &&
+         (g_ascii_strncasecmp(id,uuid,n) || id[n]!='.')) {
+         i++;continue;
+      }
+      memmove(&next->addons[i],&next->addons[i+1],
+              (--next->addon_count-i)*sizeof(next->addons[0]));
+      memset(&next->addons[next->addon_count],0,sizeof(next->addons[0]));
+   }
    for (unsigned i = 0; i < next->page_block_count;) {
-      if (!rig_owns_block(next->page_blocks[i].block_id, alias)) {
+      const char *id=next->page_blocks[i].block_id;
+      const size_t n=strlen(uuid);
+      if (!rig_owns_block(id, alias) &&
+          (g_ascii_strncasecmp(id,uuid,n) || id[n]!='.')) {
          i++;
          continue;
       }
