@@ -1097,7 +1097,7 @@ static bool ic_link_native_port(const rr_audio_route_document_t *doc,
       const char *uuid=doc->rigs[i].uuid;
       char endpoint[128];
       g_snprintf(endpoint,sizeof(endpoint),"%s.%s",uuid,
-                 output?"capture.lq":"transport.pcm.in");
+                 output?"mix.rx.lq":"transport.pcm.in");
       if(strcmp(node,endpoint) ||
          strcmp(pin,output?"PCM OUT":"PCM IN")) continue;
       if(signal) *signal=RR_SIGNAL_PCM;
