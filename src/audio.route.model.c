@@ -1093,21 +1093,35 @@ static bool ic_link_identifier_valid(const char *s,size_t capacity,bool pin) {
 /* Only these native 16 kHz ports have an implemented host adapter.
  * Resolve the stable rig UUID, never a display alias or arbitrary name.
  * Other native ports must wait for their actual backend registration. */
+/* Only real server-owned endpoints with an installed runtime adapter
+ * qualify as native IC cables. Names are rig UUID scoped; a display alias
+ * or a client soundcard is never sufficient. */
 static bool ic_link_native_port(const rr_audio_route_document_t *doc,
    const char *node,const char *pin,bool output,uint32_t *signal,uint32_t *rate) {
    if(!doc || !node || !pin) return false;
    for(unsigned i=0;i<doc->rig_count;i++) {
       const char *uuid=doc->rigs[i].uuid;
-      static const char *const source_suffix[]={"mix.rx.lq","mix.rx.hq"};
-      static const char *const target_suffix[]={"transport.pcm.in","transport.pcm.in.hq"};
-      for(unsigned lane=0;lane<2;lane++) {
+      static const struct {
+         const char *suffix,*pin;
+         bool output;
+         uint32_t rate;
+      } sockets[]={
+         {"mix.rx.lq","PCM OUT",true,16000},
+         {"mix.rx.hq","PCM OUT",true,0},
+         {"transport.pcm.in","PCM IN",false,16000},
+         {"transport.pcm.in.hq","PCM IN",false,0},
+         /* HQ physical playback mixer is separate from the network
+          * encoder and remains gated by its ordinary soundcard cable. */
+         {"mix.tx.hq","PCM IN",false,0}
+      };
+      for(size_t s=0;s<G_N_ELEMENTS(sockets);s++) {
+         const typeof(sockets[0]) *p=&sockets[s];
+         if(output!=p->output || strcmp(pin,p->pin)) continue;
          char endpoint[128];
-         g_snprintf(endpoint,sizeof(endpoint),"%s.%s",uuid,
-                    output?source_suffix[lane]:target_suffix[lane]);
-         if(strcmp(node,endpoint) ||
-            strcmp(pin,output?"PCM OUT":"PCM IN")) continue;
-         if(signal) *signal=3u; /* RR_SIGNAL_PCM (RustyScript audio signal type) */
-         if(rate) *rate=lane==0?16000:0; /* native HQ host selects 44.1/48 */
+         g_snprintf(endpoint,sizeof(endpoint),"%s.%s",uuid,p->suffix);
+         if(strcmp(node,endpoint)) continue;
+         if(signal) *signal=3u;
+         if(rate) *rate=p->rate;
          return true;
       }
    }
@@ -1167,7 +1181,8 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
    /* A native HQ socket can never silently accept 16k or resample it.
     * The worker host confirms the exact 44.1/48k clock at activation. */
    if(((!from && g_str_has_suffix(link->source,"mix.rx.hq")) ||
-       (!to && g_str_has_suffix(link->target,"transport.pcm.in.hq"))) &&
+       (!to && (g_str_has_suffix(link->target,"transport.pcm.in.hq") ||
+                 g_str_has_suffix(link->target,"mix.tx.hq")))) &&
       ((from && a_rate!=44100 && a_rate!=48000) ||
        (to && b_rate!=44100 && b_rate!=48000))) goto bad;
    /* Two producers to a nonmixing public input are never valid. */
