@@ -94,7 +94,10 @@ size_t rr_audio_gst_factory_foreach(rr_audio_gst_factory_visit_fn visit,void *us
    size_t count=0;
    for(GList *it=features;it && count<4096;it=it->next) {
       char *factory=api.feature_name(it->data);
-      if(!factory || !*factory) {g_free(factory);continue;}
+      if (!factory || !*factory) {
+         g_free(factory);
+         continue;
+      }
       const char *klass=api.factory_metadata(it->data,"klass");
       const char *description=api.factory_metadata(it->data,"description");
       const char *plugin=api.feature_plugin(it->data);
@@ -228,7 +231,10 @@ static char *grc_yaml_top_field(const char *yaml,const char *key) {
          value[len-1]=0;
          memmove(value,value+1,len-1);
       }
-      if(!*value) {g_free(value);continue;}
+      if (!*value) {
+         g_free(value);
+         continue;
+      }
       result=value;
       break;
    }
@@ -1252,7 +1258,10 @@ bool rr_audio_route_document_addon_remove(rr_audio_route_document_t *doc,
        * part of the same graph transaction, never leave dangling edges. */
       for(unsigned j=0;j<doc->ic_link_count;) {
          rr_audio_route_ic_link_t *edge=&doc->ic_links[j];
-         if(strcmp(edge->source,id) && strcmp(edge->target,id)) {j++;continue;}
+         if (strcmp(edge->source,id) && strcmp(edge->target,id)) {
+            j++;
+            continue;
+         }
          memmove(edge,edge+1,(--doc->ic_link_count-j)*sizeof(*edge));
          memset(&doc->ic_links[doc->ic_link_count],0,sizeof(*edge));
       }
@@ -1519,7 +1528,10 @@ bool rr_audio_route_page_remove(rr_audio_route_document_t *doc, unsigned id, boo
       if (placement->page_id != id) continue;
       const int card_index = delete_blocks ?
          page_soundcard_index(candidate, placement->block_id) : -1;
-      if (card_index < 0) { ok = false; break; }
+      if (card_index < 0) {
+         ok = false;
+         break;
+      }
       /* A playback sink shared with another card is not exclusively
        * owned by this page. Never erase another card's audio resource. */
       const unsigned sink_ref = candidate->captures[card_index].sink_ref;
@@ -1963,7 +1975,10 @@ bool rr_audio_route_document_remove_rig(rr_audio_route_document_t *doc,
       const bool target=rig_owns_block(edge->target,alias) ||
           (!g_ascii_strncasecmp(edge->target,uuid,length) &&
            (edge->target[length]=='.' || !edge->target[length]));
-      if(!source && !target) {i++;continue;}
+      if (!source && !target) {
+         i++;
+         continue;
+      }
       memmove(edge,edge+1,(--next->ic_link_count-i)*sizeof(*edge));
       memset(&next->ic_links[next->ic_link_count],0,sizeof(next->ic_links[0]));
    }
@@ -2336,7 +2351,10 @@ static bool document_device_valid(const char *device) {
    return document_endpoint_valid(device) && strcmp(device,"none");
 }
 static bool document_read_endpoint(GKeyFile *kf, const char *group, const char *key, char dest[256]) {
-   if (!g_key_file_has_key(kf,group,key,NULL)) {dest[0]=0; return true;}
+   if (!g_key_file_has_key(kf,group,key,NULL)) {
+      dest[0]=0;
+      return true;
+   }
    gchar *value=g_key_file_get_string(kf,group,key,NULL);
    bool valid=document_endpoint_valid(value);
    if (valid) g_strlcpy(dest,value,256);

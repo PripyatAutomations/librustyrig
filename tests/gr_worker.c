@@ -70,7 +70,10 @@ int main(void) {
    bool found=false;
    for(size_t j=0;j<rr_compound_plan_node_count(plan);j++) {
       const rr_compound_plan_node_t *n=rr_compound_plan_node(plan,j);
-      if(!strcmp(n->path,"filter")) {id=n->island;found=true;}
+      if (!strcmp(n->path,"filter")) {
+         id=n->island;
+         found=true;
+      }
    }
    assert(found);
    rr_gr_island_t *island=rr_gr_island_extract(plan,id,err,sizeof(err));

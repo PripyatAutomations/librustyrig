@@ -79,7 +79,10 @@ typedef struct {
 } collect_t;
 static bool collect_one(const rr_property_descriptor_t *p,void *user) {
    collect_t *c=user;
-   if(!p || !p->name) {c->failed=true;return false;}
+   if (!p || !p->name) {
+      c->failed=true;
+      return false;
+   }
    if(!p->readable) return true;
    rr_property_snapshot_t snap={0};
    if(!c->provider->read(c->owner,c->instance,p->name,&snap)) {
@@ -465,7 +468,10 @@ static rr_control_result_t graph_document_configure(void *owner,const char *id,c
    if(!staged) return RR_CONTROL_BACKEND_FAILED;
    memcpy(staged,doc,sizeof(*staged));
    graph_block_t block;
-   if(!graph_block_find(staged,id,&block)) {free(staged);return RR_CONTROL_NOT_FOUND;}
+   if (!graph_block_find(staged,id,&block)) {
+      free(staged);
+      return RR_CONTROL_NOT_FOUND;
+   }
    int rank=0;
    const char *name=NULL;
    dict_value_t value={0};

@@ -605,7 +605,10 @@ static void autonotch_test(void) {
    }
    unsigned original=RR_AUDIO_AUTONOTCH_TRACKS;
    for(unsigned i=0;i<RR_AUDIO_AUTONOTCH_TRACKS;i++)
-      if(notch.tracks[i].hold_frames) { original=i;break; }
+      if (notch.tracks[i].hold_frames) {
+         original=i;
+         break;
+      }
    assert(original<RR_AUDIO_AUTONOTCH_TRACKS);
    unsigned duplicate=(original+1)%RR_AUDIO_AUTONOTCH_TRACKS;
    notch.tracks[duplicate]=notch.tracks[original];

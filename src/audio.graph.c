@@ -868,7 +868,10 @@ bool rr_audio_graph_snapshot_find_downstream_pcm(
       return false;
    unsigned first = snapshot->node_count;
    for (unsigned i = 0; i < snapshot->node_count; i++)
-      if (!strcmp(snapshot->nodes[i].id, source)) { first = i; break; }
+      if (!strcmp(snapshot->nodes[i].id, source)) {
+         first = i;
+         break;
+      }
    if (first == snapshot->node_count) return false;
    rr_ag_trace_visit_t queue[RR_AUDIO_GRAPH_MAX_NODES];
    gboolean visited[RR_AUDIO_GRAPH_MAX_NODES] = {0};

@@ -60,7 +60,10 @@ void rr_dsp_worker_init(rr_dsp_worker_t *worker) {
 }
 
 static void close_fd(int *fd) {
-   if (*fd >= 0) { _close(*fd); *fd = -1; }
+   if (*fd >= 0) {
+      _close(*fd);
+      *fd = -1;
+   }
 }
 
 bool rr_dsp_worker_spawn_ports(rr_dsp_worker_t *worker, const char *command,
@@ -125,9 +128,15 @@ ssize_t rr_dsp_worker_write_nowait(const rr_dsp_worker_t *worker, int fd,
    }
    int peer = fd == worker->rx_pcm_fd ? worker->rx_peek_fd :
               fd == worker->serial_write_fd ? worker->serial_peek_fd : -1;
-   if (peer < 0) { errno = EBADF; return -1; }
+   if (peer < 0) {
+      errno = EBADF;
+      return -1;
+   }
    intptr_t native = _get_osfhandle(peer);
-   if (native == -1 || native == -2) { errno = EBADF; return -1; }
+   if (native == -1 || native == -2) {
+      errno = EBADF;
+      return -1;
+   }
    DWORD unread = 0;
    if (!PeekNamedPipe((HANDLE)native, NULL, 0, NULL, &unread, NULL)) {
       errno = EPIPE;

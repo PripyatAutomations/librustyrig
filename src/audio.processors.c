@@ -501,7 +501,10 @@ static void autonotch_seen(rr_audio_autonotch_t *n,float hz,bool strong,float pe
    if(!t) {
       for(unsigned i=0;i<RR_AUDIO_AUTONOTCH_TRACKS;i++) {
          rr_audio_notch_track_t *v=&n->tracks[i];
-         if(v->hz==0.f || v->age_windows>=AN_HISTORY_WINDOWS) {t=v;break;}
+         if (v->hz==0.f || v->age_windows>=AN_HISTORY_WINDOWS) {
+            t=v;
+            break;
+         }
       }
    }
    if(!t) {

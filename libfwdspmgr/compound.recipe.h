@@ -26,8 +26,14 @@ static inline char *rr_pipeline_compound_gst_compile(const rr_compound_catalog_t
       rr_compound_interface_view_t p={0};
       if(!rr_compound_graph_interface_at(graph,i,&p) || p.signal_type!=3)
          return NULL;
-      if(p.output) { output=p; outputs++; }
-      else { input=p; inputs++; }
+      if (p.output) {
+         output=p;
+         outputs++;
+      }
+      else {
+         input=p;
+         inputs++;
+      }
    }
    if(inputs!=1 || outputs!=1 || (input.rate_hz && output.rate_hz &&
       input.rate_hz!=output.rate_hz)) return NULL;

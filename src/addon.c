@@ -127,7 +127,10 @@ const rr_block_descriptor_t *rr_addon_type_find(const char *plugin_id) {
       rr_addon_t *addon=g_ptr_array_index(loaded_addons,i);
       for(guint j=0;j<addon->types->len;j++) {
          const rr_block_descriptor_t *type=g_ptr_array_index(addon->types,j);
-         if(!strcmp(type->plugin_id,plugin_id)) {found=type;break;}
+         if (!strcmp(type->plugin_id,plugin_id)) {
+            found=type;
+            break;
+         }
       }
    }
    g_mutex_unlock(&addon_lock);

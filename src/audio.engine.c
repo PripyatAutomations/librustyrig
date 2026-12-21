@@ -854,9 +854,15 @@ bool rr_audio_engine_migrate_streams_formats(rr_audio_engine_t *from, rr_audio_e
    /* Probe immutable-by-contract formats, then stage the destination FIR
     * outside the mixer locks. Revalidate all formats before committing. */
    for (size_t i = 0; i < count && ok; i++) {
-      if (!ids[i] || !*ids[i]) { ok = false; break; }
+      if (!ids[i] || !*ids[i]) {
+         ok = false;
+         break;
+      }
       for (size_t j = 0; j < i; j++)
-         if (!strcmp(ids[i], ids[j])) { ok = false; break; }
+         if (!strcmp(ids[i], ids[j])) {
+            ok = false;
+            break;
+         }
       if (!ok || !rr_audio_engine_stream_format(from, ids[i], &staged[i].original)) {
          ok = false;
          break;
@@ -1389,7 +1395,10 @@ bool rr_audio_engine_stream_mute(rr_audio_engine_t *e, const char *id, bool mute
    g_mutex_lock(&e->lock);
    stream_t *stream = NULL;
    for (stream_t *s = e->streams; s; s = s->next) {
-      if (!strcmp(s->id, id)) { stream = s; break; }
+      if (!strcmp(s->id, id)) {
+         stream = s;
+         break;
+      }
    }
    if (stream && stream->muted != muted) {
       stream->muted = muted;

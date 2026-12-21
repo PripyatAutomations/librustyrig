@@ -212,7 +212,11 @@ static inline bool rr_block_instance_id_valid(const char *id) {
    if (!id || !*id) return false;
    bool segment_start = true;
    for (const unsigned char *p=(const unsigned char *)id; *p; ++p) {
-      if (*p == '.') { if (segment_start) return false; segment_start=true; continue; }
+      if (*p == '.') {
+         if (segment_start) return false;
+         segment_start=true;
+         continue;
+      }
       if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') ||
             (*p == '_' && !segment_start) || (*p == '-' && !segment_start))) return false;
       segment_start=false;

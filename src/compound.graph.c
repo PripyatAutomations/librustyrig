@@ -526,7 +526,10 @@ static bool assign_islands(compile_t *c) {
       if (a!=b) parent[b]=a;
    }
    size_t *island=calloc(c->plan->nodes,sizeof(size_t));
-   if (!island && c->plan->nodes) { free(parent); return fail(c,"compound: out of memory"); }
+   if (!island && c->plan->nodes) {
+      free(parent);
+      return fail(c,"compound: out of memory");
+   }
    for (size_t i=0;i<c->plan->nodes;i++) {
       size_t root=leader(parent,i);
       if (!island[root]) island[root]=++c->plan->islands;
@@ -538,9 +541,15 @@ static bool assign_islands(compile_t *c) {
 rr_compound_plan_t *rr_compound_plan_build(const rr_compound_catalog_t *cat,
    const rr_compound_graph_t *root, char *error, size_t capacity) {
    if (error && capacity) *error=0;
-   if (!cat || !root) { if (error && capacity) snprintf(error,capacity,"compound: missing catalog/root"); return NULL; }
+   if (!cat || !root) {
+      if (error && capacity) snprintf(error,capacity,"compound: missing catalog/root");
+      return NULL;
+   }
    rr_compound_plan_t *plan=calloc(1,sizeof(*plan));
-   if (!plan) { if (error && capacity) snprintf(error,capacity,"compound: out of memory"); return NULL; }
+   if (!plan) {
+      if (error && capacity) snprintf(error,capacity,"compound: out of memory");
+      return NULL;
+   }
    compile_t c={.catalog=cat,.plan=plan,.error=error,.capacity=capacity};
    if (!compile_graph(&c,root,"") || !assign_islands(&c)) {
       free(plan); return NULL;
@@ -589,7 +598,10 @@ bool rr_compound_catalog_publish(rr_compound_catalog_t *cat, const char *id,
    if (i==MAX_DEFS || (i<cat->count && cat->defs[i].revision>=revision)) return false;
    bool existing=i<cat->count;
    definition_t old=cat->defs[i];
-   if (!existing) { cat->count++; put(cat->defs[i].id,id); }
+   if (!existing) {
+      cat->count++;
+      put(cat->defs[i].id,id);
+   }
    cat->defs[i].graph=g; cat->defs[i].revision=revision;
    /* A published revision must keep the entire catalog compilable.
     * Check all existing dependents against the candidate definition before
@@ -688,7 +700,11 @@ bool rr_compound_graph_collapse_selection(rr_compound_catalog_t *cat,
          return false;
    }
    rr_compound_graph_t *child=rr_compound_graph_new(), *parent=rr_compound_graph_new();
-   if (!child || !parent) { rr_compound_graph_free(child); rr_compound_graph_free(parent); return false; }
+   if (!child || !parent) {
+      rr_compound_graph_free(child);
+      rr_compound_graph_free(parent);
+      return false;
+   }
    bool ok=true;
    for (size_t i=0;i<src->nodes;i++) {
       rr_compound_graph_t *dest=picked[i]?child:parent;
@@ -698,7 +714,10 @@ bool rr_compound_graph_collapse_selection(rr_compound_catalog_t *cat,
       const port_t *p=&src->port[i];
       size_t j=0;
       while (j<src->nodes && strcmp(src->node[j].id,p->node)) j++;
-      if (j==src->nodes) { ok=false; break; }
+      if (j==src->nodes) {
+         ok=false;
+         break;
+      }
       rr_compound_graph_t *dest=picked[j]?child:parent;
       dest->port[dest->ports++]=*p;
    }
@@ -717,7 +736,10 @@ bool rr_compound_graph_collapse_selection(rr_compound_catalog_t *cat,
       size_t si=0,di=0;
       while (si<src->nodes && strcmp(src->node[si].id,w->src)) si++;
       while (di<src->nodes && strcmp(src->node[di].id,w->dst)) di++;
-      if (si==src->nodes || di==src->nodes) { ok=false; break; }
+      if (si==src->nodes || di==src->nodes) {
+         ok=false;
+         break;
+      }
       bool s=picked[si],d=picked[di];
       if (s && d) {
          child->wire[child->wires++]=*w;
@@ -730,7 +752,10 @@ bool rr_compound_graph_collapse_selection(rr_compound_catalog_t *cat,
             /* Each crossing consumer gets one stable named input. */
             snprintf(external,sizeof(external),"in.%u",++in_pin);
             ok=rr_compound_graph_expose(child,cat,external,false,w->dst,w->in);
-            if (ok) { put(replaced.dst,instance); put(replaced.in,external); }
+            if (ok) {
+               put(replaced.dst,instance);
+               put(replaced.in,external);
+            }
          } else {
             /* Fan-out of one child output shares a single public output. */
             const char *existing=NULL;
@@ -745,7 +770,10 @@ bool rr_compound_graph_collapse_selection(rr_compound_catalog_t *cat,
                snprintf(external,sizeof(external),"out.%u",++out_pin);
                ok=rr_compound_graph_expose(child,cat,external,true,w->src,w->out);
             }
-            if (ok) { put(replaced.src,instance); put(replaced.out,external); }
+            if (ok) {
+               put(replaced.src,instance);
+               put(replaced.out,external);
+            }
          }
          if (ok && parent->wires<MAX_WIRES) parent->wire[parent->wires++]=replaced;
          else ok=false;

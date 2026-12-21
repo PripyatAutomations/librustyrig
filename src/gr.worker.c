@@ -92,7 +92,10 @@ rr_gr_island_t *rr_gr_island_extract(const rr_compound_plan_t *plan,
       return NULL;
    }
    rr_gr_island_t *g=calloc(1,sizeof(*g));
-   if(!g) {set_error(error,capacity,"GNU Radio: out of memory");return NULL;}
+   if (!g) {
+      set_error(error,capacity,"GNU Radio: out of memory");
+      return NULL;
+   }
    g->id=island;
    const size_t total_nodes=rr_compound_plan_node_count(plan);
    const size_t total_wires=rr_compound_plan_wire_count(plan);
@@ -120,7 +123,10 @@ rr_gr_island_t *rr_gr_island_extract(const rr_compound_plan_t *plan,
    }
    for(size_t i=0;i<total_wires;i++) {
       const rr_compound_plan_wire_t *w=rr_compound_plan_wire(plan,i);
-      if(!w) {set_error(error,capacity,"GNU Radio: invalid wire");goto bad;}
+      if (!w) {
+         set_error(error,capacity,"GNU Radio: invalid wire");
+         goto bad;
+      }
       const rr_compound_plan_node_t *a=find_node(plan,w->source);
       const rr_compound_plan_node_t *b=find_node(plan,w->target);
       if(!a || !b) {
@@ -154,7 +160,12 @@ bad:
    return NULL;
 }
 void rr_gr_island_free(rr_gr_island_t *g) {
-   if(g) {free(g->node);free(g->wire);free(g->boundary);free(g);}
+   if (g) {
+      free(g->node);
+      free(g->wire);
+      free(g->boundary);
+      free(g);
+   }
 }
 unsigned rr_gr_island_id(const rr_gr_island_t *g) {return g?g->id:0;}
 size_t rr_gr_island_node_count(const rr_gr_island_t *g) {return g?g->nodes:0;}
@@ -339,7 +350,10 @@ rr_gr_island_t *rr_gr_island_manifest_decode(const uint8_t *buf,size_t size,
       return NULL;
    }
    rr_gr_island_t *g=calloc(1,sizeof(*g));
-   if(!g) {set_error(error,capacity,"GNU Radio: out of memory");return NULL;}
+   if (!g) {
+      set_error(error,capacity,"GNU Radio: out of memory");
+      return NULL;
+   }
    g->id=island;g->nodes=nodes;g->wires=wires;g->boundaries=boundaries;
    g->node=calloc(nodes,sizeof(*g->node));
    g->wire=calloc(wires?wires:1,sizeof(*g->wire));

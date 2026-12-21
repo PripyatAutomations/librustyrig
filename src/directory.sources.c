@@ -249,7 +249,10 @@ GPtrArray *rr_directory_sources_load(void) {
          gboolean present = FALSE;
          for (guint j = 0; j < items->len; ++j) {
             const rr_directory_source_t *src = g_ptr_array_index(items, j);
-            if (!g_strcmp0(src->id, additions[a].id)) { present = TRUE; break; }
+            if (!g_strcmp0(src->id, additions[a].id)) {
+               present = TRUE;
+               break;
+            }
          }
          if (!present)
             g_ptr_array_add(items, preset(additions[a].id, additions[a].name, additions[a].provider,
@@ -269,7 +272,10 @@ GPtrArray *rr_directory_sources_load(void) {
          bool exists=false;
          for (guint j=0;j<items->len;j++) {
             rr_directory_source_t *src=g_ptr_array_index(items,j);
-            if (!strcmp(src->id,extra[a].id)) {exists=true;break;}
+            if (!strcmp(src->id,extra[a].id)) {
+               exists=true;
+               break;
+            }
          }
          if (!exists) g_ptr_array_add(items,preset(extra[a].id,extra[a].name,
                                                   extra[a].id,extra[a].url,true,extra[a].priority));

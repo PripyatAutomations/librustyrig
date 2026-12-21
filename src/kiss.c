@@ -24,8 +24,14 @@ static void kiss_feed(uint8_t *buf,size_t cap,size_t *used,
          if (c==RR_APRS_KISS_TFEND) c=RR_APRS_KISS_FEND;
          else if (c==RR_APRS_KISS_TFESC) c=RR_APRS_KISS_FESC;
          else { *overflow=true;continue; }
-      } else if (c==RR_APRS_KISS_FESC) { *escape=true;continue; }
-      if (*used>=cap) { *overflow=true;continue; }
+      } else if (c==RR_APRS_KISS_FESC) {
+         *escape=true;
+         continue;
+      }
+      if (*used>=cap) {
+         *overflow=true;
+         continue;
+      }
       buf[(*used)++]=c;
    }
 }

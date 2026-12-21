@@ -249,7 +249,10 @@ char *rr_pipeline_graph_recipe_compile(const rr_pipeline_graph_recipe_t *graph,
    }
    size_t first = n, roots = 0;
    for (size_t i = 0; i < n; i++)
-      if (!incoming[i]) { first = i; roots++; }
+      if (!incoming[i]) {
+         first = i;
+         roots++;
+      }
    if (roots != 1) {
       graph_recipe_error(error, error_capacity, "Disconnected or cyclic GStreamer graph");
       return NULL;

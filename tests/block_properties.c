@@ -29,7 +29,10 @@ static bool describe(void *owner,const char *id,const char *name,rr_property_des
    (void)owner;
    if(strcmp(id,"test")) return false;
    for(size_t i=0;i<sizeof(descriptors)/sizeof(*descriptors);i++)
-      if(!strcmp(name,descriptors[i].name)) {*out=descriptors[i];return true;}
+      if (!strcmp(name,descriptors[i].name)) {
+         *out=descriptors[i];
+         return true;
+      }
    return false;
 }
 static bool read_value(void *owner,const char *id,const char *name,rr_property_snapshot_t *out) {

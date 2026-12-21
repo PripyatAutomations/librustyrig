@@ -122,7 +122,10 @@ static char *normalize_receiverbook(const char *html, bool kiwi) {
    }
    dict_free(d);
    g_string_append(out,"]}");
-   if (!added || out->len>MAX_BODY) {g_string_free(out,TRUE);return NULL;}
+   if (!added || out->len>MAX_BODY) {
+      g_string_free(out,TRUE);
+      return NULL;
+   }
    return g_string_free(out,FALSE);
 }
 /* CQDX's documented v1 envelope (https://cqdx.io/api/docs) republishes
@@ -134,13 +137,22 @@ static char *normalize_cqdx(const char *raw) {
    if (!d) return NULL;
    if (strcmp(dict_get(d,"source",""),"kiwisdr.com/public") ||
        dict_get_type(d,"updatedAt")==VAL_END ||
-       !present(d,"receivers[0]","url")) {dict_free(d);return NULL;}
+       !present(d,"receivers[0]","url")) {
+          dict_free(d);
+          return NULL;
+       }
    long long updated= dict_get_llong(d,"updatedAt",0);
-   if (updated<=0) {dict_free(d);return NULL;}
+   if (updated<=0) {
+      dict_free(d);
+      return NULL;
+   }
    GDateTime *asof_time=g_date_time_new_from_unix_utc(updated);
    char *asof=asof_time?g_date_time_format(asof_time,"%Y-%m-%d UTC"):NULL;
    if (asof_time)g_date_time_unref(asof_time);
-   if (!asof) {dict_free(d);return NULL;}
+   if (!asof) {
+      dict_free(d);
+      return NULL;
+   }
    GString *out=g_string_new("{\"schema\":1,\"provider\":\"cqdx\",\"receivers\":[");
    unsigned added=0;
    for (unsigned i=0;i<10000 && out->len<MAX_BODY;i++) {
@@ -172,7 +184,10 @@ static char *normalize_cqdx(const char *raw) {
       free(u);free(n);
    }
    dict_free(d);g_free(asof);g_string_append(out,"]}");
-   if (!added||out->len>MAX_BODY){g_string_free(out,TRUE);return NULL;}
+   if (!added||out->len>MAX_BODY) {
+      g_string_free(out,TRUE);
+      return NULL;
+   }
    return g_string_free(out,FALSE);
 }
 /* Experimental SDRx.io listing. Accept only explicit supported protocols
@@ -219,7 +234,10 @@ static char *normalize_sdrx(const char *raw) {
          g_free(constructed);continue;
       }
       const char *name=field(d,prefix,"name",field(d,prefix,"label","SDRx receiver"));
-      if (strlen(name)>512) {g_free(constructed);continue;}
+      if (strlen(name)>512) {
+         g_free(constructed);
+         continue;
+      }
       char *u=directory_json_fragment(url),*n=directory_json_fragment(name);
       if (u && n) {
          g_string_append_printf(out,
@@ -232,7 +250,10 @@ static char *normalize_sdrx(const char *raw) {
    }
    dict_free(d);
    g_string_append(out,"]}");
-   if (!added || out->len>MAX_BODY) {g_string_free(out,TRUE);return NULL;}
+   if (!added || out->len>MAX_BODY) {
+      g_string_free(out,TRUE);
+      return NULL;
+   }
    return g_string_free(out,FALSE);
 }
 char *rr_directory_public_normalize(const char *provider,const char *raw) {
@@ -250,7 +271,10 @@ char *rr_directory_public_normalize(const char *provider,const char *raw) {
    char *wrapped=list ? g_strdup_printf("{\"items\":%s}",raw) : g_strdup(raw);
    dict *d=json2dict(wrapped);
    g_free(wrapped);
-   if (!d) { Log(LOG_WARN, "receiver.public", "Directory normalization failed: provider=%s invalid JSON", provider); return NULL; }
+   if (!d) {
+      Log(LOG_WARN, "receiver.public", "Directory normalization failed: provider=%s invalid JSON", provider);
+      return NULL;
+   }
    const char *root=list ? "items" : fm ? "dataset" : "instances";
    char first[128]; g_snprintf(first,sizeof(first),"%s[0].%s",root,list?"hostname":fm?"url":"host");
    if (dict_get_type(d,first)==VAL_END && !list && !fm) {
@@ -290,7 +314,10 @@ char *rr_directory_public_normalize(const char *provider,const char *raw) {
                          :g_strdup_printf("%s://%s",secure?"https":"http",host);
          url=constructed;
       }
-      if (!receiver_url(url)) { g_free(constructed);continue; }
+      if (!receiver_url(url)) {
+         g_free(constructed);
+         continue;
+      }
       const char *name=field(d,prefix,"name",fm?"FM-DX":list?"SDR":"UberSDR");
       const char *loc=field(d,prefix,list?"location_city":fm?"city":"location","");
       const char *country=field(d,prefix,list?"location_country":fm?"countryName":"country_code","");
@@ -327,7 +354,11 @@ char *rr_directory_public_normalize(const char *provider,const char *raw) {
    }
    dict_free(d);
    g_string_append(out,"]}");
-   if (!added || out->len>MAX_BODY) { Log(LOG_WARN, "receiver.public", "Directory normalization failed: provider=%s accepted=%u bytes=%zu", provider, added, out->len); g_string_free(out,TRUE);return NULL; }
+   if (!added || out->len>MAX_BODY) {
+      Log(LOG_WARN, "receiver.public", "Directory normalization failed: provider=%s accepted=%u bytes=%zu", provider, added, out->len);
+      g_string_free(out,TRUE);
+      return NULL;
+   }
    return g_string_free(out,FALSE);
 }
 
