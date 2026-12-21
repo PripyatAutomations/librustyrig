@@ -1124,7 +1124,11 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
    const rr_compound_graph_t *to=ic_link_definition(doc,catalog,link->target);
    /* Every native endpoint must be one of the exact sockets owned by
     * the server's executable graph. Never accept opaque arbitrary names. */
-   if(!from && !to) goto bad;
+   if(!from && !to) {
+      if(error && capacity)
+         g_snprintf(error,capacity,"IC cable does not reference a published instance");
+      return false;
+   }
    rr_compound_interface_view_t a={0},b={0};
    uint32_t a_type=0,b_type=0,a_rate=0,b_rate=0;
    if(from) {
@@ -1138,10 +1142,20 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
       return false;
    }
    if(to) {
-      if(!ic_link_port(to,link->target_pin,false,&b)) goto bad;
+      if(!ic_link_port(to,link->target_pin,false,&b)) {
+         if(error && capacity)
+            g_snprintf(error,capacity,"IC %s has no public input %s (%zu ports)",
+                       link->target,link->target_pin,
+                       rr_compound_graph_interface_count(to));
+         return false;
+      }
       b_type=b.signal_type; b_rate=b.rate_hz;
    } else if(!ic_link_native_port(doc,link->target,link->target_pin,
-                                  false,&b_type,&b_rate)) goto bad;
+                                  false,&b_type,&b_rate)) {
+      if(error && capacity)
+         g_snprintf(error,capacity,"IC destination %s is not registered",link->target);
+      return false;
+   }
    if(a_type!=b_type || (a_rate && b_rate && a_rate!=b_rate)) {
       if(error && capacity)
          g_snprintf(error,capacity,"IC PCM cable format mismatch source=%u/%u dest=%u/%u",
