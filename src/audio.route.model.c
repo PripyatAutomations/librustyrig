@@ -60,7 +60,7 @@ size_t rr_audio_gst_factory_foreach(rr_audio_gst_factory_visit_fn visit,void *us
       void *(*registry_get)(void);
       GList *(*feature_list)(void *,gsize);
       gsize (*factory_get_type)(void);
-      const char *(*feature_name)(void *);
+      char *(*feature_name)(void *); /* gst_object_get_name: owned string */
       /* Klass/description are metadata keys, not exported functions.
        * Resolving gst_element_factory_get_klass or _get_description
        * as symbols always fails, incorrectly returning zero factories. */
@@ -77,7 +77,9 @@ size_t rr_audio_gst_factory_foreach(rr_audio_gst_factory_visit_fn visit,void *us
    GST_SYMBOL(registry_get,gst_registry_get);
    GST_SYMBOL(feature_list,gst_registry_get_feature_list);
    GST_SYMBOL(factory_get_type,gst_element_factory_get_type);
-   GST_SYMBOL(feature_name,gst_plugin_feature_get_name);
+   /* gst_plugin_feature_get_name is an accessor macro, not a symbol.
+    * gst_object_get_name is exported; release its owned UTF-8 result. */
+   GST_SYMBOL(feature_name,gst_object_get_name);
    GST_SYMBOL(factory_metadata,gst_element_factory_get_metadata);
    GST_SYMBOL(feature_plugin,gst_plugin_feature_get_plugin_name);
    GST_SYMBOL(feature_list_free,gst_plugin_feature_list_free);
@@ -90,18 +92,21 @@ size_t rr_audio_gst_factory_foreach(rr_audio_gst_factory_visit_fn visit,void *us
    GList *features=api.feature_list(api.registry_get(),api.factory_get_type());
    size_t count=0;
    for(GList *it=features;it && count<4096;it=it->next) {
+      char *factory=api.feature_name(it->data);
+      if(!factory || !*factory) {g_free(factory);continue;}
       const char *klass=api.factory_metadata(it->data,"klass");
       const char *description=api.factory_metadata(it->data,"description");
       const char *plugin=api.feature_plugin(it->data);
       const rr_audio_gst_factory_info_t info={
-         .factory=api.feature_name(it->data),
+         .factory=factory,
          .klass=klass?klass:"",
          .description=description?description:"",
          .plugin=plugin?plugin:""
       };
-      if(!info.factory || !*info.factory) continue;
       count++;
-      if(visit && !visit(&info,user)) break;
+      const bool keep_going=!visit || visit(&info,user);
+      g_free(factory);
+      if(!keep_going) break;
    }
    api.feature_list_free(features);
    /* A registered Gst type must never point into an unloaded module. */
