@@ -1,5 +1,7 @@
 name: Common Linux DSP smoke (librustyrig)
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -37,7 +39,7 @@ jobs:
           cc -O2 -Wall -Wextra -Werror -std=gnu11 -Iinclude src/kiss.c src/modem.link.c tests/modem_link.c -o /tmp/test-modem-link
           /tmp/test-modem-link
   shared:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.full_build == true }}
+    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.full_build == true) }}
     runs-on: ubuntu-latest
     container: debian:trixie
     env:
