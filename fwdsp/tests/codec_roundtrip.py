@@ -109,6 +109,23 @@ int main(void) {
             packets = frames(encoded.stdout)
             assert len(packets) >= 5, encoded.stderr.decode()
             assert b'GStreamer error:' not in encoded.stderr, encoded.stderr.decode()
+            # The codec handoff/late-join path in libfwdspmgr caches only
+            # GStreamer output marked as STREAM_HEADER. Successful decode
+            # alone does not prove the warm-start replay can work.
+            if codec in ('oggv', 'flac'):
+                pending = encoded.stdout
+                setup_count = 0
+                while pending:
+                    raw_header = int.from_bytes(pending[:4], 'big')
+                    payload_len = raw_header & 0x1fffffff
+                    assert 0 < payload_len <= len(pending) - 4, (label, codec, 'invalid setup framing')
+                    setup_count += bool(raw_header & 0x80000000)
+                    pending = pending[4+payload_len:]
+                assert setup_count > 0, (
+                    label, codec,
+                    'container setup was not marked as STREAM_HEADER; '
+                    'warm room encoder reuse cannot replay its initialization')
+                print(f'PASS: {label} {codec}: {setup_count} replayable setup frames', flush=True)
             with (work / 'decoded').open('wb') as out, (work / 'rx.log').open('wb') as log:
                 proc = subprocess.Popen(args + ['-H'], stdin=subprocess.PIPE,
                     stdout=out, stderr=log, env=ENV)
