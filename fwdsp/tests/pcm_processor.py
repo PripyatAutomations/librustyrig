@@ -248,13 +248,24 @@ with tempfile.TemporaryDirectory() as temp:
     )
     result = run_fwdsp(work, config, legacy_capture, mode="capture")
     assert len(result.stdout) >= 4, "legacy capture failed its 16k PCM contract"
-    mismatched = subprocess.run(
-        [str(root / "fwdsp-worker"), "-f", str(work / "processor.cfg"),
-         "-T", "-M", "capture", "-R", "48000", "-p", legacy_capture],
-        capture_output=True, env=env, cwd=work, timeout=10)
-    assert b"produced unsupported S16LE output" in mismatched.stderr, (
-        "wrong-rate native capture was accepted", mismatched.stderr.decode(errors="replace"))
-    assert not mismatched.stdout, "wrong-rate capture leaked PCM frames"
+    # Capture runs on its own live GStreamer clock. Keep stdin open while
+    # the test source negotiates: subprocess.run(input=b"") injects EOF at
+    # launch and can end the worker before its first wrong-rate buffer.
+    mismatched_argv = [
+        str(root / "fwdsp-worker"), "-f", str(work / "processor.cfg"),
+        "-T", "-M", "capture", "-R", "48000", "-p", legacy_capture
+    ]
+    with subprocess.Popen(mismatched_argv, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          env=env, cwd=work) as worker:
+        time.sleep(1.5)
+        if worker.poll() is None:
+            worker.stdin.close()
+            worker.stdin = None
+        output, diagnostic = worker.communicate(timeout=10)
+    assert b"produced unsupported S16LE output" in diagnostic, (
+        "wrong-rate native capture was accepted", diagnostic.decode(errors="replace"))
+    assert not output, "wrong-rate capture leaked PCM frames"
 
     # Device rate arguments are never accepted for ordinary codec/transform
     # workers, or silently ignored when the required capsfilter is missing.
