@@ -1131,13 +1131,23 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
       if(!ic_link_port(from,link->source_pin,true,&a)) goto bad;
       a_type=a.signal_type; a_rate=a.rate_hz;
    } else if(!ic_link_native_port(doc,link->source,link->source_pin,
-                                  true,&a_type,&a_rate)) goto bad;
+                                  true,&a_type,&a_rate)) {
+      if(error && capacity)
+         g_snprintf(error,capacity,"Unregistered IC PCM source %.70s.%.40s (%u rigs)",
+                    link->source,link->source_pin,doc->rig_count);
+      return false;
+   }
    if(to) {
       if(!ic_link_port(to,link->target_pin,false,&b)) goto bad;
       b_type=b.signal_type; b_rate=b.rate_hz;
    } else if(!ic_link_native_port(doc,link->target,link->target_pin,
                                   false,&b_type,&b_rate)) goto bad;
-   if(a_type!=b_type || (a_rate && b_rate && a_rate!=b_rate)) goto bad;
+   if(a_type!=b_type || (a_rate && b_rate && a_rate!=b_rate)) {
+      if(error && capacity)
+         g_snprintf(error,capacity,"IC PCM cable format mismatch source=%u/%u dest=%u/%u",
+                    a_type,a_rate,b_type,b_rate);
+      return false;
+   }
    /* A native HQ socket can never silently accept 16k or resample it.
     * The worker host confirms the exact 44.1/48k clock at activation. */
    if(((!from && g_str_has_suffix(link->source,"mix.rx.hq")) ||
