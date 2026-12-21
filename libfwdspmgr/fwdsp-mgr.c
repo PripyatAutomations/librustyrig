@@ -2266,15 +2266,23 @@ int fwdsp_codec_start(const char codec_id[5], bool is_tx, const char *channel_uu
    }
 
    if (!sp) {
-      Log(LOG_CRIT, "fwdsp", "Failed to start fwdsp for %s.%s", codec_id, (is_tx ? "tx" : "rx"));
-
+      Log(LOG_WARN,"fwdsp",
+          "Codec worker not created: codec=%.4s role=%s identity=%s; "
+          "check fwdsp worker capacity, codec ID and configured pipeline. "
+          "This channel cannot carry PCM until the worker starts.",
+          codec_id,is_tx?"encoder":"decoder",
+          channel_uuid&&*channel_uuid?channel_uuid:"(default)");
       return -1;
    }
 
    if (sp->process.pid <= 0) {
       if (!fwdsp_spawn(sp)) {
-         Log(LOG_CRIT, "fwdsp", "Failed to spawn fwdsp for %s.%s", codec_id, (is_tx ? "tx" : "rx"));
-
+         Log(LOG_WARN,"fwdsp",
+             "Codec worker failed to spawn: codec=%.4s role=%s "
+             "identity=%s; see preceding fwdsp spawn/pipeline error "
+             "(a restart rate limit may apply).",
+             codec_id,is_tx?"encoder":"decoder",
+             channel_uuid&&*channel_uuid?channel_uuid:"(default)");
          return -1;
       }
    } else if (sp->is_tx && sp->refcount == 0 && sp->cleanup_deadline > 0) {
