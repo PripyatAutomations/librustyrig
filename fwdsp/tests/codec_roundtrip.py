@@ -9,7 +9,10 @@ import sys
 import tempfile
 import time
 
-BASE_CODECS = ('pc16', 'g722', 'mu16', 'mu08', 'opus', 'oggv', 'aacv', 'flac')
+ALL_CODECS = ('pc16', 'g722', 'mu16', 'mu08', 'opus', 'oggv', 'aacv', 'flac')
+requested = os.environ.get('RR_FWDSP_TEST_CODECS', '').strip()
+BASE_CODECS = tuple(name.strip() for name in requested.split(',') if name.strip()) if requested else ALL_CODECS
+assert BASE_CODECS and all(name in ALL_CODECS for name in BASE_CODECS), 'invalid RR_FWDSP_TEST_CODECS'
 CODECS = (BASE_CODECS + tuple(codec[:3] + 'T' for codec in BASE_CODECS) +
           tuple(codec[:3] + 'P' for codec in BASE_CODECS))
 ROOT = Path.cwd()
