@@ -1054,10 +1054,127 @@ bool rr_audio_route_document_addon_put(rr_audio_route_document_t *doc,
    doc->addons[doc->addon_count++]=*node;
    return true;
 }
+/* Public IC sockets are resolved from the published definition. No host
+ * implementation is selected here: the very same links work with
+ * GStreamer, GNU Radio and LV2 providers. */
+static const rr_compound_graph_t *ic_link_definition(
+   const rr_audio_route_document_t *doc,const rr_compound_catalog_t *catalog,
+   const char *instance) {
+   for(unsigned i=0;doc && i<doc->addon_count;i++) {
+      const rr_audio_route_addon_t *node=&doc->addons[i];
+      if(strcmp(node->id,instance)) continue;
+      const char *id=rr_audio_route_compound_instance_definition(node);
+      return id && catalog?rr_compound_catalog_graph(catalog,id):NULL;
+   }
+   return NULL;
+}
+static bool ic_link_port(const rr_compound_graph_t *graph,const char *pin,
+                         bool output,rr_compound_interface_view_t *out) {
+   for(size_t i=0;graph && i<rr_compound_graph_interface_count(graph);i++) {
+      rr_compound_interface_view_t port={0};
+      if(rr_compound_graph_interface_at(graph,i,&port) &&
+         port.output==output && port.id && !strcmp(port.id,pin)) {
+         if(out) *out=port;
+         return true;
+      }
+   }
+   return false;
+}
+static bool ic_link_validate(const rr_audio_route_document_t *doc,
+   const rr_compound_catalog_t *catalog,const rr_audio_route_ic_link_t *link,
+   char *error,size_t capacity) {
+   if(!doc || !link ||
+      !memchr(link->source,0,sizeof(link->source)) ||
+      !memchr(link->source_pin,0,sizeof(link->source_pin)) ||
+      !memchr(link->target,0,sizeof(link->target)) ||
+      !memchr(link->target_pin,0,sizeof(link->target_pin)) ||
+      !link->source[0] || !link->source_pin[0] ||
+      !link->target[0] || !link->target_pin[0] ||
+      !strcmp(link->source,link->target)) goto bad;
+   const rr_compound_graph_t *from=ic_link_definition(doc,catalog,link->source);
+   const rr_compound_graph_t *to=ic_link_definition(doc,catalog,link->target);
+   /* At least one endpoint must be an IC. References to removed ICs
+    * cannot become generic native endpoints on a later graph revision. */
+   if((!from && !to) ||
+      (!from && g_str_has_prefix(link->source,"ic.")) ||
+      (!to && g_str_has_prefix(link->target,"ic."))) goto bad;
+   rr_compound_interface_view_t a={0},b={0};
+   if(from && !ic_link_port(from,link->source_pin,true,&a)) goto bad;
+   if(to && !ic_link_port(to,link->target_pin,false,&b)) goto bad;
+   if(from && to &&
+      (a.signal_type!=b.signal_type ||
+       (a.rate_hz && b.rate_hz && a.rate_hz!=b.rate_hz))) goto bad;
+   /* Two producers to a nonmixing public input are never valid. */
+   if(to && !b.allow_mix)
+      for(unsigned i=0;i<doc->ic_link_count;i++) {
+         const rr_audio_route_ic_link_t *old=&doc->ic_links[i];
+         if(old==link) continue;
+         if(!strcmp(old->target,link->target) &&
+            !strcmp(old->target_pin,link->target_pin) &&
+            (strcmp(old->source,link->source) ||
+             strcmp(old->source_pin,link->source_pin))) goto bad;
+      }
+   return true;
+bad:
+   if(error && capacity)
+      g_snprintf(error,capacity,"Invalid IC cable %.70s.%.40s -> %.70s.%.40s",
+         link?link->source:"",link?link->source_pin:"",
+         link?link->target:"",link?link->target_pin:"");
+   return false;
+}
+bool rr_audio_route_document_ic_link_put(rr_audio_route_document_t *doc,
+   const rr_audio_route_ic_link_t *link,char *error,size_t capacity) {
+   if(error && capacity) *error=0;
+   if(!doc || !link || doc->ic_link_count>RR_AUDIO_ROUTE_MAX_IC_LINKS)
+      return false;
+   rr_compound_catalog_t *catalog=doc->compound_catalog[0]?
+      rr_compound_catalog_parse(doc->compound_catalog,error,capacity):NULL;
+   bool ok=ic_link_validate(doc,catalog,link,error,capacity);
+   if(ok) for(unsigned i=0;i<doc->ic_link_count;i++) {
+      const rr_audio_route_ic_link_t *old=&doc->ic_links[i];
+      if(!strcmp(old->source,link->source) &&
+         !strcmp(old->source_pin,link->source_pin) &&
+         !strcmp(old->target,link->target) &&
+         !strcmp(old->target_pin,link->target_pin)) {
+         rr_compound_catalog_free(catalog);
+         return true; /* idempotent cable insertion */
+      }
+   }
+   if(ok && doc->ic_link_count<RR_AUDIO_ROUTE_MAX_IC_LINKS)
+      doc->ic_links[doc->ic_link_count++]=*link;
+   else ok=false;
+   rr_compound_catalog_free(catalog);
+   return ok;
+}
+bool rr_audio_route_document_ic_link_remove(rr_audio_route_document_t *doc,
+   const rr_audio_route_ic_link_t *link) {
+   if(!doc || !link || doc->ic_link_count>RR_AUDIO_ROUTE_MAX_IC_LINKS)
+      return false;
+   for(unsigned i=0;i<doc->ic_link_count;i++) {
+      const rr_audio_route_ic_link_t *old=&doc->ic_links[i];
+      if(strcmp(old->source,link->source) ||
+         strcmp(old->source_pin,link->source_pin) ||
+         strcmp(old->target,link->target) ||
+         strcmp(old->target_pin,link->target_pin)) continue;
+      memmove(&doc->ic_links[i],&doc->ic_links[i+1],
+              (--doc->ic_link_count-i)*sizeof(doc->ic_links[0]));
+      memset(&doc->ic_links[doc->ic_link_count],0,sizeof(doc->ic_links[0]));
+      return true;
+   }
+   return false;
+}
 bool rr_audio_route_document_addon_remove(rr_audio_route_document_t *doc,
    const char *id) {
    if (!doc || !id || doc->addon_count > RR_AUDIO_ROUTE_MAX_ADDONS) return false;
    for(unsigned i=0;i<doc->addon_count;i++) if(!strcmp(doc->addons[i].id,id)) {
+      /* Removing a placed IC must retire its explicit parent cables as
+       * part of the same graph transaction, never leave dangling edges. */
+      for(unsigned j=0;j<doc->ic_link_count;) {
+         rr_audio_route_ic_link_t *edge=&doc->ic_links[j];
+         if(strcmp(edge->source,id) && strcmp(edge->target,id)) {j++;continue;}
+         memmove(edge,edge+1,(--doc->ic_link_count-j)*sizeof(*edge));
+         memset(&doc->ic_links[doc->ic_link_count],0,sizeof(*edge));
+      }
       memmove(&doc->addons[i],&doc->addons[i+1],
          (doc->addon_count-i-1)*sizeof(doc->addons[0]));
       memset(&doc->addons[--doc->addon_count],0,sizeof(doc->addons[0]));
