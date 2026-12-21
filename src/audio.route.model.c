@@ -1271,6 +1271,11 @@ bool rr_audio_route_document_compounds_put(rr_audio_route_document_t *doc,
             return false;
          }
       }
+      for(unsigned i=0;i<doc->ic_link_count;i++)
+         if(!ic_link_validate(doc,catalog,&doc->ic_links[i],error,capacity)) {
+            rr_compound_catalog_free(catalog);
+            return false;
+         }
       rr_compound_catalog_free(catalog);
    } else for(unsigned i=0;i<doc->addon_count;i++)
       if(!strcmp(doc->addons[i].plugin_id,RR_AUDIO_ROUTE_IC_PLUGIN)) {
@@ -2866,6 +2871,16 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
       g_key_file_set_double(kf,group,"x",node->x);
       g_key_file_set_double(kf,group,"y",node->y);
    }
+   if(doc->ic_link_count>RR_AUDIO_ROUTE_MAX_IC_LINKS) valid=false;
+   for(unsigned i=0;valid && i<doc->ic_link_count;i++) {
+      const rr_audio_route_ic_link_t *link=&doc->ic_links[i];
+      char group[40];
+      g_snprintf(group,sizeof(group),"ic-link.%u",i);
+      g_key_file_set_string(kf,group,"source",link->source);
+      g_key_file_set_string(kf,group,"output",link->source_pin);
+      g_key_file_set_string(kf,group,"target",link->target);
+      g_key_file_set_string(kf,group,"input",link->target_pin);
+   }
    /* Preserve hierarchy as one revisioned catalog, not a separate client
     * preference or a base64 layout. Invalid drafts cannot be serialized. */
    if (valid && doc->compound_catalog[0]) {
@@ -2884,12 +2899,15 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
                   break;
                }
             }
+            for(unsigned i=0;valid && i<doc->ic_link_count;i++)
+               valid=ic_link_validate(doc,catalog,&doc->ic_links[i],NULL,0);
             if(valid) g_key_file_set_string(kf,"audio-routing",
                 "compound-catalog",doc->compound_catalog);
             rr_compound_catalog_free(catalog);
          }
       }
    }
+   if(!doc->compound_catalog[0] && doc->ic_link_count) valid=false;
    if(!doc->compound_catalog[0])
       for(unsigned i=0;i<doc->addon_count;i++)
          if(!strcmp(doc->addons[i].plugin_id,RR_AUDIO_ROUTE_IC_PLUGIN))
