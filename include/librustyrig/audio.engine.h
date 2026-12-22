@@ -152,6 +152,10 @@ bool rr_audio_engine_add_stream(rr_audio_engine_t *engine, const char *id);
 /* Register source PCM rate, format and mono/stereo layout. A bounded producer-side resampler converts input into the engine clock; the audio mixer thread
  * performs no sample-rate conversion. */
 bool rr_audio_engine_add_stream_format(rr_audio_engine_t *engine, const char *id, const rr_pcm_stream_format_t *format);
+/* Network RX opt-in, thresholds in 20 ms blocks (2..10). */
+bool rr_audio_engine_jitter_policy(rr_audio_engine_t *engine, const char *id,
+                                  unsigned min_blocks, unsigned initial_blocks, unsigned max_blocks);
+unsigned rr_audio_engine_jitter_target_ms(rr_audio_engine_t *engine, const char *id);
 /* Retune one registered producer without replacing the output mixer or
  * changing its route, gain or identity. FIR coefficients are prepared
  * before the engine lock is taken; publication resets only that stream's

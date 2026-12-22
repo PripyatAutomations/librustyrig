@@ -175,6 +175,8 @@ typedef struct stream {
    bool queue_range_valid;
    bool primed, ever_primed, starved, finishing;
    unsigned fade_in;
+   unsigned jitter_target_blocks, jitter_min_blocks, jitter_max_blocks;
+   unsigned jitter_stable_blocks;
    double input_gain[2];
    double input_db[2];
 } stream_t;
@@ -246,7 +248,7 @@ static void tick(rr_audio_engine_t *e, int16_t *stereo, bool *active, unsigned *
       if (!s->primed) {
          /* Require an 80 ms cushion both at start and after starvation. The old 20 ms recovery threshold immediately exhausted on bursty PCM arrivals, causing
           * repeating short silences even with an on-time mixer clock. */
-         size_t threshold = 4u * block;
+         size_t threshold = (s->jitter_target_blocks ? s->jitter_target_blocks : 4u) * block;
 
          if (s->count < threshold) {
             /* Don't mislabel a receiver's initial startup as a dropout. Count subsequent silence separately from the audio clock. */
@@ -269,6 +271,7 @@ static void tick(rr_audio_engine_t *e, int16_t *stereo, bool *active, unsigned *
          }
          s->primed = s->ever_primed = true;
          s->starved = false;
+         s->jitter_stable_blocks = 0;
          s->fade_in = AUDIO_FADE_IN;
       }
 
@@ -290,6 +293,10 @@ static void tick(rr_audio_engine_t *e, int16_t *stereo, bool *active, unsigned *
          }
          s->starved = true;
          s->primed = false; /* Refill before resuming, rather than sputtering. */
+         if (s->jitter_target_blocks) {
+            s->jitter_target_blocks = MIN(s->jitter_target_blocks + 2u, s->jitter_max_blocks);
+            s->jitter_stable_blocks = 0;
+         }
       }
 
       for (size_t i = 0; i < take; i++) {
@@ -323,6 +330,16 @@ static void tick(rr_audio_engine_t *e, int16_t *stereo, bool *active, unsigned *
       s->head = (s->head + take) % AUDIO_CAPACITY;
       s->count -= take;
       stream_queue_observe(s); /* Lowest remaining buffer after consumption. */
+      /* Lower the next recovery threshold gradually, not the live queue.
+       * Never discard valid PCM merely to make the reported latency smaller. */
+      if (s->jitter_target_blocks && s->primed && !s->finishing && take == block) {
+         if (++s->jitter_stable_blocks >= 3000u) {
+            if (s->jitter_target_blocks > s->jitter_min_blocks) {
+               s->jitter_target_blocks--;
+            }
+            s->jitter_stable_blocks = 0;
+         }
+      }
 
       if (!s->count && s->finishing) {
          s->primed = false;
@@ -691,6 +708,38 @@ bool rr_audio_engine_add_stream_format(rr_audio_engine_t *e, const char *id, con
    g_mutex_unlock(&e->lock);
 
    return true;
+}
+
+/* Explicit opt-in for a network RX stream. All values are 20ms blocks.
+ * No change to physical/finite sources or PTT-sensitive TX mixers. */
+bool rr_audio_engine_jitter_policy(rr_audio_engine_t *e, const char *id,
+                                  unsigned min_blocks, unsigned initial_blocks,
+                                  unsigned max_blocks) {
+   if (!e || !id || min_blocks < 2 || initial_blocks < min_blocks ||
+       max_blocks < initial_blocks || max_blocks > 10) {
+      return false;
+   }
+   g_mutex_lock(&e->lock);
+   stream_t *s = find_stream(e, id);
+   if (s && (s->jitter_min_blocks != min_blocks ||
+             s->jitter_max_blocks != max_blocks || !s->jitter_target_blocks)) {
+      s->jitter_min_blocks = min_blocks;
+      s->jitter_max_blocks = max_blocks;
+      s->jitter_target_blocks = initial_blocks;
+      s->jitter_stable_blocks = 0;
+   }
+   g_mutex_unlock(&e->lock);
+   return s != NULL;
+}
+unsigned rr_audio_engine_jitter_target_ms(rr_audio_engine_t *e, const char *id) {
+   if (!e || !id) {
+      return 0;
+   }
+   g_mutex_lock(&e->lock);
+   stream_t *s = find_stream(e, id);
+   unsigned target = s ? 20u * (s->jitter_target_blocks ? s->jitter_target_blocks : 4u) : 0;
+   g_mutex_unlock(&e->lock);
+   return target;
 }
 
 bool rr_audio_engine_replace_stream_format(rr_audio_engine_t *e, const char *id,
