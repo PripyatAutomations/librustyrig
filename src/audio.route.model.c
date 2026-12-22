@@ -2190,6 +2190,16 @@ static bool document_capture_node_valid(const rr_audio_route_document_t *doc, co
           (node->sample_rate_hz != 16000 &&
            node->sample_rate_hz != 44100 &&
            node->sample_rate_hz != 48000)) return false;
+      if (node->generator_configured) {
+         rr_testgen_t generator;
+         const double *p = node->generator_params;
+         if (!rr_testgen_init(&generator, kind, node->sample_rate_hz, node->channels) ||
+             !rr_testgen_configure(&generator, p[0], p[1], p[2], p[3], p[4])) {
+            return false;
+         }
+      }
+   } else if (node->generator_configured) {
+      return false;
    }
    if (node->virtual_slot) {
       if (node->virtual_slot > RR_AUDIO_ROUTE_MAX_VIRTUAL_DEVICES || !node->sink_ref || node->sink_ref > doc->sink_count ||
@@ -2901,6 +2911,11 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
       }
       if (node->virtual_slot)
          g_key_file_set_integer(kf, group, "virtual_slot", (int)node->virtual_slot);
+      if (node->generator_configured) {
+         double params[5];
+         memcpy(params, node->generator_params, sizeof(params));
+         g_key_file_set_double_list(kf, group, "generator", params, G_N_ELEMENTS(params));
+      }
    }
    for (unsigned i = 0; i < doc->capture_edge_count && valid; i++) {
       const rr_audio_route_capture_edge_t *edge = &doc->capture_edges[i];
@@ -3609,9 +3624,13 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
             static const char *const keys[] = {"name", "rate", "channels", "x", "y", "sink_ref", "virtual_slot"};
             const bool has_ref = g_key_file_has_key(kf, group, "sink_ref", NULL);
             const bool has_virtual = g_key_file_has_key(kf, group, "virtual_slot", NULL);
+            const bool has_generator = g_key_file_has_key(kf, group, "generator", NULL);
+            static const char *const generator_keys[] = {"name", "rate", "channels", "x", "y", "generator"};
             if (!document_group_index(group, "capture.", RR_AUDIO_ROUTE_MAX_CAPTURES, &index) ||
                 (has_virtual && !has_ref) ||
-                !document_group_keys(kf, group, keys, 5u + (has_ref ? 1u : 0u) + (has_virtual ? 1u : 0u))) {
+                (has_generator ? (has_ref || has_virtual ||
+                   !document_group_keys(kf, group, generator_keys, G_N_ELEMENTS(generator_keys))) :
+                   !document_group_keys(kf, group, keys, 5u + (has_ref ? 1u : 0u) + (has_virtual ? 1u : 0u)))) {
                ok = false;
                break;
             }
@@ -3645,6 +3664,17 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
                node->virtual_slot = (unsigned)virtual_slot;
                node->x = x;
                node->y = y;
+               if (has_generator) {
+                  gsize count = 0;
+                  double *params = g_key_file_get_double_list(kf, group, "generator", &count, &e);
+                  if (!e && params && count == G_N_ELEMENTS(node->generator_params)) {
+                     node->generator_configured = true;
+                     memcpy(node->generator_params, params, sizeof(node->generator_params));
+                  } else {
+                     ok = false;
+                  }
+                  g_free(params);
+               }
                staged->capture_count = MAX(staged->capture_count, index + 1);
             } else {
                ok = false;

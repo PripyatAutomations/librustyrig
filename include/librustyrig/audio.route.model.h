@@ -137,6 +137,10 @@ typedef struct {
    unsigned sink_ref;       /* 1-based optional backing output sink index */
    unsigned virtual_slot;   /* 0=existing physical card, N+1=owned virtual DSP N */
    double x, y;
+   /* Optional generator-only settings: level, frequency, second frequency,
+    * sweep end, sweep duration. Absent means legacy generator defaults. */
+   bool generator_configured;
+   double generator_params[5];
 } rr_audio_route_capture_node_t;
 /* The capture array is the unified physical card block inventory. Each
  * source has optional capture pins and/or sink_ref's playback pins;
