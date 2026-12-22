@@ -120,8 +120,46 @@ static void provisioned_rig_transport_test(void) {
    g_free(decoded);
    g_free(doc);
 }
+static void generator_properties_test(void) {
+   rr_audio_route_document_t *doc = g_new0(rr_audio_route_document_t, 1);
+   rr_audio_route_document_t *decoded = g_new0(rr_audio_route_document_t, 1);
+   rr_audio_route_document_init(doc);
+   doc->capture_count = 2;
+   doc->captures[0] = (rr_audio_route_capture_node_t){
+      .name = "testgen:sweep:1", .sample_rate_hz = 16000, .channels = 1,
+      .x = 10, .y = 20, .generator_configured = true,
+      .generator_params = {.15, 300., 1900., 2800., 2.5}};
+   doc->captures[1] = (rr_audio_route_capture_node_t){
+      .name = "testgen:pink:1", .sample_rate_hz = 48000, .channels = 1,
+      .x = 30, .y = 40};
+   assert(rr_audio_route_page_move(doc, "soundcard:testgen:sweep:1", 1));
+   assert(rr_audio_route_page_move(doc, "soundcard:testgen:pink:1", 1));
+   char *snapshot = rr_audio_route_document_format(doc);
+   assert(snapshot && rr_audio_route_document_parse(snapshot, decoded, NULL, 0));
+   assert(decoded->capture_count == 2);
+   assert(decoded->captures[0].generator_configured);
+   assert(!memcmp(decoded->captures[0].generator_params,
+                  doc->captures[0].generator_params,
+                  sizeof(doc->captures[0].generator_params)));
+   assert(!decoded->captures[1].generator_configured);
+   /* An out-of-band frequency or generator settings on a real card must
+    * fail validation, not silently be replaced by defaults. */
+   doc->captures[0].generator_params[1] = 8000.;
+   assert(!rr_audio_route_document_format(doc));
+   doc->captures[0].generator_params[1] = 300.;
+   doc->captures[0].generator_params[0] = 1.1;
+   assert(!rr_audio_route_document_format(doc));
+   doc->captures[0].generator_params[0] = .15;
+   g_strlcpy(doc->captures[0].name, "alsa:default", sizeof(doc->captures[0].name));
+   doc->captures[0].sample_rate_hz = 48000;
+   assert(!rr_audio_route_document_format(doc));
+   g_free(snapshot);
+   g_free(doc);
+   g_free(decoded);
+}
 int main(void) {
    provisioned_rig_transport_test();
+   generator_properties_test();
    /* Built-in typed codec pages use the same launch strings as headless
     * fwdsp. Definitions must stay named exactly as [pipelines] keys. */
    static const char *const keys[]={
