@@ -412,7 +412,8 @@ int main(void) {
    g_key_file_set_integer(legacy,"audio-routing","version",8);
    gchar *future_text=g_key_file_to_data(legacy,NULL,NULL);
    assert(!rr_audio_route_document_parse(future_text,rejected,reason,sizeof(reason)));
-   assert(strstr(reason,"version 8") && strstr(reason,"version 7"));
+   assert(strstr(reason,"Unsupported PCM graph version 8"));
+   assert(strstr(reason,"accepts versions 6 and 7"));
    g_free(future_text);
    /* A section-overflow error must report the actual limit, not the
     * misleading generic "header or syntax" message. */
