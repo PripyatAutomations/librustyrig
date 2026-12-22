@@ -328,9 +328,8 @@ int main(void) {
    assert(read->trunks[nested].page[1]==grandchild);
    g_free(saved);g_free(read);g_free(doc);
 
-   /* Version 7 is the only supported beta graph schema. Rig block
-    * positions are canonical: never reinterpret legacy 14-slot layouts
-    * or silently accept a version-6 snapshot. */
+   /* Saved v6 graphs must survive the upgrade. Both canonical 12-slot
+    * layouts and older 14-slot layouts serialize back as version 7. */
    rr_audio_route_document_t *layout=g_new0(rr_audio_route_document_t,1);
    rr_audio_route_document_init(layout);
    const char *uuid="a1234567-1234-1234-1234-123456789abc";
@@ -358,8 +357,56 @@ int main(void) {
    g_key_file_set_integer(legacy,"audio-routing","version",6);
    gchar *old_text=g_key_file_to_data(legacy,NULL,NULL);
    rr_audio_route_document_t *rejected=g_new0(rr_audio_route_document_t,1);
-   assert(!rr_audio_route_document_parse(old_text,rejected,reason,sizeof(reason)));
-   assert(strstr(reason,"version 6") && strstr(reason,"version 7"));
+   assert(rr_audio_route_document_parse(old_text,converted,reason,sizeof(reason)));
+   for (unsigned i=0; i<RR_AUDIO_ROUTE_RIG_BLOCKS; i++) {
+      assert(converted->rigs[0].placed[i]);
+      assert(converted->rigs[0].x[i]==100.+i*10.);
+      assert(converted->rigs[0].y[i]==200.+i*10.);
+   }
+   char *upgraded=rr_audio_route_document_format(converted);
+   assert(upgraded);
+   assert(g_key_file_load_from_data(serialized,upgraded,-1,G_KEY_FILE_NONE,NULL));
+   assert(g_key_file_get_integer(serialized,"audio-routing","version",NULL)==7);
+   g_free(upgraded);
+
+   /* Exercise actual old coordinates, including both retired slots.
+    * Slot 0 stays put; old slots 2..12 map to new slots 1..11. */
+   char group[80];
+   g_snprintf(group,sizeof(group),"rig.%s",uuid);
+   for (unsigned i=0; i<14; i++) {
+      char xkey[16], ykey[16];
+      g_snprintf(xkey,sizeof(xkey),"x%u",i);
+      g_snprintf(ykey,sizeof(ykey),"y%u",i);
+      g_key_file_set_double(legacy,group,xkey,1000.+i*10.);
+      g_key_file_set_double(legacy,group,ykey,2000.+i*10.);
+   }
+   gchar *old_layout=g_key_file_to_data(legacy,NULL,NULL);
+   assert(rr_audio_route_document_parse(old_layout,converted,reason,sizeof(reason)));
+   for (unsigned i=0; i<RR_AUDIO_ROUTE_RIG_BLOCKS; i++) {
+      const unsigned old_slot=i ? i+1 : 0;
+      assert(converted->rigs[0].placed[i]);
+      assert(converted->rigs[0].x[i]==1000.+old_slot*10.);
+      assert(converted->rigs[0].y[i]==2000.+old_slot*10.);
+   }
+   assert(converted->capture_count==layout->capture_count);
+   assert(converted->sink_count==layout->sink_count);
+   assert(converted->capture_edge_count==layout->capture_edge_count);
+   assert(converted->sink_edge_count==layout->sink_edge_count);
+   upgraded=rr_audio_route_document_format(converted);
+   assert(upgraded);
+   assert(g_key_file_load_from_data(serialized,upgraded,-1,G_KEY_FILE_NONE,NULL));
+   assert(g_key_file_get_integer(serialized,"audio-routing","version",NULL)==7);
+   assert(!g_key_file_has_key(serialized,group,"x12",NULL));
+   assert(!g_key_file_has_key(serialized,group,"x13",NULL));
+   g_free(upgraded);
+   g_free(old_layout);
+
+   /* Malformed legacy coordinates still fail validation. */
+   assert(g_key_file_remove_key(legacy,group,"y2",NULL));
+   gchar *broken_layout=g_key_file_to_data(legacy,NULL,NULL);
+   assert(!rr_audio_route_document_parse(broken_layout,rejected,reason,sizeof(reason)));
+   assert(strstr(reason,"legacy rig coordinates"));
+   g_free(broken_layout);
    /* Unknown future schemas are not compatible either; reject instead of
     * misinterpreting new pin/compound fields as older graph metadata. */
    g_key_file_set_integer(legacy,"audio-routing","version",8);
