@@ -330,10 +330,12 @@ static void tick(rr_audio_engine_t *e, int16_t *stereo, bool *active, unsigned *
       s->head = (s->head + take) % AUDIO_CAPACITY;
       s->count -= take;
       stream_queue_observe(s); /* Lowest remaining buffer after consumption. */
-      /* Lower the next recovery threshold gradually, not the live queue.
-       * Never discard valid PCM merely to make the reported latency smaller. */
+      /* A minute without starvation is not evidence of a stable network.
+       * Hold each recovery threshold for five uninterrupted minutes before
+       * reducing it by 20 ms. Do not discard queued PCM to lower latency.
+       * This changes only streams with an explicit network jitter policy. */
       if (s->jitter_target_blocks && s->primed && !s->finishing && take == block) {
-         if (++s->jitter_stable_blocks >= 3000u) {
+         if (++s->jitter_stable_blocks >= 15000u) {
             if (s->jitter_target_blocks > s->jitter_min_blocks) {
                s->jitter_target_blocks--;
             }
