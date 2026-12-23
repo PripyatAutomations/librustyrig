@@ -186,6 +186,10 @@ bool rr_audio_engine_stream_status(rr_audio_engine_t *engine, const char *id, rr
 bool rr_audio_engine_stream_voltage(rr_audio_engine_t *engine,
                                     const char *id, unsigned channel,
                                     double *volts);
+/* Mark a real explicitly wired meter consumer without changing the PCM
+ * mix route. A source feeding only a meter may remain mixer-muted. */
+bool rr_audio_engine_stream_probe(rr_audio_engine_t *engine, const char *id,
+                                  bool enabled);
 
 /* Control-thread diagnostic snapshot of the worst-starved, explicitly
  * routed PCM producers during the current observation window.
