@@ -164,6 +164,7 @@ typedef struct stream {
     * A voltmeter is a read-only graph probe; it never consumes PCM. */
    float meter_last[2];
    gint64 meter_updated_us;
+   bool meter_probe;
    uint64_t dropped_frames, starvation_events;
    /* Accumulate per-source health independently of the 10s engine totals.
     * Only the control thread reads/resets these; the mixer lock protects
@@ -818,6 +819,23 @@ bool rr_audio_engine_stream_format(rr_audio_engine_t *e, const char *id, rr_pcm_
    return s != NULL;
 }
 
+bool rr_audio_engine_stream_probe(rr_audio_engine_t *e, const char *id,
+                                  bool enabled) {
+   if (!e || !id || !*id) {
+      return false;
+   }
+   g_mutex_lock(&e->lock);
+   stream_t *stream = find_stream(e, id);
+   if (stream) {
+      stream->meter_probe = enabled;
+      if (!enabled) {
+         stream->meter_updated_us = 0;
+      }
+   }
+   g_mutex_unlock(&e->lock);
+   return stream != NULL;
+}
+
 bool rr_audio_engine_stream_voltage(rr_audio_engine_t *e,
                                     const char *id, unsigned channel,
                                     double *volts) {
@@ -1273,6 +1291,28 @@ static bool rr_audio_engine_push_pcm_capture(rr_audio_engine_t *e, const char *i
    /* No routed output: intentionally discard producer PCM, not an overrun.
     * Avoid filling a queue that nobody consumes or charging drop counters. */
    if (s && s->route == 'M') {
+      if (s->meter_probe && !s->finishing &&
+          (s->source_format.channels == 1 ||
+           s->source_format.channels == 2)) {
+         const size_t channels = s->source_format.channels;
+         if (s->source_format.format == RR_PCM_S16LE) {
+            const int16_t *samples = interleaved;
+            s->meter_last[0] = samples[(frames - 1) * channels];
+            s->meter_last[1] = channels == 2 ?
+               samples[(frames - 1) * channels + 1] : s->meter_last[0];
+            s->meter_updated_us = g_get_monotonic_time();
+         } else if (s->source_format.format == RR_PCM_F32LE) {
+            const float *samples = interleaved;
+            const float l = samples[(frames - 1) * channels];
+            const float r = channels == 2 ?
+               samples[(frames - 1) * channels + 1] : l;
+            s->meter_last[0] = isfinite(l) ?
+               CLAMP(l * 32768.f, -32768.f, 32767.f) : 0.f;
+            s->meter_last[1] = isfinite(r) ?
+               CLAMP(r * 32768.f, -32768.f, 32767.f) : 0.f;
+            s->meter_updated_us = g_get_monotonic_time();
+         }
+      }
       g_mutex_unlock(&e->lock);
       return false;
    }
