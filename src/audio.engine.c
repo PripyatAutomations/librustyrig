@@ -1015,9 +1015,13 @@ void rr_audio_engine_remove_stream(rr_audio_engine_t *e, const char *id) {
 
 /* The queue is in the immutable output-clock domain. All work here is performed by the PRODUCER, never inside tick() or the output callback. */
 static void enqueue_stereo(rr_audio_engine_t *e, stream_t *s, float l, float r) {
-   size_t max = 12u * e->block_frames;
+   /* Only explicitly network-buffered streams may queue beyond the
+    * ordinary 240ms limit. Keep one spare 20ms block above the highest
+    * adaptive prime threshold, so bursts can actually refill it. */
+   size_t max = (s->jitter_max_blocks > 12u ? 16u : 12u) *
+                e->block_frames;
 
-   if (s->count == max) {
+   if (s->count >= max) {
       s->head = (s->head + 1) % AUDIO_CAPACITY;
       s->count--;
       e->stats.overflow_samples++;
@@ -1194,7 +1198,9 @@ static void converter_reset(stream_t *s) {
 /* All ingress paths enforce the same discontinuity and queue accounting.
  * Called with the destination engine locked. */
 static size_t discard_source_burst(rr_audio_engine_t *e, stream_t *s, size_t frames) {
-   const size_t limit = 12u * ((size_t)s->source_format.sample_rate_hz / 50u);
+   const size_t limit =
+      (s->jitter_max_blocks > 12u ? 16u : 12u) *
+      ((size_t)s->source_format.sample_rate_hz / 50u);
    if (frames <= limit) {
       return 0;
    }
