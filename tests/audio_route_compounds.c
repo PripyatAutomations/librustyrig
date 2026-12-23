@@ -74,7 +74,7 @@ static void provisioned_rig_transport_test(void) {
    assert(rig->rtp_enabled && rig->state.remote_rx && rig->state.tx_playback);
    assert(!rig->state.capture_to_rx && !rig->state.playback_to_device);
    assert(!rig->state.serial_rx && !rig->state.capture_monitor);
-   assert(!rig->state.talkback_to_serial && !rig->state.talkback_to_codec);
+   assert(!rig->state.talkback_to_serial && rig->state.talkback_to_codec);
    for(unsigned i=0;i<RR_AUDIO_ROUTE_RIG_BLOCKS;i++) assert(rig->placed[i]);
    rr_audio_route_matrix_t matrix={0};
    assert(rr_audio_route_compile_matrix(&rig->state,&matrix));
@@ -82,12 +82,15 @@ static void provisioned_rig_transport_test(void) {
                                           RR_AUDIO_ROUTE_SINK_TRANSPORT));
    assert(rr_audio_route_matrix_connected(&matrix,RR_AUDIO_ROUTE_SOURCE_TRANSPORT,
                                           RR_AUDIO_ROUTE_SINK_PLAYBACK));
+   assert(rr_audio_route_matrix_connected(&matrix,RR_AUDIO_ROUTE_SOURCE_TRANSPORT,
+                                          RR_AUDIO_ROUTE_SINK_TRANSPORT));
    assert(!rr_audio_route_matrix_connected(&matrix,RR_AUDIO_ROUTE_SOURCE_CAPTURE,
                                            RR_AUDIO_ROUTE_SINK_PLAYBACK));
    char *snapshot=rr_audio_route_document_format(doc);
    assert(snapshot && rr_audio_route_document_parse(snapshot,decoded,NULL,0));
    assert(decoded->rig_count==1 && decoded->rigs[0].state.remote_rx &&
-          decoded->rigs[0].state.tx_playback);
+          decoded->rigs[0].state.tx_playback &&
+          decoded->rigs[0].state.talkback_to_codec);
    assert(decoded->capture_edge_count==0 && decoded->sink_edge_count==0);
    assert(rr_audio_route_document_provision_rig_on_page(decoded,uuid,"rig0",1,NULL));
    assert(decoded->rig_count==1);
