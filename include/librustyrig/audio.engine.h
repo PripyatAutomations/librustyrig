@@ -179,6 +179,13 @@ typedef struct {
    bool muted; /* Independent control gate; does not rewrite the routing. */
 } rr_audio_stream_status_t;
 bool rr_audio_engine_stream_status(rr_audio_engine_t *engine, const char *id, rr_audio_stream_status_t *status);
+/* Read-only voltage probe of the most recent source PCM sample, using a
+ * nominal virtual Eurorack scale: 16-bit full-scale = +/-10 V. No input
+ * gain, queue manipulation, or hidden route is performed. Only samples
+ * actually accepted by the engine are reported. */
+bool rr_audio_engine_stream_voltage(rr_audio_engine_t *engine,
+                                    const char *id, unsigned channel,
+                                    double *volts);
 
 /* Control-thread diagnostic snapshot of the worst-starved, explicitly
  * routed PCM producers during the current observation window.
