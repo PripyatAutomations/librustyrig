@@ -262,7 +262,27 @@ static void test_source_overflow_health(void) {
    assert(status.dropped_frames > 0);
    rr_audio_engine_free(e);
 }
+/* A room RX source with sustained 190ms delivery gaps must be able to
+ * adapt beyond the former 200ms limit without changing other streams. */
+static void test_extended_network_rx_jitter(void) {
+   rr_audio_engine_t *e = rr_audio_engine_new(NULL, NULL);
+   assert(e && rr_audio_engine_add_stream(e, "room.audio.test.rx"));
+   assert(rr_audio_engine_jitter_policy(e, "room.audio.test.rx", 2, 4, 15));
+   assert(!rr_audio_engine_jitter_policy(e, "room.audio.test.rx", 2, 4, 16));
+   stream_t *s = find_stream(e, "room.audio.test.rx");
+   assert(s && s->jitter_target_blocks == 4);
+   s->jitter_target_blocks = 14;
+   s->primed = s->ever_primed = true;
+   int16_t stereo[AUDIO_BLOCK * 2] = {0};
+   bool active = false;
+   test_tick(e, stereo, &active);
+   assert(!active && s->jitter_target_blocks == 15 && s->starved);
+   assert(rr_audio_engine_jitter_target_ms(e, "room.audio.test.rx") == 300);
+   rr_audio_engine_free(e);
+}
+
 int main(void) {
+   test_extended_network_rx_jitter();
    test_source_overflow_health();
    test_queue_watermarks();
    test_chat_mix_wiring();
@@ -461,7 +481,8 @@ int main(void) {
    test_tick(engine, stereo, &active);
    assert(stereo[200] == 0 && stereo[201] == 1000);
    rr_audio_engine_free(engine);
-   /* Opt-in 48 kHz clock: output is 960 stereo frames per 20 ms, source queues retain an 80 ms prebuffer and 240 ms maximum. */
+   /* Opt-in 48 kHz clock: output is 960 stereo frames per 20 ms, with
+    * an 80 ms default prebuffer and room RX capacity for up to 300ms. */
    engine = rr_audio_engine_new_rate(48000, NULL, NULL);
    assert(engine && rr_audio_engine_sample_rate(engine) == 48000);
    rr_pcm_stream_format_t wide_native = {48000, 1, RR_PCM_S16LE};
@@ -493,13 +514,13 @@ int main(void) {
    assert(rr_audio_engine_stream_status(engine, "wide", &wide_status));
    assert(!wide_status.resampling && wide_status.queued_frames > 0);
 
-   /* Excess producer PCM is capped at 240 ms, reported per stream. */
+   /* Excess producer PCM remains bounded and is reported per stream. */
    for (unsigned n = 0; n < 3; n++) {
       assert(rr_audio_engine_push(engine, "wide", wide_pcm, 4800));
    }
 
    assert(rr_audio_engine_stream_status(engine, "wide", &wide_status));
-   assert(wide_status.dropped_frames > 0 && wide_status.queued_frames <= 11520);
+   assert(wide_status.dropped_frames > 0 && wide_status.queued_frames <= AUDIO_CAPACITY);
    rr_audio_engine_free(engine);
    /* Modem TX is always 16 kHz mono S16LE. Both direct rig.sink and
     * tx.mix patches use this single encoder bus; its source must convert
