@@ -2090,6 +2090,11 @@ bool rr_audio_route_document_provision_rig_on_page(rr_audio_route_document_t *do
        * capture/sink edges in the same revisioned graph. */
       rig->state.remote_rx = true;
       rig->state.tx_playback = true;
+      /* Default rig talkback is audible to all RX subscribers. This is an
+       * explicit, visible TX transport -> RX encoder cable in the saved
+       * graph, not an implicit loopback. Operators may remove the cable;
+       * individual listeners can separately mute their own talkback. */
+      rig->state.talkback_to_codec = true;
       for (unsigned i = 0; i < RR_AUDIO_ROUTE_RIG_BLOCKS && ok; i++) {
          char block_id[128];
          int written = g_snprintf(block_id, sizeof(block_id), "%s.%s", alias, slots[i].name);
