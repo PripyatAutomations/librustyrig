@@ -210,7 +210,11 @@ static bool fwdsp_spawn_permitted(const struct fwdsp_subproc *sp) {
    } else if (sp->role == FWDSP_ROLE_PROCESSOR) {
       snprintf(key, sizeof(key), "processor:%s", sp->processor_name);
    } else {
-      snprintf(key, sizeof(key), "codec:%.4s:%c", sp->pl_id, sp->is_tx ? 'T' : 'R');
+      /* Distinct room/transport workers must not consume each other's
+       * restart budget. Keep the identity stable across slot recycling. */
+      snprintf(key, sizeof(key), "codec:%.4s:%c:%s", sp->pl_id,
+               sp->is_tx ? 'T' : 'R',
+               sp->channel_uuid[0] ? sp->channel_uuid : "(shared)");
    }
    uint64_t current = mono_us();
    struct fwdsp_spawn_guard *guard = NULL, *oldest = &spawn_guards[0];
@@ -1758,6 +1762,26 @@ bool fwdsp_spawn(struct fwdsp_subproc *sp) {
       return false;
    }
 
+   /* A missing worker executable is configuration trouble, not a crash
+    * loop. Report it before consuming the restart budget. */
+   char *worker_path = fwdsp_configured_path();
+#ifdef _WIN32
+   const gboolean worker_available = worker_path &&
+      g_file_test(worker_path, G_FILE_TEST_EXISTS);
+#else
+   const gboolean worker_available = worker_path &&
+      g_file_test(worker_path, G_FILE_TEST_IS_EXECUTABLE);
+#endif
+   if (!worker_available) {
+      Log(LOG_WARN, "fwdsp",
+          "Cannot start %.4s.%s worker: executable %s is missing or not "
+          "executable. Set [fwdsp] path to the installed fwdsp binary.",
+          sp->pl_id, sp->is_tx ? "tx" : "rx",
+          worker_path && *worker_path ? worker_path : "(unset)");
+      free(worker_path);
+      return false;
+   }
+   free(worker_path);
    if (!fwdsp_spawn_permitted(sp)) {
       return false;
    }
@@ -1890,6 +1914,12 @@ bool fwdsp_spawn(struct fwdsp_subproc *sp) {
    bool started = subproc_spawn_fds_profile(&sp->process, fwdsp_path, args, mappings, sp->io_type == FW_IO_STDIO ? 4 : 0, close_fds, 8, profile);
 
    if (!started) {
+      const int spawn_errno = errno;
+      Log(LOG_WARN, "fwdsp",
+          "Could not launch fwdsp worker %.4s.%s from %s: %s. "
+          "Check executable permissions and the configured process profile.",
+          sp->pl_id, sp->is_tx ? "tx" : "rx", fwdsp_path,
+          spawn_errno ? g_strerror(spawn_errno) : "subprocess startup failed");
       free(fwdsp_path);
       goto failed;
    }
