@@ -2065,6 +2065,21 @@ bool fwdsp_write_samples(const char codec_id[5], bool is_tx, const void *data, s
    return true;
 }
 
+/* Called only from the manager/core context. The duplicate can be safely
+ * handed to an encoder writer thread without touching shared subprocess
+ * registry links or GStreamer control state there. */
+int fwdsp_codec_dup_input(const char codec_id[5], bool is_tx, const char *identity) {
+   if (!codec_id || strlen(codec_id) != 4 || !identity || !*identity) {
+      return -1;
+   }
+   struct fwdsp_subproc *sp = fwdsp_find_channel_instance(codec_id, is_tx, identity);
+   if (!sp || sp->role != FWDSP_ROLE_CODEC || sp->process.pid <= 0 ||
+       sp->fw_stdin < 0 || sp->destroying) {
+      return -1;
+   }
+   return dup(sp->fw_stdin);
+}
+
 bool fwdsp_write_channel_samples(const char codec_id[5], bool is_tx, const char *channel_uuid, const void *data, size_t len) {
    if (!codec_id || strlen(codec_id) != 4 || !channel_uuid || !*channel_uuid || !data || len == 0 || len > FWDSP_MAX_FRAME_SIZE) {
       return false;
