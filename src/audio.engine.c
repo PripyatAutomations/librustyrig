@@ -120,7 +120,7 @@ bool rr_audio_channels_capture_lane_s16(int16_t *output, const int16_t *stereo, 
 #define AUDIO_BLOCK 320u
 #define AUDIO_MAX_RATE 48000u
 #define AUDIO_MAX_BLOCK (AUDIO_MAX_RATE / 50u)
-#define AUDIO_CAPACITY 12000u /* 240ms at 48k, stereo interleaved */
+#define AUDIO_CAPACITY 16000u /* 333ms at 48k; >=300ms for bursty RX jitter */
 #define PCM_FIR_TAPS 32u
 #define PCM_FIR_PHASES 256u
 #define PCM_HISTORY 64u
@@ -141,9 +141,10 @@ typedef struct {
    float history[PCM_HISTORY * 2];
 } pcm_fanout_state_t;
 static GPrivate pcm_fanout_tls = G_PRIVATE_INIT(g_free);
-/* Buffer 80 ms before startup/recovery, with a 240 ms queue ceiling. This absorbs bursty decoder output without depending on GTK scheduling. */
-/* Allow up to 240 ms of bursty decoded PCM before dropping the oldest samples. The fixed 160 ms ceiling was discarding bursts that arrived shortly after
- * underflow, forcing unnecessary further rebuffering. */
+/* The 320+ms queue ceiling permits network-only jitter targets up to 300ms.
+ * Normal hardware and finite PCM still start at 80ms, and adaptive room
+ * RX delay grows only after actual underrun. Never conceal a missing
+ * graph route or use this buffer on a TX mixer. */
 #define AUDIO_FADE_IN 64u
 typedef struct {
    rr_audio_osc_config_t config;
@@ -718,7 +719,7 @@ bool rr_audio_engine_jitter_policy(rr_audio_engine_t *e, const char *id,
                                   unsigned min_blocks, unsigned initial_blocks,
                                   unsigned max_blocks) {
    if (!e || !id || min_blocks < 2 || initial_blocks < min_blocks ||
-       max_blocks < initial_blocks || max_blocks > 10) {
+       max_blocks < initial_blocks || max_blocks > 15) {
       return false;
    }
    g_mutex_lock(&e->lock);
