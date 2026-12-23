@@ -160,6 +160,9 @@ extern bool fwdsp_write_samples(const char codec_id[5], bool is_tx, const void *
 // Write framed payload to the instance bound to a specific media channel.
 // Returns true when all bytes are accepted by the child pipe.
 extern bool fwdsp_write_channel_samples(const char codec_id[5], bool is_tx, const char *channel_uuid, const void *data, size_t len);
+/* Duplicate a codec IPC input on the manager/core thread. The caller may
+ * write framed PCM on a worker without touching manager process state. */
+extern int fwdsp_codec_dup_input(const char codec_id[5], bool is_tx, const char *identity);
 // Receive the decoded PCM tap from one active RX decoder.
 extern bool fwdsp_codec_set_pcm_callback(const char codec_id[5], const char *channel_uuid, fwdsp_processor_output_cb output_cb, void *user_data);
 extern bool fwdsp_cmd_setvol(const char codec_id[5], bool is_tx, int percent);
