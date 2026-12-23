@@ -291,7 +291,34 @@ static void test_extended_network_rx_jitter(void) {
    rr_audio_engine_free(e);
 }
 
+/* Voltmeter probing must never activate a speaker/mixer route. The
+ * last sample maps signed full-scale to virtual +/-10V. */
+static void test_pcm_voltage_probe(void) {
+   rr_audio_engine_t *e = rr_audio_engine_new(NULL, NULL);
+   assert(e && rr_audio_engine_add_stream(e, "probe.audio"));
+   double volts = 0.;
+   assert(!rr_audio_engine_stream_voltage(e, "probe.audio", 0, &volts));
+   assert(rr_audio_engine_stream_probe(e, "probe.audio", true));
+   int16_t samples[320] = {0};
+   samples[319] = INT16_MIN;
+   /* The input remains mixer-muted: the probe is its only consumer. */
+   assert(!rr_audio_engine_push_pcm(e, "probe.audio", samples, 320));
+   assert(rr_audio_engine_stream_voltage(e, "probe.audio", 0, &volts));
+   assert(volts <= -9.99 && volts >= -10.01);
+   rr_audio_stream_status_t status = {0};
+   assert(rr_audio_engine_stream_status(e, "probe.audio", &status));
+   assert(status.route == 'M' && status.queued_frames == 0);
+   samples[319] = INT16_MAX;
+   assert(!rr_audio_engine_push_pcm(e, "probe.audio", samples, 320));
+   assert(rr_audio_engine_stream_voltage(e, "probe.audio", 1, &volts));
+   assert(volts > 9.99 && volts <= 10.);
+   assert(rr_audio_engine_stream_probe(e, "probe.audio", false));
+   assert(!rr_audio_engine_stream_voltage(e, "probe.audio", 0, &volts));
+   rr_audio_engine_free(e);
+}
+
 int main(void) {
+   test_pcm_voltage_probe();
    test_extended_network_rx_jitter();
    test_source_overflow_health();
    test_queue_watermarks();
