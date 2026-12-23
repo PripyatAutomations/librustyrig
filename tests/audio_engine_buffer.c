@@ -278,6 +278,16 @@ static void test_extended_network_rx_jitter(void) {
    test_tick(e, stereo, &active);
    assert(!active && s->jitter_target_blocks == 15 && s->starved);
    assert(rr_audio_engine_jitter_target_ms(e, "room.audio.test.rx") == 300);
+   /* The 300ms recovery prefill must be physically possible; previously
+    * enqueue_stereo dropped samples at 240ms despite the larger target. */
+   int16_t burst[4800] = {0};
+   assert(rr_audio_engine_route(e, "room.audio.test.rx", 'L'));
+   assert(rr_audio_engine_push_pcm(e, "room.audio.test.rx",
+                                   burst, G_N_ELEMENTS(burst)));
+   rr_audio_stream_status_t state = {0};
+   assert(rr_audio_engine_stream_status(e, "room.audio.test.rx", &state));
+   assert(state.queued_frames == G_N_ELEMENTS(burst));
+   assert(state.dropped_frames == 0);
    rr_audio_engine_free(e);
 }
 
