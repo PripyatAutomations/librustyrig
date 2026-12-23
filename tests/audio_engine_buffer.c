@@ -269,6 +269,7 @@ static void test_extended_network_rx_jitter(void) {
    assert(e && rr_audio_engine_add_stream(e, "room.audio.test.rx"));
    assert(rr_audio_engine_jitter_policy(e, "room.audio.test.rx", 2, 4, 15));
    assert(!rr_audio_engine_jitter_policy(e, "room.audio.test.rx", 2, 4, 16));
+   assert(rr_audio_engine_route(e, "room.audio.test.rx", 'L'));
    stream_t *s = find_stream(e, "room.audio.test.rx");
    assert(s && s->jitter_target_blocks == 4);
    s->jitter_target_blocks = 14;
@@ -281,7 +282,6 @@ static void test_extended_network_rx_jitter(void) {
    /* The 300ms recovery prefill must be physically possible; previously
     * enqueue_stereo dropped samples at 240ms despite the larger target. */
    int16_t burst[4800] = {0};
-   assert(rr_audio_engine_route(e, "room.audio.test.rx", 'L'));
    assert(rr_audio_engine_push_pcm(e, "room.audio.test.rx",
                                    burst, G_N_ELEMENTS(burst)));
    rr_audio_stream_status_t state = {0};
