@@ -160,6 +160,10 @@ typedef struct stream {
    float history[PCM_HISTORY * 2];      /* producer-side resampler source history */
    float *fir;                          /* 256 phases x 32 taps, allocated on registration */
    uint64_t received;
+   /* Most recent accepted source sample before resampling or gains.
+    * A voltmeter is a read-only graph probe; it never consumes PCM. */
+   float meter_last[2];
+   gint64 meter_updated_us;
    uint64_t dropped_frames, starvation_events;
    /* Accumulate per-source health independently of the 10s engine totals.
     * Only the control thread reads/resets these; the mixer lock protects
@@ -814,6 +818,26 @@ bool rr_audio_engine_stream_format(rr_audio_engine_t *e, const char *id, rr_pcm_
    return s != NULL;
 }
 
+bool rr_audio_engine_stream_voltage(rr_audio_engine_t *e,
+                                    const char *id, unsigned channel,
+                                    double *volts) {
+   if (!e || !id || !*id || !volts || channel > 1) {
+      return false;
+   }
+   g_mutex_lock(&e->lock);
+   stream_t *stream = find_stream(e, id);
+   const gint64 at = g_get_monotonic_time();
+   const bool valid = stream && stream->meter_updated_us &&
+      at >= stream->meter_updated_us &&
+      at - stream->meter_updated_us < 500 * 1000;
+   if (valid) {
+      *volts = CLAMP((double)stream->meter_last[channel] * 10. / 32768.,
+                     -10., 10.);
+   }
+   g_mutex_unlock(&e->lock);
+   return valid;
+}
+
 bool rr_audio_engine_stream_status(rr_audio_engine_t *e, const char *id, rr_audio_stream_status_t *status) {
    if (!e || !id || !status) {
       return false;
@@ -1298,6 +1322,11 @@ static bool rr_audio_engine_push_pcm_capture(rr_audio_engine_t *e, const char *i
          converter_feed(e, s, l, r);
       } else {
          enqueue_stereo(e, s, l, r);
+      }
+      if (i + 1 == frames) {
+         s->meter_last[0] = l;
+         s->meter_last[1] = r;
+         s->meter_updated_us = g_get_monotonic_time();
       }
    }
 
