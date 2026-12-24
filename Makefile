@@ -227,7 +227,7 @@ test-midi: $(LIB)
 		-fPIC -shared -o build/rrmidi-test.so tests/midi_mock.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -Wall -Wextra -Werror \
 		-Iinclude $(GRAPH_CFLAGS) -o build/test-midi tests/midi.c \
-		-L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS)
+		-L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
 	./build/test-midi ./build/rrmidi-test.so
 
 .PHONY: test-worker
@@ -283,6 +283,7 @@ endif
 	install -Dm755 tools/mapdata-import.py "$(DESTDIR)$(PREFIX)/lib/rustyrig/mapdata-import"
 
 clean:
+	$(MAKE) -C midi clean
 	rm -rf build librustyrig.so librustyrig.so.1 librustyrig.dylib librustyrig.1.dylib libfwdspmgr.0.dylib libfwdspmgr.dylib libfwdspmgr.so libfwdspmgr.so.0 fwdsp-worker librustyrig.dll librustyrig.dll.a libfwdspmgr.dll libfwdspmgr.dll.a fwdsp.exe
 
 world: all
