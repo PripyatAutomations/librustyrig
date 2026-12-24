@@ -298,6 +298,24 @@ size_t rr_audio_gr_block_foreach(rr_audio_gr_block_visit_fn visit,void *user) {
       for(guint i=0;paths[i];i++) grc_registry_walk(paths[i],0,&scan);
       g_strfreev(paths);
    }
+   /* GRC also discovers out-of-tree blocks in its per-user block
+    * directory and in alternate installation prefixes. Keep the same
+    * first-wins deduplication as the standard system inventories. */
+   char *user_grc=g_build_filename(g_get_user_config_dir(),"gnuradio","grc","blocks",NULL);
+   grc_registry_walk(user_grc,0,&scan);
+   g_free(user_grc);
+   char *legacy_grc=g_build_filename(g_get_home_dir(),".grc_gnuradio",NULL);
+   grc_registry_walk(legacy_grc,0,&scan);
+   g_free(legacy_grc);
+   const char *const prefix_vars[]={"CONDA_PREFIX","VIRTUAL_ENV",NULL};
+   for(guint i=0;prefix_vars[i] && !scan.stopped;i++) {
+      const char *prefix=g_getenv(prefix_vars[i]);
+      if(prefix && *prefix) {
+         char *path=g_build_filename(prefix,"share","gnuradio","grc","blocks",NULL);
+         grc_registry_walk(path,0,&scan);
+         g_free(path);
+      }
+   }
    const char *const roots[]={
       g_get_user_data_dir(),"/usr/local/share","/usr/share",NULL
    };
