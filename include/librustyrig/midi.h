@@ -103,6 +103,9 @@ typedef const rr_midi_backend_t *(*rr_midi_backend_entry_fn)(void);
 typedef struct rr_midi_host rr_midi_host_t;
 rr_midi_host_t *rr_midi_host_load(const char *module_path,
                                  char *error, size_t error_size);
+/* Resolve the installed optional platform module; no shell commands,
+ * host-specific application code or SSH configuration required. */
+rr_midi_host_t *rr_midi_host_load_installed(char *error, size_t error_size);
 const char *rr_midi_host_platform(const rr_midi_host_t *);
 size_t rr_midi_host_enumerate(rr_midi_host_t *, rr_midi_device_t *, size_t);
 bool rr_midi_host_open_input(rr_midi_host_t *, const char *,
