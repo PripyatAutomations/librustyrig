@@ -85,22 +85,37 @@ bool rr_midi_gate(const rr_midi_event_t *e) {
    return rr_midi_voltage(e) >= 5.;
 }
 
-bool rr_midi_source_id(const rr_midi_event_t *e, char *out, size_t size) {
+static bool midi_alias_valid(const char *alias) {
+   if (!alias || !*alias || strlen(alias) > 24u) {
+      return false;
+   }
+   for (const unsigned char *p = (const unsigned char *)alias; *p; p++) {
+      if (!(g_ascii_isalnum(*p) || *p == '_' || *p == '-')) {
+         return false;
+      }
+   }
+   return true;
+}
+
+bool rr_midi_source_id_named(const rr_midi_event_t *e, const char *alias,
+                             char *out, size_t size) {
    if (!out || !size) {
       return false;
    }
    out[0] = 0;
    if (!e || !e->device[0] ||
        !memchr(e->device, 0, sizeof(e->device)) ||
-       e->channel >= 16) {
+       e->channel >= 16 ||
+       (alias && *alias && !midi_alias_valid(alias))) {
       return false;
    }
-   /* No reliance on platform-specific transient port indices in graph
-    * syntax. The backend supplies an opaque source identity, and the host
-    * stores the explicitly selected mapping to it. */
    uint32_t hash = UINT32_C(2166136261);
-   for (const unsigned char *p = (const unsigned char *)e->device; *p; p++) {
-      hash = (hash ^ *p) * UINT32_C(16777619);
+   if (!alias || !*alias) {
+      /* Unbound devices get a temporary source identity; a saved graph
+       * uses a stable, user-selected logical controller alias instead. */
+      for (const unsigned char *p = (const unsigned char *)e->device; *p; p++) {
+         hash = (hash ^ *p) * UINT32_C(16777619);
+      }
    }
    const char *kind = NULL;
    switch (e->kind) {
@@ -113,10 +128,19 @@ bool rr_midi_source_id(const rr_midi_event_t *e, char *out, size_t size) {
       case RR_MIDI_PITCH_BEND: kind = "bend"; break;
       default: return false;
    }
-   const int length = snprintf(out, size, "midi.%08x.ch%u.%s%03u",
-                               hash, (unsigned)e->channel + 1u,
-                               kind, (unsigned)e->number);
+   const int length = alias && *alias ?
+      snprintf(out, size, "midi.%s.ch%u.%s%03u",
+               alias, (unsigned)e->channel + 1u,
+               kind, (unsigned)e->number) :
+      snprintf(out, size, "midi.%08x.ch%u.%s%03u",
+               hash, (unsigned)e->channel + 1u,
+               kind, (unsigned)e->number);
    return length > 0 && (size_t)length < size;
+}
+
+bool rr_midi_source_id(const rr_midi_event_t *event,
+                       char *out, size_t size) {
+   return rr_midi_source_id_named(event, NULL, out, size);
 }
 
 size_t rr_midi_feed(rr_midi_stream_t *stream, const char *device,
