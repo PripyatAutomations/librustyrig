@@ -49,6 +49,10 @@ bool rr_midi_decode_short(const char *device, uint8_t status, uint8_t data1,
 double rr_midi_voltage(const rr_midi_event_t *event); /* unipolar 0..10V */
 bool rr_midi_gate(const rr_midi_event_t *event); /* 0/10V gate */
 bool rr_midi_source_id(const rr_midi_event_t *event, char *out, size_t size);
+/* A user-selected alias ("desk", "keys") is a stable graph block ID even
+ * when ALSA/WinMM transient device indices change on reconnect. */
+bool rr_midi_source_id_named(const rr_midi_event_t *event,
+                             const char *alias, char *out, size_t size);
 /* Serialized byte stream, including running status and realtime bytes. */
 typedef struct {
    uint8_t status, data1, have;
@@ -68,6 +72,10 @@ typedef void (*rr_midi_control_fn)(const char *source, bool valid,
 typedef struct rr_midi_control_bank rr_midi_control_bank_t;
 rr_midi_control_bank_t *rr_midi_control_bank_new(
    rr_midi_control_fn notify, void *user);
+/* Bind a physical device to a stable user-facing graph name before
+ * processing events. Reject duplicate aliases and active-device renames. */
+bool rr_midi_control_bank_alias(rr_midi_control_bank_t *bank,
+                                const char *device, const char *alias);
 void rr_midi_control_bank_event(rr_midi_control_bank_t *bank,
                                 const rr_midi_event_t *event);
 void rr_midi_control_bank_disconnect(rr_midi_control_bank_t *bank,
