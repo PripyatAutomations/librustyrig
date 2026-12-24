@@ -1,5 +1,13 @@
 librustyrig (1.1.7) testing; urgency=medium
 
+  * Add portable versioned MIDI-1 input API in librustyrig, and optional
+    ALSA Sequencer, CoreMIDI and Windows WinMM modules using the same
+    normalized CV/gate event contract for client and server hosts.
+  * Separate Linux rustyrig-midi package with controller discovery tool,
+    persistent logical controller aliases and fail-closed unplug handling.
+    Add mock hardware-free parser and module-loader regression tests.
+    Host graph adapters and MIDI Learn UI remain follow-up integration.
+
   * Provide host-local GStreamer ALWAYS/REQUEST audio pad-template discovery
     and static GNU Radio GRC YAML IQ/real stream pin enumeration in C.
     Keep the shared graph model and generator free of hidden conversions.
