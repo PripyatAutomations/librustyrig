@@ -58,6 +58,22 @@ size_t rr_midi_feed(rr_midi_stream_t *stream, const char *device,
                     const uint8_t *bytes, size_t length,
                     rr_midi_event_fn callback, void *user);
 
+/* Host-agnostic control adapter. Every event creates/updates a named CV
+ * source (0..10 V), with a Boolean gate derived from the SAME event.
+ * Disconnect invalidates all that device's controls, including held notes
+ * and buttons. Hosts attach only explicitly wired outputs to their graph.
+ * The notify callback may run on a MIDI backend thread. */
+typedef void (*rr_midi_control_fn)(const char *source, bool valid,
+                                   double volts, bool gate, void *user);
+typedef struct rr_midi_control_bank rr_midi_control_bank_t;
+rr_midi_control_bank_t *rr_midi_control_bank_new(
+   rr_midi_control_fn notify, void *user);
+void rr_midi_control_bank_event(rr_midi_control_bank_t *bank,
+                                const rr_midi_event_t *event);
+void rr_midi_control_bank_disconnect(rr_midi_control_bank_t *bank,
+                                     const char *device);
+void rr_midi_control_bank_free(rr_midi_control_bank_t *bank);
+
 /* Optional module: the host loads a backend with rr_midi_host_load().
  * API size/version permit future MIDI 2.0 or bidirectional extensions. */
 typedef struct {
