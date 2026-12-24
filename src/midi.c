@@ -367,6 +367,76 @@ rr_midi_host_t *rr_midi_host_load(const char *path,
    return host;
 }
 
+/* Use the optional installed backend without a site administrator
+ * setting module paths on each host. Search bounded standard locations,
+ * including Debian multiarch library directories and Homebrew prefixes.
+ * The caller still chooses which hardware port to open. */
+rr_midi_host_t *rr_midi_host_load_installed(char *error, size_t capacity) {
+#ifdef _WIN32
+   const char *filename = "rrmidi-winmm.dll";
+#elif defined(__APPLE__)
+   const char *filename = "rrmidi-coremidi.dylib";
+#else
+   const char *filename = "rrmidi-alsa.so";
+#endif
+   const char *override = g_getenv("RR_MIDI_MODULE");
+   if (override && *override) {
+      return rr_midi_host_load(override, error, capacity);
+   }
+   const char *roots[] = {
+      "/usr/lib", "/usr/local/lib", "/opt/homebrew/lib",
+      "/opt/local/lib", NULL
+   };
+   /* On Windows, the optional DLL is installed alongside the client/server
+    * executable and resolved by the system module loader. */
+   rr_midi_host_t *host = rr_midi_host_load(filename, NULL, 0);
+   if (host) {
+      return host;
+   }
+   for (unsigned i = 0; roots[i]; i++) {
+      char *path = g_build_filename(
+         roots[i], "rustyrig", "modules", "midi", filename, NULL);
+      if (g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
+         host = rr_midi_host_load(path, error, capacity);
+      }
+      g_free(path);
+      if (host) {
+         return host;
+      }
+      GDir *root = g_dir_open(roots[i], 0, NULL);
+      if (!root) {
+         continue;
+      }
+      const char *entry;
+      unsigned examined = 0;
+      while ((entry = g_dir_read_name(root)) && examined++ < 2048u) {
+         if (!strchr(entry, '-') && !strstr(entry, "linux")) {
+            continue;
+         }
+         path = g_build_filename(roots[i], entry, "rustyrig",
+                                 "modules", "midi", filename, NULL);
+         if (g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
+            host = rr_midi_host_load(path, error, capacity);
+         }
+         g_free(path);
+         if (host) {
+            break;
+         }
+      }
+      g_dir_close(root);
+      if (host) {
+         return host;
+      }
+   }
+   if (error && capacity) {
+      g_snprintf(error, capacity,
+         "Optional %s backend not installed or cannot load. "
+         "Install rustyrig-midi on Linux, then refresh devices.",
+         filename);
+   }
+   return NULL;
+}
+
 const char *rr_midi_host_platform(const rr_midi_host_t *host) {
    return host && host->backend ? host->backend->platform : NULL;
 }
