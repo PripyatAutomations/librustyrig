@@ -149,6 +149,16 @@ typedef struct {
 void rr_audio_graph_pcm_account(const char *id, gboolean output, guint64 frames);
 void rr_audio_graph_pcm_account_reset(const char *id);
 void rr_audio_graph_pcm_account_snapshot(rr_ag_view_node_t *node, const char *id);
+/* Compact runtime-only observations, newest first, for remote monitoring.
+ * Device keys use a SHA-256-derived namespace, not truncated URI text. */
+typedef struct {
+   char id[64];
+   gboolean input_known, output_known;
+   guint64 input_frames, output_frames;
+   gint64 observed_us;
+} rr_ag_pcm_observation_t;
+guint rr_audio_graph_pcm_account_list(rr_ag_pcm_observation_t *out, guint capacity);
+void rr_audio_graph_pcm_device_key(const char *device, char key[64]);
 /* Stable textual PCM pin identity. The graph stores a channel mask and
  * direction, never a fictitious stereo wire. Display captions may simply
  * say AUDIO; scripts and other frontends use e.g. local.mix.rx.lq/input.left.
