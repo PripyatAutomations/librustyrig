@@ -1,0 +1,101 @@
+# Portable MIDI backend (ABI v1)
+
+MIDI control is a **host-neutral optional extension** of librustyrig.
+Both rrclient and rrserver use `<librustyrig/midi.h>` without linking an
+OS-specific MIDI API into their core.
+
+## Architecture
+
+```text
+              explicit user-selected MIDI device
+                     |       |       |
+      Linux ALSA Seq   macOS CoreMIDI   Windows WinMM
+                     \       |       /
+                  rr_midi_backend_v1()
+                            |
+         librustyrig: MIDI 1 stream parser / event contract
+                            |
+             stable user alias + control bank
+                    |                 |
+              0..10 V CV         Boolean gate
+                    \                 /
+                host control reactor
+                          |
+               explicit graph pins/wires
+```
+
+The core compiles without libasound, CoreMIDI or WinMM. Each native backend
+is a separately installed shared module with a versioned function table.
+Windows uses the established WinMM MIDI-1 input API; moving to Windows
+MIDI Services or MIDI 2.0 need not change host graph or control code.
+macOS uses CoreMIDI. Linux uses ALSA Sequencer; ordinary USB class-compliant
+MIDI devices appear through ALSA, not direct USB/libusb access.
+
+On Linux:
+
+```sh
+sudo apt install rustyrig-midi
+rrmidi-monitor list
+rrmidi-monitor watch alsa:CLIENT:PORT desk
+```
+
+Run `make midi-module`, `make install-midi` to build/install separately
+from `make all`. `make test-midi` uses a mock MIDI provider and **no
+hardware, ALSA SDK, GUI, radio, network or PTT**. The monitor accepts
+`RR_MIDI_MODULE=/path/to/backend.so` for development or non-default layouts.
+
+## Host contract
+
+1. Call `rr_midi_host_load(path,...)` with an **explicit backend path**.
+   Neither the core nor the MIDI library silently selects a device or route.
+2. List MIDI inputs with `rr_midi_host_enumerate()`.
+3. Assign a user-facing logical alias such as `desk` or `keys` with
+   `rr_midi_control_bank_alias()`. This keeps saved graph names stable
+   when ALSA/WinMM port indices change.
+4. Open the selected device with `rr_midi_host_open_input()`. Its event
+   callback calls `rr_midi_control_bank_event()`. On `present=false`,
+   call `rr_midi_control_bank_disconnect()` to invalidate all device
+   sources immediately, including held buttons and notes.
+5. The control bank publishes named sources, e.g.
+   `midi.desk.ch1.cc007`, `midi.keys.ch2.note060`,
+   `midi.keys.ch1.bend000`. Values use 0..10 V CV; gate is 0/10 V
+   based on the same message. Note On with velocity zero is Note Off.
+6. Backend callbacks may run on OS MIDI threads. **Queue** control
+   updates onto the chosen host's control domain, then apply them through
+   explicitly wired graph ports. Never call the graph editor, a media
+   worker, PTT authorization, CAT, or the UI directly from MIDI callbacks.
+7. Close the device and unload the backend **before** freeing the control
+   bank. The bank serializes updates and disconnect invalidation, and its
+   callback must not re-enter the bank.
+
+Current ABI supports MIDI 1 channel voice messages: CC, notes, velocity,
+poly/channel pressure, program changes and 14-bit pitch bend. Normalization
+for pitch bend is unipolar 0..10 V (5 V center); the consuming graph may
+map that to bipolar modulation. SysEx, transport clock, MIDI output/LED
+feedback, motorized surfaces, MIDI 2.0 UMP, synthesizer audio, and remote
+forwarding are deliberately outside v1.
+
+## Permissions and graph safety
+
+Device-specific source IDs are discovery/runtime identities: the backend
+may renumber them on reconnect. Saved graph cables should refer to the
+**logical alias**, not the backend ID. Opening a device does not create
+wires, transmit audio or change RF controls. The owning host chooses
+which explicitly wired inputs may consume MIDI CV. Server PTT policy
+and any real-world transmitter interlocks remain authoritative.
+
+A MIDI controller disconnect invalidates all corresponding graph-source
+values; no held 10 V gate is retained. No raw MIDI is forwarded over a
+RustyRig connection by this module.
+
+## Integration status
+
+**Implemented in this package:** portable header, parser, CV/control bank,
+versioned loader, three native input adapters, a USB-device monitor, a
+standalone mock-provider regression, and the optional Debian package.
+
+**Still required for full editing/UI use:** rrclient and rrserver graph
+adapters that expose named MIDI sources as actual editable blocks, MIDI
+Learn UI and persisted logical-device bindings, and a numeric CV executor
+for existing Boolean-only control paths. Those integrations must consume
+this ABI instead of adding platform-dependent MIDI handling to either host.
