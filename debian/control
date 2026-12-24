@@ -21,6 +21,15 @@ Replaces: rustyrig-fwdsp (<< 1.1.0~split3), rustyrig-fwdsp-dev (<< 1.1.0~split3)
 Description: RustyRig native application development SDK
  Public headers and pkg-config metadata for the common RustyRig library.
 
+Package: rustyrig-midi
+Architecture: linux-any
+Section: sound
+Depends: librustyrig1 (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Enhances: rustyrig-client, rustyrig-server
+Description: Optional host-neutral USB MIDI control backend for RustyRig
+ ALSA Sequencer MIDI input provider with a common event/CV interface used
+ by RustyRig clients and servers. It is not required by either core.
+
 Package: rustyrig-common
 Architecture: all
 Depends: adduser, acl, debconf, ${misc:Depends}
