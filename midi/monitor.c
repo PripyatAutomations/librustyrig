@@ -28,7 +28,9 @@ static void midi_received(const rr_midi_event_t *event, void *user) {
 static void midi_presence(const char *device, bool present, void *user) {
    fprintf(stderr, "MIDI %s: %s\n", present ? "connected" : "disconnected",
            device);
-   if (!present) {
+   if (present) {
+      rr_midi_control_bank_connect(user, device);
+   } else {
       rr_midi_control_bank_disconnect(user, device);
    }
 }
