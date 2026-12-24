@@ -5,6 +5,7 @@
  * control-reactor thread. No backend issues PTT, CAT or audio commands. */
 #include <librustyrig/midi.h>
 #include <errno.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,6 +15,7 @@
 #include <mmsystem.h>
 typedef struct {
    HMIDIIN handle;
+   atomic_bool disconnected;
    char id[RR_MIDI_DEVICE_ID_MAX];
    rr_midi_event_fn event;
    rr_midi_present_fn present;
@@ -26,7 +28,14 @@ static void CALLBACK midi_receive(HMIDIIN handle, UINT message,
    (void)handle;
    (void)param2;
    midi_input_t *input = (midi_input_t *)instance;
-   if (message == MIM_DATA || message == MIM_MOREDATA) {
+   if (message == MIM_CLOSE) {
+      if (!atomic_exchange(&input->disconnected, true) && input->present) {
+         input->present(input->id, false, input->user);
+      }
+      return;
+   }
+   if (!atomic_load(&input->disconnected) &&
+       (message == MIM_DATA || message == MIM_MOREDATA)) {
       const DWORD value = (DWORD)param1;
       rr_midi_event_t e;
       if (rr_midi_decode_short(input->id, (uint8_t)value,
@@ -94,7 +103,7 @@ static void midi_close(void *opaque) {
    midiInStop(input->handle);
    midiInReset(input->handle);
    midiInClose(input->handle);
-   if (input->present) {
+   if (!atomic_exchange(&input->disconnected, true) && input->present) {
       input->present(input->id, false, input->user);
    }
    free(input);
@@ -113,12 +122,12 @@ typedef struct {
    rr_midi_event_fn event;
    rr_midi_present_fn present;
    void *user;
-   bool disconnected;
+   atomic_bool disconnected;
 } midi_input_t;
 static void midi_read(const MIDIPacketList *packets, void *opaque, void *source) {
    (void)source;
    midi_input_t *input = opaque;
-   if (input->disconnected) {
+   if (atomic_load(&input->disconnected)) {
       return;
    }
    const MIDIPacket *packet = &packets->packet[0];
@@ -131,13 +140,13 @@ static void midi_read(const MIDIPacketList *packets, void *opaque, void *source)
 static void midi_notify(const MIDINotification *notification, void *opaque) {
    midi_input_t *input = opaque;
    if (notification->messageID != kMIDIMsgObjectRemoved ||
-       input->disconnected) {
+       atomic_load(&input->disconnected)) {
       return;
    }
    const MIDIObjectAddRemoveNotification *removed =
       (const MIDIObjectAddRemoveNotification *)notification;
-   if (removed->child == input->source) {
-      input->disconnected = true;
+   if (removed->child == input->source &&
+       !atomic_exchange(&input->disconnected, true)) {
       if (input->present) {
          input->present(input->id, false, input->user);
       }
@@ -229,11 +238,12 @@ static void midi_close(void *opaque) {
    if (!input) {
       return;
    }
-   input->disconnected = true;
+   const bool was_disconnected = atomic_exchange(
+      &input->disconnected, true);
    MIDIPortDisconnectSource(input->port, input->source);
    MIDIPortDispose(input->port);
    MIDIClientDispose(input->client);
-   if (input->present) {
+   if (!was_disconnected && input->present) {
       input->present(input->id, false, input->user);
    }
    free(input);
@@ -427,10 +437,10 @@ static void *midi_open(const char *device, rr_midi_event_fn event,
       return NULL;
    }
    g_atomic_int_set(&in->running, 1);
-   in->thread = g_thread_new("rr-midi-alsa", midi_pump, in);
    if (present) {
       present(in->id, true, user);
    }
+   in->thread = g_thread_new("rr-midi-alsa", midi_pump, in);
    return in;
 }
 static void midi_close(void *opaque) {
