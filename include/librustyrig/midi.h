@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#ifndef LIBRUSTYRIG_MIDI_H
+#define LIBRUSTYRIG_MIDI_H
+/* Versioned, host- and platform-neutral MIDI 1.0 input ABI.
+ * rrclient and rrserver consume exactly the same normalized events.
+ * Native backends live in optional shared modules (ALSA, CoreMIDI, WinMM).
+ * Callbacks run on backend threads: marshal to the host's control reactor,
+ * never mutate the graph, key PTT, or enter a real-time PCM thread here. */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+#define RR_MIDI_ABI 1u
+#define RR_MIDI_DEVICE_ID_MAX 96
+#define RR_MIDI_DEVICE_NAME_MAX 128
+
+typedef enum {
+   RR_MIDI_NOTE_OFF = 1,
+   RR_MIDI_NOTE_ON,
+   RR_MIDI_CC,
+   RR_MIDI_POLY_PRESSURE,
+   RR_MIDI_CHANNEL_PRESSURE,
+   RR_MIDI_PITCH_BEND,
+   RR_MIDI_PROGRAM_CHANGE
+} rr_midi_kind_t;
+
+typedef struct {
+   char id[RR_MIDI_DEVICE_ID_MAX]; /* backend-prefixed identity, not an index */
+   char name[RR_MIDI_DEVICE_NAME_MAX];
+} rr_midi_device_t;
+
+typedef struct {
+   rr_midi_kind_t kind;
+   uint8_t channel; /* zero-based 0..15 */
+   uint8_t number;  /* note, controller or program (unused for pitch bend) */
+   uint16_t value;  /* 0..127, or 0..16383 for pitch bend */
+   char device[RR_MIDI_DEVICE_ID_MAX];
+} rr_midi_event_t;
+
+typedef void (*rr_midi_event_fn)(const rr_midi_event_t *, void *);
+typedef void (*rr_midi_present_fn)(const char *device, bool present, void *);
+
+/* Pure MIDI 1.0 decoding/normalization; no operating-system dependency.
+ * Note-On velocity zero becomes Note-Off. SysEx/system messages ignored. */
+bool rr_midi_decode_short(const char *device, uint8_t status, uint8_t data1,
+                          uint8_t data2, rr_midi_event_t *out);
+double rr_midi_voltage(const rr_midi_event_t *event); /* unipolar 0..10V */
+bool rr_midi_gate(const rr_midi_event_t *event); /* 0/10V gate */
+bool rr_midi_source_id(const rr_midi_event_t *event, char *out, size_t size);
+/* Serialized byte stream, including running status and realtime bytes. */
+typedef struct {
+   uint8_t status, data1, have;
+   bool sysex;
+} rr_midi_stream_t;
+size_t rr_midi_feed(rr_midi_stream_t *stream, const char *device,
+                    const uint8_t *bytes, size_t length,
+                    rr_midi_event_fn callback, void *user);
+
+/* Optional module: the host loads a backend with rr_midi_host_load().
+ * API size/version permit future MIDI 2.0 or bidirectional extensions. */
+typedef struct {
+   uint32_t abi;
+   uint32_t size;
+   const char *platform;
+   size_t (*enumerate)(rr_midi_device_t *out, size_t capacity);
+   void *(*open_input)(const char *device, rr_midi_event_fn,
+                       rr_midi_present_fn, void *user);
+   void (*close_input)(void *);
+} rr_midi_backend_t;
+typedef const rr_midi_backend_t *(*rr_midi_backend_entry_fn)(void);
+#define RR_MIDI_BACKEND_SYMBOL "rr_midi_backend_v1"
+
+typedef struct rr_midi_host rr_midi_host_t;
+rr_midi_host_t *rr_midi_host_load(const char *module_path,
+                                 char *error, size_t error_size);
+const char *rr_midi_host_platform(const rr_midi_host_t *);
+size_t rr_midi_host_enumerate(rr_midi_host_t *, rr_midi_device_t *, size_t);
+bool rr_midi_host_open_input(rr_midi_host_t *, const char *,
+                             rr_midi_event_fn, rr_midi_present_fn, void *);
+void rr_midi_host_close_input(rr_midi_host_t *);
+void rr_midi_host_unload(rr_midi_host_t *);
+#ifdef __cplusplus
+}
+#endif
+#endif
