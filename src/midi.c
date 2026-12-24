@@ -387,12 +387,15 @@ rr_midi_host_t *rr_midi_host_load_installed(char *error, size_t capacity) {
       "/usr/lib", "/usr/local/lib", "/opt/homebrew/lib",
       "/opt/local/lib", NULL
    };
-   /* On Windows, the optional DLL is installed alongside the client/server
-    * executable and resolved by the system module loader. */
-   rr_midi_host_t *host = rr_midi_host_load(filename, NULL, 0);
+   rr_midi_host_t *host = NULL;
+#ifdef _WIN32
+   /* WinMM provider is packaged alongside the executable on Windows.
+    * UNIX daemons never resolve a plugin from their current directory. */
+   host = rr_midi_host_load(filename, NULL, 0);
    if (host) {
       return host;
    }
+#endif
    for (unsigned i = 0; roots[i]; i++) {
       char *path = g_build_filename(
          roots[i], "rustyrig", "modules", "midi", filename, NULL);
