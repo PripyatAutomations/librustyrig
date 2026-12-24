@@ -40,6 +40,9 @@ int main(int argc, char **argv) {
    assert(rr_midi_source_id(&e, id, sizeof(id)));
    assert(rr_midi_source_id(&e, again, sizeof(again)));
    assert(!strcmp(id, again) && strstr(id, ".ch3.cc074"));
+   assert(rr_midi_source_id_named(&e, "desk", again, sizeof(again)));
+   assert(!strcmp(again, "midi.desk.ch3.cc074"));
+   assert(!rr_midi_source_id_named(&e, "../oops", again, sizeof(again)));
    assert(rr_midi_decode_short("alsa:12:1", 0xb2, 74, 63, &e));
    assert(!rr_midi_gate(&e) && rr_midi_voltage(&e) < 5.);
    assert(rr_midi_decode_short("alsa:12:1", 0x90, 60, 0, &e));
@@ -71,10 +74,15 @@ int main(int argc, char **argv) {
    assert(p.count == 8 && p.last.kind == RR_MIDI_PITCH_BEND);
    rr_midi_control_bank_t *bank = rr_midi_control_bank_new(control_event, &p);
    assert(bank);
+   assert(rr_midi_control_bank_alias(bank, "mock:surface", "desk"));
+   assert(!rr_midi_control_bank_alias(bank, "mock:other", "desk"));
+   assert(!rr_midi_control_bank_alias(bank, "mock:other", "not/valid"));
    assert(rr_midi_decode_short("mock:surface", 0x90, 60, 127, &e));
    rr_midi_control_bank_event(bank, &e);
    assert(p.control_updates == 1 && p.last_gate &&
           p.last_volts == 10.);
+   assert(!strcmp(p.last_source, "midi.desk.ch1.note060"));
+   assert(!rr_midi_control_bank_alias(bank, "mock:surface", "changed"));
    assert(rr_midi_decode_short("mock:surface", 0xb0, 7, 127, &e));
    rr_midi_control_bank_event(bank, &e);
    assert(p.control_updates == 2);
@@ -83,6 +91,7 @@ int main(int argc, char **argv) {
    assert(p.control_updates == 3);
    rr_midi_control_bank_disconnect(bank, "mock:surface");
    assert(p.invalidated == 2 && p.last_volts == 0. && !p.last_gate);
+   assert(rr_midi_control_bank_alias(bank, "mock:surface", "desk"));
    rr_midi_control_bank_disconnect(bank, "mock:surface");
    assert(p.invalidated == 2); /* no duplicate invalidation */
    rr_midi_control_bank_disconnect(bank, "mock:other");
