@@ -53,9 +53,11 @@ hardware, ALSA SDK, GUI, radio, network or PTT**. The monitor accepts
    `rr_midi_control_bank_alias()`. This keeps saved graph names stable
    when ALSA/WinMM port indices change.
 4. Open the selected device with `rr_midi_host_open_input()`. Its event
-   callback calls `rr_midi_control_bank_event()`. On `present=false`,
+   callback calls `rr_midi_control_bank_event()`. On `present=true`, call
+   `rr_midi_control_bank_connect()` to arm the device. On `present=false`,
    call `rr_midi_control_bank_disconnect()` to invalidate all device
-   sources immediately, including held buttons and notes.
+   sources immediately, including held buttons and notes. Late events
+   from a detached device are rejected until another `present=true`.
 5. The control bank publishes named sources, e.g.
    `midi.desk.ch1.cc007`, `midi.keys.ch2.note060`,
    `midi.keys.ch1.bend000`. Values use 0..10 V CV; gate is 0/10 V
