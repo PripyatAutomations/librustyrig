@@ -196,7 +196,8 @@ size_t rr_midi_feed(rr_midi_stream_t *stream, const char *device,
 
 struct rr_midi_control_bank {
    GMutex mutex;
-   GHashTable *live; /* source name -> originating device ID */
+   GHashTable *live;    /* source name -> originating device ID */
+   GHashTable *aliases; /* physical device ID -> persistent user alias */
    rr_midi_control_fn notify;
    void *user;
 };
@@ -210,31 +211,68 @@ rr_midi_control_bank_t *rr_midi_control_bank_new(
    g_mutex_init(&bank->mutex);
    bank->live = g_hash_table_new_full(
       g_str_hash, g_str_equal, g_free, g_free);
+   bank->aliases = g_hash_table_new_full(
+      g_str_hash, g_str_equal, g_free, g_free);
    bank->notify = notify;
    bank->user = user;
    return bank;
 }
 
+bool rr_midi_control_bank_alias(rr_midi_control_bank_t *bank,
+                                const char *device, const char *alias) {
+   if (!bank || !device || !*device ||
+       strlen(device) >= RR_MIDI_DEVICE_ID_MAX ||
+       !midi_alias_valid(alias)) {
+      return false;
+   }
+   bool accepted = true;
+   g_mutex_lock(&bank->mutex);
+   GHashTableIter iter;
+   gpointer key, value;
+   g_hash_table_iter_init(&iter, bank->live);
+   while (g_hash_table_iter_next(&iter, &key, &value)) {
+      if (!strcmp(value, device)) {
+         accepted = false; /* never rename a still-active source */
+         break;
+      }
+   }
+   g_hash_table_iter_init(&iter, bank->aliases);
+   while (accepted && g_hash_table_iter_next(&iter, &key, &value)) {
+      if (strcmp(key, device) && !strcmp(value, alias)) {
+         accepted = false; /* two controllers cannot share a graph alias */
+      }
+   }
+   if (accepted) {
+      g_hash_table_replace(bank->aliases, g_strdup(device), g_strdup(alias));
+   }
+   g_mutex_unlock(&bank->mutex);
+   return accepted;
+}
+
 void rr_midi_control_bank_event(rr_midi_control_bank_t *bank,
                                 const rr_midi_event_t *event) {
-   char name[96];
-   if (!bank || !rr_midi_source_id(event, name, sizeof(name))) {
+   if (!bank || !event || !event->device[0] ||
+       !memchr(event->device, 0, sizeof(event->device))) {
       return;
    }
    g_mutex_lock(&bank->mutex);
-   /* Bound memory even when a malicious device produces a stream of
-    * distinct identities; MIDI source names are otherwise untrusted. */
-   const bool allowed = g_hash_table_contains(bank->live, name) ||
-                        g_hash_table_size(bank->live) < 2048u;
-   if (allowed) {
-      g_hash_table_replace(bank->live, g_strdup(name),
-                           g_strdup(event->device));
+   const char *alias = g_hash_table_lookup(bank->aliases, event->device);
+   char source[96];
+   if (rr_midi_source_id_named(event, alias, source, sizeof(source))) {
+      /* Bound the number of live sources exposed by a single device. */
+      const bool allowed = g_hash_table_contains(bank->live, source) ||
+                           g_hash_table_size(bank->live) < 2048u;
+      if (allowed) {
+         g_hash_table_replace(bank->live, g_strdup(source),
+                              g_strdup(event->device));
+         /* Callback notifications are deliberately serialized with unplug
+          * invalidation: a late HIGH must never follow device removal.
+          * Callbacks must queue into the host reactor, not reenter bank. */
+         bank->notify(source, true, rr_midi_voltage(event),
+                      rr_midi_gate(event), bank->user);
+      }
    }
    g_mutex_unlock(&bank->mutex);
-   if (allowed) {
-      bank->notify(name, true, rr_midi_voltage(event),
-                   rr_midi_gate(event), bank->user);
-   }
 }
 
 void rr_midi_control_bank_disconnect(rr_midi_control_bank_t *bank,
@@ -242,22 +280,19 @@ void rr_midi_control_bank_disconnect(rr_midi_control_bank_t *bank,
    if (!bank || !device || !*device) {
       return;
    }
-   GPtrArray *invalid = g_ptr_array_new_with_free_func(g_free);
    g_mutex_lock(&bank->mutex);
    GHashTableIter iter;
    gpointer key, value;
    g_hash_table_iter_init(&iter, bank->live);
    while (g_hash_table_iter_next(&iter, &key, &value)) {
       if (!strcmp((const char *)value, device)) {
-         g_ptr_array_add(invalid, g_strdup((const char *)key));
+         char source[96];
+         g_strlcpy(source, key, sizeof(source));
          g_hash_table_iter_remove(&iter);
+         bank->notify(source, false, 0., false, bank->user);
       }
    }
    g_mutex_unlock(&bank->mutex);
-   for (guint i = 0; i < invalid->len; i++) {
-      bank->notify(g_ptr_array_index(invalid, i), false, 0., false, bank->user);
-   }
-   g_ptr_array_unref(invalid);
 }
 
 void rr_midi_control_bank_free(rr_midi_control_bank_t *bank) {
@@ -267,6 +302,7 @@ void rr_midi_control_bank_free(rr_midi_control_bank_t *bank) {
    /* Stop/unload the backend before freeing this bank; a callback may
     * otherwise race it on the OS's MIDI/ALSA thread. */
    g_hash_table_destroy(bank->live);
+   g_hash_table_destroy(bank->aliases);
    g_mutex_clear(&bank->mutex);
    g_free(bank);
 }
