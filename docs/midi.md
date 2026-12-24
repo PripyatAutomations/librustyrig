@@ -31,10 +31,24 @@ MIDI Services or MIDI 2.0 need not change host graph or control code.
 macOS uses CoreMIDI. Linux uses ALSA Sequencer; ordinary USB class-compliant
 MIDI devices appear through ALSA, not direct USB/libusb access.
 
-On Linux:
+On Linux, install the optional `rustyrig-midi` package once as part
+of server/client setup. **Normal device administration happens in rrclient:**
+
+- **Local Routing → Add → External → MIDI Controller…** discovers the
+  computer's own MIDI ports and manages saved local controller aliases.
+- **SrvRouting → choose server → Add → External → MIDI Controller…**
+  discovers that server's own MIDI ports and saves/removes mappings over
+  the existing authenticated admin transport. Remote clients never probe
+  their own USB ports on the server's behalf. An admin may inspect; only
+  an owner may change bindings.
+- **Explorer → [host] → MIDI Devices** shows the read-only device catalog
+  for both local and connected nodes. Remote entries use signed, node-owned
+  discovery services; the graph editor first consults this inventory, then
+  requests fresh owner-host MIDI discovery if devices have changed.
+
+As an optional hardware diagnostic (not a configuration prerequisite):
 
 ```sh
-sudo apt install rustyrig-midi
 rrmidi-monitor list
 rrmidi-monitor watch alsa:CLIENT:PORT desk
 ```
@@ -46,8 +60,10 @@ hardware, ALSA SDK, GUI, radio, network or PTT**. The monitor accepts
 
 ## Host contract
 
-1. Call `rr_midi_host_load(path,...)` with an **explicit backend path**.
-   Neither the core nor the MIDI library silently selects a device or route.
+1. Call `rr_midi_host_load_installed(...)` to resolve the installed
+   optional platform backend, or `rr_midi_host_load(path,...)` for an explicit
+   diagnostic/developer override. Neither call selects or opens a device
+   or invents a graph route.
 2. List MIDI inputs with `rr_midi_host_enumerate()`.
 3. Assign a user-facing logical alias such as `desk` or `keys` with
    `rr_midi_control_bank_alias()`. This keeps saved graph names stable
@@ -96,8 +112,24 @@ RustyRig connection by this module.
 versioned loader, three native input adapters, a USB-device monitor, a
 standalone mock-provider regression, and the optional Debian package.
 
-**Still required for full editing/UI use:** rrclient and rrserver graph
-adapters that expose named MIDI sources as actual editable blocks, MIDI
-Learn UI and persisted logical-device bindings, and a numeric CV executor
-for existing Boolean-only control paths. Those integrations must consume
-this ABI instead of adding platform-dependent MIDI handling to either host.
+**Implemented in rrclient and rrserver:** local and server device
+inventory, signed read-only catalog entries in Explorer, and in-app
+creation/configuration dialogs for persistent controller aliases. The
+server accepts authenticated `midi-list`, `midi-bind`, and
+`midi-remove` operations over the existing administration channel.
+No SSH, external monitor, or system shell is needed for routine mapping.
+
+**Still required before MIDI can control a running graph:** client/server
+runtime adapters that expose each mapped controller as real CV/gate output
+pins, serialized event delivery through their control reactors, MIDI Learn,
+and graph-preserved wiring/Properties for each MIDI block. Current
+creation dialogs deliberately save **device mappings only**; they do not
+yet place a functional control block or open a MIDI input. This avoids
+pretending an inert block can operate PTT or a live DSP parameter.
+
+**Catalog access policy:** the discovery entries are currently
+read-only, default-visible node-owned services. A future per-user catalog
+filter can hide individual devices without changing the backend API.
+Catalog visibility is never authorization: the owner server still
+checks credentials for MIDI binding changes and eventually for any
+control graph attachment.
