@@ -133,3 +133,38 @@ filter can hide individual devices without changing the backend API.
 Catalog visibility is never authorization: the owner server still
 checks credentials for MIDI binding changes and eventually for any
 control graph attachment.
+
+## Shared note and widget control primitives
+
+The shared `midi.graph.h` API supplies reactor-owned, monophonic
+last-note-priority Note to CV state. Each block owns independent state
+and selects a device alias (resolved by the host), channel, zero-voltage
+note (suggested default MIDI 12), and bend range (suggested ±2 semitones).
+Expose PITCH (1 V/oct), GATE (0/10 V), VELOCITY, BEND (5 V center),
+MODULATION (CC1), and PRESSURE (channel aftertouch) as CV outputs.
+Pitch is held on note release; sustain and overlapping notes are tracked.
+On disconnect the gate releases and incoming packets are ignored until
+presence is restored. This is monophonic; polyphonic voice allocation
+and sample-accurate trigger scheduling are separate future extensions.
+
+For a knob or slider, persist an explicit MIDI binding from the logical
+source ID (e.g. `midi.desk.ch1.cc007`) to its stable instance/control ID,
+including range and gate/continuous mode. The shared binding evaluator
+maps the bank's 0–10 V notifications to the configured target range,
+including inversion. Continuous controls hold on unplug; gate targets
+release to their configured inactive value. Do not bind an inverted
+gate to a safety-sensitive output without an explicit safe-state policy.
+
+MIDI Learn must run through the host control reactor, with explicit
+arming and cancellation and no automatic PTT targets. Commit bindings
+through the normal graph edit/authorization path and show them in
+Properties and on the widget. Apply learned values via the existing
+core parameter setter so both the output pin and UI observe one value;
+never simulate GTK slider events or write the downstream pin directly.
+GTK observes core changes on its main context without feedback loops.
+The server publishes changes to subscribed clients using its normal
+authorized graph/control channel. Live value changes are not topology
+edits and should not create undo entries. Device aliases, binding config,
+and block IDs persist; live gates do not. Host adapters, binding
+persistence, MIDI Learn UI and graph pin registration remain to be
+implemented; this API alone does not activate any hardware routing.
