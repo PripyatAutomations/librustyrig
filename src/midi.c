@@ -198,6 +198,7 @@ struct rr_midi_control_bank {
    GMutex mutex;
    GHashTable *live;    /* source name -> originating device ID */
    GHashTable *aliases; /* physical device ID -> persistent user alias */
+   GHashTable *offline; /* disarmed until a new present=true notification */
    rr_midi_control_fn notify;
    void *user;
 };
@@ -213,6 +214,8 @@ rr_midi_control_bank_t *rr_midi_control_bank_new(
       g_str_hash, g_str_equal, g_free, g_free);
    bank->aliases = g_hash_table_new_full(
       g_str_hash, g_str_equal, g_free, g_free);
+   bank->offline = g_hash_table_new_full(
+      g_str_hash, g_str_equal, g_free, NULL);
    bank->notify = notify;
    bank->user = user;
    return bank;
@@ -249,6 +252,16 @@ bool rr_midi_control_bank_alias(rr_midi_control_bank_t *bank,
    return accepted;
 }
 
+void rr_midi_control_bank_connect(rr_midi_control_bank_t *bank,
+                                  const char *device) {
+   if (!bank || !device || !*device) {
+      return;
+   }
+   g_mutex_lock(&bank->mutex);
+   g_hash_table_remove(bank->offline, device);
+   g_mutex_unlock(&bank->mutex);
+}
+
 void rr_midi_control_bank_event(rr_midi_control_bank_t *bank,
                                 const rr_midi_event_t *event) {
    if (!bank || !event || !event->device[0] ||
@@ -256,6 +269,10 @@ void rr_midi_control_bank_event(rr_midi_control_bank_t *bank,
       return;
    }
    g_mutex_lock(&bank->mutex);
+   if (g_hash_table_contains(bank->offline, event->device)) {
+      g_mutex_unlock(&bank->mutex);
+      return;
+   }
    const char *alias = g_hash_table_lookup(bank->aliases, event->device);
    char source[96];
    if (rr_midi_source_id_named(event, alias, source, sizeof(source))) {
@@ -281,6 +298,7 @@ void rr_midi_control_bank_disconnect(rr_midi_control_bank_t *bank,
       return;
    }
    g_mutex_lock(&bank->mutex);
+   g_hash_table_add(bank->offline, g_strdup(device));
    GHashTableIter iter;
    gpointer key, value;
    g_hash_table_iter_init(&iter, bank->live);
@@ -303,6 +321,7 @@ void rr_midi_control_bank_free(rr_midi_control_bank_t *bank) {
     * otherwise race it on the OS's MIDI/ALSA thread. */
    g_hash_table_destroy(bank->live);
    g_hash_table_destroy(bank->aliases);
+   g_hash_table_destroy(bank->offline);
    g_mutex_clear(&bank->mutex);
    g_free(bank);
 }
