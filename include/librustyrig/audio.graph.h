@@ -141,7 +141,14 @@ typedef struct {
    guint32 queue_min_ms, queue_max_ms;
    guint64 dropped_frames;     /* Overruns since source registration. */
    guint64 starvation_events;  /* Recovery/rebuffer events since registration. */
+   gboolean pcm_input_frames_known, pcm_output_frames_known;
+   guint64 pcm_input_frames, pcm_output_frames; /* Actual frames, not samples or packets. */
 } rr_ag_view_node_t;
+/* Process-local instrumentation of real PCM execution boundaries. Topology
+ * and fanout alone are not evidence that a consumer processed a frame. */
+void rr_audio_graph_pcm_account(const char *id, gboolean output, guint64 frames);
+void rr_audio_graph_pcm_account_reset(const char *id);
+void rr_audio_graph_pcm_account_snapshot(rr_ag_view_node_t *node, const char *id);
 /* Stable textual PCM pin identity. The graph stores a channel mask and
  * direction, never a fictitious stereo wire. Display captions may simply
  * say AUDIO; scripts and other frontends use e.g. local.mix.rx.lq/input.left.

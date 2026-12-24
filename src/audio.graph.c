@@ -4,6 +4,74 @@
 #include <librustyrig/audio.graph.h>
 #include <librustyscript/signal.gate.h>
 #include <string.h>
+/* Bounded process-local accounting. No allocations in the PCM callback.
+ * The mutex protects the 64-bit totals on 32-bit targets too. Hash lookup
+ * normally needs one or two probes; a full table refuses new IDs rather
+ * than compromising audio. Permanent block deletion frees its slot. */
+#define RR_PCM_ACCOUNT_SLOTS 4096u
+typedef struct {
+   char id[64];
+   gboolean occupied, known[2];
+   guint64 frames[2];
+} rr_pcm_account_t;
+static GMutex pcm_account_lock;
+static rr_pcm_account_t pcm_accounts[RR_PCM_ACCOUNT_SLOTS];
+static rr_pcm_account_t *pcm_account_find(const char *id, gboolean create) {
+   if (!id || !*id || strlen(id) >= sizeof(pcm_accounts[0].id)) {
+      return NULL;
+   }
+   const guint start = g_str_hash(id) % RR_PCM_ACCOUNT_SLOTS;
+   rr_pcm_account_t *vacant = NULL;
+   for (guint i = 0; i < RR_PCM_ACCOUNT_SLOTS; i++) {
+      rr_pcm_account_t *entry = &pcm_accounts[(start + i) % RR_PCM_ACCOUNT_SLOTS];
+      if (!entry->id[0] && !vacant) {
+         vacant = entry;
+      }
+      if (!strcmp(entry->id, id)) {
+         return entry;
+      }
+      if (!entry->occupied) {
+         break;
+      }
+   }
+   if (!create || !vacant) {
+      return NULL;
+   }
+   vacant->occupied = TRUE;
+   g_strlcpy(vacant->id, id, sizeof(vacant->id));
+   return vacant;
+}
+void rr_audio_graph_pcm_account(const char *id, gboolean output, guint64 frames) {
+   g_mutex_lock(&pcm_account_lock);
+   rr_pcm_account_t *entry = pcm_account_find(id, TRUE);
+   if (entry) {
+      const unsigned side = output ? 1 : 0;
+      entry->known[side] = TRUE;
+      entry->frames[side] += MIN(frames, G_MAXUINT64 - entry->frames[side]);
+   }
+   g_mutex_unlock(&pcm_account_lock);
+}
+void rr_audio_graph_pcm_account_reset(const char *id) {
+   g_mutex_lock(&pcm_account_lock);
+   rr_pcm_account_t *entry = pcm_account_find(id, FALSE);
+   if (entry) {
+      memset(entry, 0, sizeof(*entry));
+      entry->occupied = TRUE; /* Tombstone preserves the probe chain. */
+   }
+   g_mutex_unlock(&pcm_account_lock);
+}
+void rr_audio_graph_pcm_account_snapshot(rr_ag_view_node_t *node, const char *id) {
+   if (!node) {
+      return;
+   }
+   g_mutex_lock(&pcm_account_lock);
+   const rr_pcm_account_t *entry = pcm_account_find(id, FALSE);
+   node->pcm_input_frames_known = entry && entry->known[0];
+   node->pcm_output_frames_known = entry && entry->known[1];
+   node->pcm_input_frames = entry ? entry->frames[0] : 0;
+   node->pcm_output_frames = entry ? entry->frames[1] : 0;
+   g_mutex_unlock(&pcm_account_lock);
+}
 typedef struct {
    char id[64];
    rr_ag_node_type_t type;
@@ -718,6 +786,7 @@ bool rr_audio_graph_snapshot(const rr_audio_graph_t *g, rr_audio_graph_snapshot_
       view->resampling = n->pcm_input_rate_hz && n->pcm_output_rate_hz && n->pcm_input_rate_hz != n->pcm_output_rate_hz;
       view->downstream_rate_hz = view->resampling ? n->pcm_output_rate_hz : 0;
       view->rate_requested = view->rate_hz != 0;
+      rr_audio_graph_pcm_account_snapshot(view, n->id);
    }
 
    for (guint i = 0; i < g->edges->len; i++) {
