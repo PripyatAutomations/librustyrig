@@ -109,6 +109,12 @@ int main(void) {
    assert(!rr_midi_button_apply(&down, true, false, true, &high));
    assert(rr_midi_button_apply(&down, true, true, true, &high) && !high);
    assert(rr_midi_button_apply(&down, false, false, true, &high) && !high);
+   rr_midi_cc_state_t fine = {0};
+   assert(rr_midi_cc_apply_range(&fine, RR_MIDI_CC_ABSOLUTE, 8193, 16383,
+      false, 0., 16383., 1., 0., &value));
+   assert(value == 8193.);
+   assert(!rr_midi_cc_apply_range(&fine, RR_MIDI_CC_TWOS_COMPLEMENT, 8193, 16383,
+      false, 0., 16383., 1., 0., &value));
    puts("PASS: MIDI note-to-CV and explicit control binding");
    return 0;
 }

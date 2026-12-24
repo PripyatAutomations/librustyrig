@@ -75,6 +75,12 @@ bool rr_midi_cc_apply(rr_midi_cc_state_t *, rr_midi_cc_mode_t,
                       unsigned raw, bool invert, double minimum,
                       double maximum, double step, double current,
                       double *value);
+/* Preserve native resolution for absolute sources (e.g. 14-bit bend).
+ * Relative encodings are defined only for 7-bit CC. */
+bool rr_midi_cc_apply_range(rr_midi_cc_state_t *, rr_midi_cc_mode_t,
+                      unsigned raw, unsigned raw_max, bool invert,
+                      double minimum, double maximum, double step,
+                      double current, double *value);
 /* Logical channel source. NOTE_ON represents both Note-On and Note-Off.
  * Bend, pressure and program use number zero. */
 bool rr_midi_source_parse(const char *, char alias[25], unsigned *channel,

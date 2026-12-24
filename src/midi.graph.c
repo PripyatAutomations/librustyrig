@@ -187,7 +187,16 @@ bool rr_midi_cc_apply(rr_midi_cc_state_t *s, rr_midi_cc_mode_t mode,
                       unsigned raw, bool invert, double minimum,
                       double maximum, double step, double current,
                       double *value) {
-   if (!s || !value || raw > 127 || mode < RR_MIDI_CC_ABSOLUTE ||
+   return rr_midi_cc_apply_range(s, mode, raw, 127, invert,
+      minimum, maximum, step, current, value);
+}
+
+bool rr_midi_cc_apply_range(rr_midi_cc_state_t *s, rr_midi_cc_mode_t mode,
+                      unsigned raw, unsigned raw_max, bool invert,
+                      double minimum, double maximum, double step,
+                      double current, double *value) {
+   if (!s || !value || !raw_max || raw > raw_max ||
+       (raw_max != 127 && mode > RR_MIDI_CC_PICKUP) || mode < RR_MIDI_CC_ABSOLUTE ||
        mode > RR_MIDI_CC_SIGN_MAGNITUDE || !isfinite(minimum) ||
        !isfinite(maximum) || !isfinite(step) || !isfinite(current) ||
        !isfinite(maximum - minimum) || maximum <= minimum || step <= 0.) {
@@ -197,10 +206,10 @@ bool rr_midi_cc_apply(rr_midi_cc_state_t *s, rr_midi_cc_mode_t mode,
    const double range = maximum - minimum;
    double next;
    if (mode <= RR_MIDI_CC_PICKUP) {
-      const double fraction = (invert ? 127u - raw : raw) / 127.;
+      const double fraction = (double)(invert ? raw_max - raw : raw) / raw_max;
       next = minimum + range * fraction;
       if (mode == RR_MIDI_CC_PICKUP) {
-         const double tolerance = fmax(range / 127., step / 2.);
+         const double tolerance = fmax(range / raw_max, step / 2.);
          if (s->latched && fabs(current - s->applied) > tolerance) {
             s->latched = false;
             s->seen = false;
