@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <librustyrig/midi.graph.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 static double clip(double value, double lo, double hi) {
@@ -179,5 +180,114 @@ bool rr_midi_binding_value(const rr_midi_binding_t *b, const char *source,
    }
    const double fraction = clip(volts, 0., 10.) / 10.;
    *value = b->minimum + fraction * (b->maximum - b->minimum);
+   return true;
+}
+
+bool rr_midi_cc_apply(rr_midi_cc_state_t *s, rr_midi_cc_mode_t mode,
+                      unsigned raw, bool invert, double minimum,
+                      double maximum, double step, double current,
+                      double *value) {
+   if (!s || !value || raw > 127 || mode < RR_MIDI_CC_ABSOLUTE ||
+       mode > RR_MIDI_CC_SIGN_MAGNITUDE || !isfinite(minimum) ||
+       !isfinite(maximum) || !isfinite(step) || !isfinite(current) ||
+       !isfinite(maximum - minimum) || maximum <= minimum || step <= 0.) {
+      return false;
+   }
+   current = clip(current, minimum, maximum);
+   const double range = maximum - minimum;
+   double next;
+   if (mode <= RR_MIDI_CC_PICKUP) {
+      const double fraction = (invert ? 127u - raw : raw) / 127.;
+      next = minimum + range * fraction;
+      if (mode == RR_MIDI_CC_PICKUP) {
+         const double tolerance = fmax(range / 127., step / 2.);
+         if (s->latched && fabs(current - s->applied) > tolerance) {
+            s->latched = false;
+            s->seen = false;
+         }
+         if (!s->latched) {
+            s->latched = fabs(next - current) <= tolerance ||
+               (s->seen && ((s->previous <= current && next >= current) ||
+                            (s->previous >= current && next <= current)));
+            s->previous = next;
+            s->seen = true;
+            if (!s->latched) {
+               return false;
+            }
+         }
+      }
+   } else {
+      int delta = (int)raw;
+      switch (mode) {
+         case RR_MIDI_CC_TWOS_COMPLEMENT:
+            if (delta >= 64) {
+               delta -= 128;
+            }
+            break;
+         case RR_MIDI_CC_BINARY_OFFSET:
+            delta -= 64;
+            break;
+         case RR_MIDI_CC_SIGN_MAGNITUDE:
+            if (delta >= 64) {
+               delta = -(delta - 64);
+            }
+            break;
+         default:
+            return false;
+      }
+      if (!delta) {
+         return false;
+      }
+      next = current + (invert ? -delta : delta) * step;
+   }
+   /* End stops must reach the exact range even when step does not divide it. */
+   if (next > minimum && next < maximum) {
+      const double steps = (next - minimum) / step;
+      if (isfinite(steps)) {
+         next = minimum + round(steps) * step;
+      }
+   }
+   *value = clip(next, minimum, maximum);
+   s->applied = *value;
+   return true;
+}
+
+bool rr_midi_cc_source_parse(const char *source, char alias[25],
+                             unsigned *channel, unsigned *cc) {
+   if (!source || strncmp(source, "midi.", 5)) {
+      return false;
+   }
+   const char *start = source + 5;
+   const char *dot = strchr(start, '.');
+   if (!dot || dot == start || dot - start > 24) {
+      return false;
+   }
+   for (const char *p = start; p < dot; p++) {
+      if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+            (*p >= '0' && *p <= '9') || *p == '_' || *p == '-')) {
+         return false;
+      }
+   }
+   unsigned ch, n;
+   int used = 0;
+   if (sscanf(dot, ".ch%u.cc%3u%n", &ch, &n, &used) != 2 ||
+       used <= 0 || dot[used] || ch < 1 || ch > 16 || n > 127) {
+      return false;
+   }
+   char canonical[32];
+   snprintf(canonical, sizeof(canonical), ".ch%u.cc%03u", ch, n);
+   if (strcmp(canonical, dot)) {
+      return false;
+   }
+   if (alias) {
+      memcpy(alias, start, (size_t)(dot - start));
+      alias[dot - start] = 0;
+   }
+   if (channel) {
+      *channel = ch - 1;
+   }
+   if (cc) {
+      *cc = n;
+   }
    return true;
 }

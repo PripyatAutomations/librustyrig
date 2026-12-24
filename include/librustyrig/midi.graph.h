@@ -56,6 +56,28 @@ bool rr_midi_binding_value(const rr_midi_binding_t *, const char *source,
                            bool valid, double volts, bool gate,
                            double *value);
 
+/* Absolute CC, soft takeover and common relative encoder encodings.
+ * State belongs to the binding, not the device or widget toolkit.
+ * Reset it on remap/unplug. Current is the authoritative graph value.
+ * In relative mode step is the change per detent. */
+typedef enum {
+   RR_MIDI_CC_ABSOLUTE = 0,
+   RR_MIDI_CC_PICKUP,
+   RR_MIDI_CC_TWOS_COMPLEMENT,
+   RR_MIDI_CC_BINARY_OFFSET,
+   RR_MIDI_CC_SIGN_MAGNITUDE
+} rr_midi_cc_mode_t;
+typedef struct {
+   bool seen, latched;
+   double previous, applied;
+} rr_midi_cc_state_t;
+bool rr_midi_cc_apply(rr_midi_cc_state_t *, rr_midi_cc_mode_t,
+                      unsigned raw, bool invert, double minimum,
+                      double maximum, double step, double current,
+                      double *value);
+/* Logical CC identifier, e.g. midi.desk.ch1.cc074. */
+bool rr_midi_cc_source_parse(const char *, char alias[25],
+                             unsigned *channel, unsigned *cc);
 #ifdef __cplusplus
 }
 #endif

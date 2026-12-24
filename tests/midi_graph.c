@@ -76,6 +76,23 @@ int main(void) {
    assert(value == 0.);
    assert(rr_midi_binding_value(&b, b.source, false, 10., true, &value));
    assert(value == 10.);
+   rr_midi_cc_state_t state = {0};
+   assert(!rr_midi_cc_apply(&state, RR_MIDI_CC_PICKUP, 0, false, 0, 100, 1, 50, &value));
+   assert(rr_midi_cc_apply(&state, RR_MIDI_CC_PICKUP, 70, false, 0, 100, 1, 50, &value));
+   assert(value == 55.);
+   assert(!rr_midi_cc_apply(&state, RR_MIDI_CC_PICKUP, 71, false, 0, 100, 1, 5, &value));
+   assert(rr_midi_cc_apply(&state, RR_MIDI_CC_TWOS_COMPLEMENT, 127, false, 0, 100, 2, 50, &value));
+   assert(value == 48.);
+   assert(rr_midi_cc_apply(&state, RR_MIDI_CC_BINARY_OFFSET, 65, false, 0, 100, 2, 50, &value));
+   assert(value == 52.);
+   assert(rr_midi_cc_apply(&state, RR_MIDI_CC_SIGN_MAGNITUDE, 65, false, 0, 100, 2, 50, &value));
+   assert(value == 48.);
+   char alias[25];
+   unsigned channel, cc;
+   assert(rr_midi_cc_source_parse("midi.desk.ch16.cc127", alias, &channel, &cc));
+   assert(channel == 15 && cc == 127);
+   assert(!rr_midi_cc_source_parse("midi.desk.ch01.cc127", alias, &channel, &cc));
+   assert(!rr_midi_cc_source_parse("midi.desk.ch1.cc128", alias, &channel, &cc));
    puts("PASS: MIDI note-to-CV and explicit control binding");
    return 0;
 }
