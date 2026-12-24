@@ -92,6 +92,18 @@ int main(int argc, char **argv) {
    rr_midi_control_bank_disconnect(bank, "mock:surface");
    assert(p.invalidated == 2 && p.last_volts == 0. && !p.last_gate);
    assert(rr_midi_control_bank_alias(bank, "mock:surface", "desk"));
+   /* An in-flight USB packet after port removal must never reassert a
+    * held button until the device is explicitly reconnected. */
+   rr_midi_control_bank_event(bank, &e); /* e belongs to mock:other here */
+   assert(p.control_updates == 4);
+   assert(rr_midi_decode_short("mock:surface", 0x90, 60, 127, &e));
+   rr_midi_control_bank_event(bank, &e);
+   assert(p.control_updates == 4);
+   rr_midi_control_bank_connect(bank, "mock:surface");
+   rr_midi_control_bank_event(bank, &e);
+   assert(p.control_updates == 5 && p.last_gate);
+   rr_midi_control_bank_disconnect(bank, "mock:surface");
+   assert(p.invalidated == 3);
    rr_midi_control_bank_disconnect(bank, "mock:surface");
    assert(p.invalidated == 2); /* no duplicate invalidation */
    rr_midi_control_bank_disconnect(bank, "mock:other");
