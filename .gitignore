@@ -53,3 +53,6 @@ __pycache__/
 /debian/autoreconf.after
 /*.build
 /debian/rustyrig-*/
+
+# Generated MIDI monitor executable.
+/midi/rrmidi-monitor
