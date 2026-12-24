@@ -5,9 +5,21 @@
 #include <stdio.h>
 #include <string.h>
 typedef struct {
-   int count, present, missing;
+   int count, present, missing, control_updates, invalidated;
+   char last_source[96];
+   double last_volts;
+   bool last_gate;
    rr_midi_event_t last;
 } probe_t;
+static void control_event(const char *source, bool valid,
+                          double volts, bool gate, void *user) {
+   probe_t *p = user;
+   snprintf(p->last_source, sizeof(p->last_source), "%s", source);
+   p->last_volts = volts;
+   p->last_gate = gate;
+   if (valid) p->control_updates++;
+   else p->invalidated++;
+}
 static void received(const rr_midi_event_t *event, void *user) {
    probe_t *p = user;
    p->last = *event;
@@ -57,6 +69,26 @@ int main(int argc, char **argv) {
    assert(rr_midi_feed(&stream, "mock:surface", bytes,
                        sizeof(bytes), received, &p) == 8);
    assert(p.count == 8 && p.last.kind == RR_MIDI_PITCH_BEND);
+   rr_midi_control_bank_t *bank = rr_midi_control_bank_new(control_event, &p);
+   assert(bank);
+   assert(rr_midi_decode_short("mock:surface", 0x90, 60, 127, &e));
+   rr_midi_control_bank_event(bank, &e);
+   assert(p.control_updates == 1 && p.last_gate &&
+          p.last_volts == 10.);
+   assert(rr_midi_decode_short("mock:surface", 0xb0, 7, 127, &e));
+   rr_midi_control_bank_event(bank, &e);
+   assert(p.control_updates == 2);
+   assert(rr_midi_decode_short("mock:other", 0xb0, 7, 100, &e));
+   rr_midi_control_bank_event(bank, &e);
+   assert(p.control_updates == 3);
+   rr_midi_control_bank_disconnect(bank, "mock:surface");
+   assert(p.invalidated == 2 && p.last_volts == 0. && !p.last_gate);
+   rr_midi_control_bank_disconnect(bank, "mock:surface");
+   assert(p.invalidated == 2); /* no duplicate invalidation */
+   rr_midi_control_bank_disconnect(bank, "mock:other");
+   assert(p.invalidated == 3);
+   rr_midi_control_bank_free(bank);
+
    char error[256] = {0};
    assert(!rr_midi_host_load("/missing/rrmidi.so", error, sizeof(error)));
    assert(*error);
