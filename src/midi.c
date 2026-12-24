@@ -90,7 +90,9 @@ bool rr_midi_source_id(const rr_midi_event_t *e, char *out, size_t size) {
       return false;
    }
    out[0] = 0;
-   if (!e || !e->device[0] || e->channel >= 16) {
+   if (!e || !e->device[0] ||
+       !memchr(e->device, 0, sizeof(e->device)) ||
+       e->channel >= 16) {
       return false;
    }
    /* No reliance on platform-specific transient port indices in graph
@@ -166,6 +168,83 @@ size_t rr_midi_feed(rr_midi_stream_t *stream, const char *device,
       }
    }
    return delivered;
+}
+
+struct rr_midi_control_bank {
+   GMutex mutex;
+   GHashTable *live; /* source name -> originating device ID */
+   rr_midi_control_fn notify;
+   void *user;
+};
+
+rr_midi_control_bank_t *rr_midi_control_bank_new(
+   rr_midi_control_fn notify, void *user) {
+   if (!notify) {
+      return NULL;
+   }
+   rr_midi_control_bank_t *bank = g_new0(rr_midi_control_bank_t, 1);
+   g_mutex_init(&bank->mutex);
+   bank->live = g_hash_table_new_full(
+      g_str_hash, g_str_equal, g_free, g_free);
+   bank->notify = notify;
+   bank->user = user;
+   return bank;
+}
+
+void rr_midi_control_bank_event(rr_midi_control_bank_t *bank,
+                                const rr_midi_event_t *event) {
+   char name[96];
+   if (!bank || !rr_midi_source_id(event, name, sizeof(name))) {
+      return;
+   }
+   g_mutex_lock(&bank->mutex);
+   /* Bound memory even when a malicious device produces a stream of
+    * distinct identities; MIDI source names are otherwise untrusted. */
+   const bool allowed = g_hash_table_contains(bank->live, name) ||
+                        g_hash_table_size(bank->live) < 2048u;
+   if (allowed) {
+      g_hash_table_replace(bank->live, g_strdup(name),
+                           g_strdup(event->device));
+   }
+   g_mutex_unlock(&bank->mutex);
+   if (allowed) {
+      bank->notify(name, true, rr_midi_voltage(event),
+                   rr_midi_gate(event), bank->user);
+   }
+}
+
+void rr_midi_control_bank_disconnect(rr_midi_control_bank_t *bank,
+                                     const char *device) {
+   if (!bank || !device || !*device) {
+      return;
+   }
+   GPtrArray *invalid = g_ptr_array_new_with_free_func(g_free);
+   g_mutex_lock(&bank->mutex);
+   GHashTableIter iter;
+   gpointer key, value;
+   g_hash_table_iter_init(&iter, bank->live);
+   while (g_hash_table_iter_next(&iter, &key, &value)) {
+      if (!strcmp((const char *)value, device)) {
+         g_ptr_array_add(invalid, g_strdup((const char *)key));
+         g_hash_table_iter_remove(&iter);
+      }
+   }
+   g_mutex_unlock(&bank->mutex);
+   for (guint i = 0; i < invalid->len; i++) {
+      bank->notify(g_ptr_array_index(invalid, i), false, 0., false, bank->user);
+   }
+   g_ptr_array_unref(invalid);
+}
+
+void rr_midi_control_bank_free(rr_midi_control_bank_t *bank) {
+   if (!bank) {
+      return;
+   }
+   /* Stop/unload the backend before freeing this bank; a callback may
+    * otherwise race it on the OS's MIDI/ALSA thread. */
+   g_hash_table_destroy(bank->live);
+   g_mutex_clear(&bank->mutex);
+   g_free(bank);
 }
 
 rr_midi_host_t *rr_midi_host_load(const char *path,
