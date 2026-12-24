@@ -93,6 +93,22 @@ int main(void) {
    assert(channel == 15 && cc == 127);
    assert(!rr_midi_cc_source_parse("midi.desk.ch01.cc127", alias, &channel, &cc));
    assert(!rr_midi_cc_source_parse("midi.desk.ch1.cc128", alias, &channel, &cc));
+   rr_midi_kind_t kind;
+   assert(rr_midi_source_parse("midi.pads.ch2.note036", alias, &channel, &kind, &cc));
+   assert(kind == RR_MIDI_NOTE_ON && channel == 1 && cc == 36);
+   assert(!rr_midi_cc_source_parse("midi.pads.ch2.note036", alias, &channel, &cc));
+   assert(rr_midi_source_parse("midi.keys.ch1.bend000", alias, &channel, &kind, &cc));
+   assert(kind == RR_MIDI_PITCH_BEND);
+   assert(!rr_midi_source_parse("midi.keys.ch1.bend001", NULL, NULL, NULL, NULL));
+   assert(rr_midi_decode_short("mock:keys", 0x80, 36, 0, &e));
+   assert(rr_midi_source_matches(RR_MIDI_NOTE_ON, 36, &e));
+   assert(!rr_midi_source_matches(RR_MIDI_NOTE_ON, 37, &e));
+   bool down = false, high = false;
+   assert(rr_midi_button_apply(&down, true, true, false, &high) && high);
+   assert(!rr_midi_button_apply(&down, true, true, true, &high));
+   assert(!rr_midi_button_apply(&down, true, false, true, &high));
+   assert(rr_midi_button_apply(&down, true, true, true, &high) && !high);
+   assert(rr_midi_button_apply(&down, false, false, true, &high) && !high);
    puts("PASS: MIDI note-to-CV and explicit control binding");
    return 0;
 }

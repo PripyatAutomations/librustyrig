@@ -75,6 +75,16 @@ bool rr_midi_cc_apply(rr_midi_cc_state_t *, rr_midi_cc_mode_t,
                       unsigned raw, bool invert, double minimum,
                       double maximum, double step, double current,
                       double *value);
+/* Logical channel source. NOTE_ON represents both Note-On and Note-Off.
+ * Bend, pressure and program use number zero. */
+bool rr_midi_source_parse(const char *, char alias[25], unsigned *channel,
+                          rr_midi_kind_t *kind, unsigned *number);
+bool rr_midi_source_matches(rr_midi_kind_t, unsigned number,
+                            const rr_midi_event_t *);
+/* Button state is edge-sensitive for toggle mode. Follow mode reflects
+ * the physical gate. On unplug reset state and publish an inactive gate. */
+bool rr_midi_button_apply(bool *down, bool toggle, bool high,
+                          bool current, bool *value);
 /* Logical CC identifier, e.g. midi.desk.ch1.cc074. */
 bool rr_midi_cc_source_parse(const char *, char alias[25],
                              unsigned *channel, unsigned *cc);

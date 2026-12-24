@@ -252,8 +252,9 @@ bool rr_midi_cc_apply(rr_midi_cc_state_t *s, rr_midi_cc_mode_t mode,
    return true;
 }
 
-bool rr_midi_cc_source_parse(const char *source, char alias[25],
-                             unsigned *channel, unsigned *cc) {
+bool rr_midi_source_parse(const char *source, char alias[25],
+                          unsigned *channel, rr_midi_kind_t *kind,
+                          unsigned *number) {
    if (!source || strncmp(source, "midi.", 5)) {
       return false;
    }
@@ -269,13 +270,30 @@ bool rr_midi_cc_source_parse(const char *source, char alias[25],
       }
    }
    unsigned ch, n;
+   char type[9];
    int used = 0;
-   if (sscanf(dot, ".ch%u.cc%3u%n", &ch, &n, &used) != 2 ||
+   if (sscanf(dot, ".ch%2u.%8[a-z]%3u%n", &ch, type, &n, &used) != 3 ||
        used <= 0 || dot[used] || ch < 1 || ch > 16 || n > 127) {
       return false;
    }
+   rr_midi_kind_t k;
+   if (!strcmp(type, "cc")) {
+      k = RR_MIDI_CC;
+   } else if (!strcmp(type, "note")) {
+      k = RR_MIDI_NOTE_ON;
+   } else if (!strcmp(type, "poly")) {
+      k = RR_MIDI_POLY_PRESSURE;
+   } else if (!strcmp(type, "pressure") && !n) {
+      k = RR_MIDI_CHANNEL_PRESSURE;
+   } else if (!strcmp(type, "bend") && !n) {
+      k = RR_MIDI_PITCH_BEND;
+   } else if (!strcmp(type, "program") && !n) {
+      k = RR_MIDI_PROGRAM_CHANGE;
+   } else {
+      return false;
+   }
    char canonical[32];
-   snprintf(canonical, sizeof(canonical), ".ch%u.cc%03u", ch, n);
+   snprintf(canonical, sizeof(canonical), ".ch%u.%s%03u", ch, type, n);
    if (strcmp(canonical, dot)) {
       return false;
    }
@@ -286,8 +304,44 @@ bool rr_midi_cc_source_parse(const char *source, char alias[25],
    if (channel) {
       *channel = ch - 1;
    }
-   if (cc) {
-      *cc = n;
+   if (kind) {
+      *kind = k;
+   }
+   if (number) {
+      *number = n;
    }
    return true;
+}
+
+bool rr_midi_source_matches(rr_midi_kind_t kind, unsigned number,
+                            const rr_midi_event_t *event) {
+   if (!event || event->number != number) {
+      return false;
+   }
+   return kind == event->kind ||
+      (kind == RR_MIDI_NOTE_ON && event->kind == RR_MIDI_NOTE_OFF);
+}
+
+bool rr_midi_cc_source_parse(const char *source, char alias[25],
+                             unsigned *channel, unsigned *cc) {
+   rr_midi_kind_t kind;
+   if (!rr_midi_source_parse(source, NULL, NULL, &kind, NULL) ||
+       kind != RR_MIDI_CC) {
+      return false;
+   }
+   return rr_midi_source_parse(source, alias, channel, NULL, cc);
+}
+
+bool rr_midi_button_apply(bool *down, bool toggle, bool high,
+                          bool current, bool *value) {
+   if (!down || !value) {
+      return false;
+   }
+   const bool rising = high && !*down;
+   *down = high;
+   if (toggle && !rising) {
+      return false;
+   }
+   *value = toggle ? !current : high;
+   return *value != current;
 }
