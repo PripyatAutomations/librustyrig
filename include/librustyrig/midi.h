@@ -76,6 +76,10 @@ rr_midi_control_bank_t *rr_midi_control_bank_new(
  * processing events. Reject duplicate aliases and active-device renames. */
 bool rr_midi_control_bank_alias(rr_midi_control_bank_t *bank,
                                 const char *device, const char *alias);
+/* A disconnected source remains disarmed even if an OS MIDI callback
+ * races the unplug notification. Re-arm only after present=true. */
+void rr_midi_control_bank_connect(rr_midi_control_bank_t *bank,
+                                  const char *device);
 void rr_midi_control_bank_event(rr_midi_control_bank_t *bank,
                                 const rr_midi_event_t *event);
 void rr_midi_control_bank_disconnect(rr_midi_control_bank_t *bank,
