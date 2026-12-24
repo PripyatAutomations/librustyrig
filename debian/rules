@@ -12,3 +12,4 @@ override_dh_auto_clean:
 	$(MAKE) clean
 override_dh_auto_install:
 	$(MAKE) install DESTDIR=$(CURDIR)/debian/tmp
+	$(MAKE) install-midi DESTDIR=$(CURDIR)/debian/tmp
