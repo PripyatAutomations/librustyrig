@@ -4,6 +4,7 @@
  * The host owns graph integration and marshals callback events to its
  * control-reactor thread. No backend issues PTT, CAT or audio commands. */
 #include <librustyrig/midi.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
