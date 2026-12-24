@@ -105,9 +105,9 @@ int main(int argc, char **argv) {
    rr_midi_control_bank_disconnect(bank, "mock:surface");
    assert(p.invalidated == 3);
    rr_midi_control_bank_disconnect(bank, "mock:surface");
-   assert(p.invalidated == 2); /* no duplicate invalidation */
+   assert(p.invalidated == 3); /* no duplicate invalidation */
    rr_midi_control_bank_disconnect(bank, "mock:other");
-   assert(p.invalidated == 3);
+   assert(p.invalidated == 4);
    rr_midi_control_bank_free(bank);
 
    char error[256] = {0};
