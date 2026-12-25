@@ -295,11 +295,9 @@ gchar *rr_audio_gst_pipeline_inspect_cached(const char *launch, gboolean *pendin
       job->path = g_strdup(path);
       job->launch = g_strdup(launch);
       entry->pending = TRUE;
-      if (!g_thread_pool_push(rr_pipeline_pool, job, NULL)) {
-         entry->pending = FALSE;
-         entry->expires = now + 10 * G_USEC_PER_SEC;
-         rr_pipeline_cache_job_free(job);
-      }
+      /* GLib retains the queued job even if starting an additional thread
+       * fails; never free the pool-owned work item in the caller. */
+      g_thread_pool_push(rr_pipeline_pool, job, NULL);
    }
    if (pending && entry) {
       *pending = entry->pending;
