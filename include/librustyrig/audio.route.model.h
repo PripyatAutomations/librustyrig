@@ -324,11 +324,18 @@ typedef struct {
 } rr_audio_codec_template_t;
 size_t rr_audio_codec_default_count(void);
 bool rr_audio_codec_default_at(size_t index, rr_audio_codec_template_t *out);
-/* Host-local GStreamer factory inventory. This deliberately does not link
- * GTK or GStreamer into the core: the shared loader discovers libgstreamer
- * at runtime, and returns borrowed metadata only during each callback.
- * Both rrclient's Add palette and rrserver's catalog publisher use the
- * identical inventory source and field contract. */
+/* Host-local GStreamer inventory is a versioned fwdsp subprocess snapshot.
+ * Caller owns the returned key file; no GStreamer is loaded in the host.
+ * Groups factory:<id> contain metadata and padN string lists.
+ * A NULL return sets error; there is no in-process fallback. */
+GKeyFile *rr_audio_gst_catalog_snapshot(GError **error);
+/* Parse launch text in a stopped, one-shot fwdsp worker; return versioned
+ * graph and LV2 property JSON, g_free-owned. No live pipeline is modified. */
+gchar *rr_audio_gst_pipeline_inspect(const char *launch, GError **error);
+/* Nonblocking metadata lookup. A miss queues a bounded worker request;
+ * pending is TRUE until ready. Returned JSON is g_free-owned. */
+gchar *rr_audio_gst_pipeline_inspect_cached(const char *launch, gboolean *pending);
+/* Both hosts use identical metadata. Callback strings are borrowed. */
 typedef struct {
    const char *factory, *klass, *description, *plugin;
 } rr_audio_gst_factory_info_t;
