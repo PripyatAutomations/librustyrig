@@ -181,4 +181,9 @@ bool rr_audio_filter_set(rr_audio_filter_t *filter, rr_audio_filter_kind_t kind,
    unsigned rate, unsigned channels, double frequency_hz, double q);
 void rr_audio_filter_reset(rr_audio_filter_t *filter);
 bool rr_audio_filter_process(rr_audio_filter_t *filter, const float *input, float *output, size_t frames);
+/* Stop-band depth control: 0 dB is dry, 120 dB preserves the original
+ * fully filtered response. Intermediate settings mix residual dry signal
+ * into the filtered output; this is not a filter-order or Q control. */
+bool rr_audio_filter_process_attenuated(rr_audio_filter_t *filter, const float *input,
+   float *output, size_t frames, double attenuation_db);
 #endif
