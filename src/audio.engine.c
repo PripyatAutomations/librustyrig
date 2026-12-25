@@ -182,6 +182,8 @@ typedef struct stream {
 } stream_t;
 struct rr_audio_engine {
    GMutex lock;
+   GCond tick_done;
+   bool suspended, tick_active;
    uint32_t sample_rate_hz;
    size_t block_frames;
    GThread *thread;
@@ -394,6 +396,10 @@ static gpointer audio_thread(gpointer data) {
       g_mutex_lock(&e->lock);
       bool running = e->running;
       bool idle_output = e->idle_output;
+      const bool suspended = e->suspended;
+      if (running && !suspended) {
+         e->tick_active = true;
+      }
 
       if (now - deadline >= 5000) {
          e->stats.late_ticks++;
@@ -407,6 +413,9 @@ static gpointer audio_thread(gpointer data) {
          break;
       }
       deadline += (elapsed + 1) * AUDIO_PERIOD_US;
+      if (suspended) {
+         continue;
+      }
       int16_t pcm[AUDIO_MAX_BLOCK * 2];
       bool active;
       unsigned channel_mask;
@@ -418,6 +427,10 @@ static gpointer audio_thread(gpointer data) {
          else if (e->output)
             e->output(pcm, e->block_frames, e->user);
       }
+      g_mutex_lock(&e->lock);
+      e->tick_active = false;
+      g_cond_broadcast(&e->tick_done);
+      g_mutex_unlock(&e->lock);
    }
 
    return NULL;
@@ -430,6 +443,7 @@ rr_audio_engine_t *rr_audio_engine_new_rate(uint32_t rate, rr_audio_output_fn fn
    }
    rr_audio_engine_t *e = g_new0(rr_audio_engine_t, 1);
    g_mutex_init(&e->lock);
+   g_cond_init(&e->tick_done);
    e->sample_rate_hz = rate;
    e->block_frames = rate / 50u; /* 20 ms at either supported clock */
    e->gain[0] = e->gain[1] = 100;
@@ -514,6 +528,40 @@ void rr_audio_engine_stop(rr_audio_engine_t *e) {
    }
 }
 
+bool rr_audio_engine_suspend(rr_audio_engine_t *e) {
+   if (!e) {
+      return false;
+   }
+   g_mutex_lock(&e->lock);
+   if (e->thread == g_thread_self()) {
+      g_mutex_unlock(&e->lock);
+      return false;
+   }
+   e->suspended = true;
+   while (e->tick_active) {
+      g_cond_wait(&e->tick_done, &e->lock);
+   }
+   g_mutex_unlock(&e->lock);
+   /* Producers cannot enqueue while suspended; no output or tap is active. */
+   rr_audio_engine_reset_all(e);
+   return true;
+}
+void rr_audio_engine_resume(rr_audio_engine_t *e) {
+   if (e) {
+      g_mutex_lock(&e->lock);
+      e->suspended = false;
+      g_mutex_unlock(&e->lock);
+   }
+}
+bool rr_audio_engine_suspended(rr_audio_engine_t *e) {
+   if (!e) {
+      return false;
+   }
+   g_mutex_lock(&e->lock);
+   const bool suspended = e->suspended;
+   g_mutex_unlock(&e->lock);
+   return suspended;
+}
 void rr_audio_engine_free(rr_audio_engine_t *e) {
    if (!e) {
       return;
@@ -527,6 +575,7 @@ void rr_audio_engine_free(rr_audio_engine_t *e) {
       g_free(s);
       s = next;
    }
+   g_cond_clear(&e->tick_done);
    g_mutex_clear(&e->lock);
    g_free(e);
 }
@@ -1264,6 +1313,10 @@ static bool rr_audio_engine_push_pcm_capture(rr_audio_engine_t *e, const char *i
    }
 
    g_mutex_lock(&e->lock);
+   if (e->suspended) {
+      g_mutex_unlock(&e->lock);
+      return false;
+   }
    stream_t *s = find_stream(e, id);
 
    /* No routed output: intentionally discard producer PCM, not an overrun.
@@ -1429,7 +1482,7 @@ size_t rr_audio_engine_push_pcm_fanout(rr_audio_engine_t *const *engines,
          /* Matching clocks alone do not imply matching histories. A new
           * subscriber or one that missed a chunk must convert independently
           * unless this burst deliberately resets both converters. */
-         if (dest && dest->route != 'M' && !dest->finishing &&
+         if (!target->suspended && dest && dest->route != 'M' && !dest->finishing &&
              (discontinuity || converter_matches(dest, &initial))) {
             (void)discard_source_burst(target, dest, frames);
             /* Mirror the FIR's phase/history but not its expensive
