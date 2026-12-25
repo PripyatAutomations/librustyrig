@@ -1786,7 +1786,7 @@ static void catalog_string(GString *out, const char *value) {
    g_free(valid);
 }
 
-static int fwdsp_catalog(void) {
+static int fwdsp_catalog(FILE *output) {
    GError *error = NULL;
    if (!gst_init_check(NULL, NULL, &error)) {
       fprintf(stderr, "fwdsp catalog: %s\n", error ? error->message : "GStreamer initialization failed");
@@ -1861,8 +1861,8 @@ static int fwdsp_catalog(void) {
       }
    }
    gst_plugin_feature_list_free(features);
-   g_string_append(out, "]}\n");
-   int result = fwrite(out->str, 1, out->len, stdout) == out->len && fflush(stdout) == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+   g_string_append_printf(out, "],\"factory_count\":%u}\n", count);
+   int result = fwrite(out->str, 1, out->len, output) == out->len && fflush(output) == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
    g_string_free(out, TRUE);
    return result;
 }
@@ -1880,7 +1880,37 @@ int main(int argc, char *argv[]) {
    }
 #endif
    if (argc == 2 && !strcmp(argv[1], "--catalog-json")) {
-      return fwdsp_catalog();
+      /* Protect the JSON stream even if a third-party plugin writes to
+       * stdout during registry discovery. The duplicate is the RPC pipe. */
+      int fd = dup(STDOUT_FD);
+      int quiet = open(
+#ifdef _WIN32
+         "NUL",
+#else
+         "/dev/null",
+#endif
+         O_WRONLY);
+      if (fd < 0 || quiet < 0 || dup2(quiet, STDOUT_FD) < 0) {
+         if (fd >= 0) {
+            close(fd);
+         }
+         if (quiet >= 0) {
+            close(quiet);
+         }
+         fprintf(stderr, "fwdsp catalog: cannot isolate JSON stdout\n");
+         return EXIT_FAILURE;
+      }
+      close(quiet);
+      FILE *output = fdopen(fd, "wb");
+      if (!output) {
+         close(fd);
+         return EXIT_FAILURE;
+      }
+      int result = fwdsp_catalog(output);
+      if (fclose(output) != 0) {
+         result = EXIT_FAILURE;
+      }
+      return result;
    }
    int saved_stdout = dup(STDOUT_FD);
    int null_stdout = open(
