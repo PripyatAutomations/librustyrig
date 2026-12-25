@@ -17,6 +17,56 @@ static void test_tick(rr_audio_engine_t *engine, int16_t *stereo, bool *active) 
    assert((*active) == (channel_mask != 0u));
 }
 
+static void suspension_output(const int16_t *pcm, size_t frames, void *user) {
+   (void)pcm;
+   (void)frames;
+   g_atomic_int_inc((gint *)user);
+}
+static void test_engine_suspend_resume(void) {
+   gint calls = 0;
+   rr_audio_engine_t *e = rr_audio_engine_new(suspension_output, &calls);
+   rr_audio_engine_t *peer = rr_audio_engine_new(NULL, NULL);
+   assert(e && peer);
+   const rr_pcm_stream_format_t input = {48000, 1, RR_PCM_S16LE};
+   assert(rr_audio_engine_add_stream_format(e, "source", &input));
+   assert(rr_audio_engine_add_stream_format(peer, "source", &input));
+   assert(rr_audio_engine_route(e, "source", 'L'));
+   assert(rr_audio_engine_route(peer, "source", 'L'));
+   int16_t pcm[960] = {0};
+   assert(rr_audio_engine_push_pcm(e, "source", pcm, G_N_ELEMENTS(pcm)));
+   assert(find_stream(e, "source")->count);
+   assert(rr_audio_engine_suspend(e));
+   assert(rr_audio_engine_suspended(e));
+   assert(!find_stream(e, "source")->count);
+   assert(!find_stream(e, "source")->received);
+   assert(find_stream(e, "source")->route == 'L');
+   assert(!rr_audio_engine_push_pcm(e, "source", pcm, G_N_ELEMENTS(pcm)));
+   rr_audio_engine_t *destinations[] = {peer, e};
+   assert(rr_audio_engine_push_pcm_fanout(destinations, 2, "source", pcm, G_N_ELEMENTS(pcm)) == 1);
+   assert(!find_stream(e, "source")->count);
+   rr_audio_engine_set_idle_output(e, true);
+   assert(rr_audio_engine_start(e));
+   assert(!g_atomic_int_get(&calls));
+   rr_audio_engine_resume(e);
+   const gint64 first_deadline = g_get_monotonic_time() + 2 * G_USEC_PER_SEC;
+   while (!g_atomic_int_get(&calls) && g_get_monotonic_time() < first_deadline) {
+      g_usleep(1000);
+   }
+   assert(g_atomic_int_get(&calls));
+   assert(rr_audio_engine_suspend(e));
+   const gint before = g_atomic_int_get(&calls);
+   g_usleep(3 * AUDIO_PERIOD_US);
+   assert(g_atomic_int_get(&calls) == before);
+   rr_audio_engine_resume(e);
+   const gint64 next_deadline = g_get_monotonic_time() + 2 * G_USEC_PER_SEC;
+   while (g_atomic_int_get(&calls) == before && g_get_monotonic_time() < next_deadline) {
+      g_usleep(1000);
+   }
+   assert(g_atomic_int_get(&calls) > before);
+   rr_audio_engine_free(e);
+   rr_audio_engine_free(peer);
+}
+
 static void test_lifetime_mixer_telemetry(void) {
    rr_audio_engine_t *e = rr_audio_engine_new(NULL, NULL);
    assert(e);
@@ -297,6 +347,7 @@ static void test_source_overflow_health(void) {
    rr_audio_engine_free(e);
 }
 int main(void) {
+   test_engine_suspend_resume();
    test_lifetime_mixer_telemetry();
    test_source_overflow_health();
    test_queue_watermarks();
