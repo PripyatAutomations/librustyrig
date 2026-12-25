@@ -42,8 +42,10 @@ bool rr_audio_graph_plan_rates(const rr_audio_graph_snapshot_t *topology,
       if (node->resampling && node->rate_hz && node->downstream_rate_hz &&
           node->rate_hz != node->downstream_rate_hz) {
          if (requested) return false;
-         masks[i] = planned_mask(node->downstream_rate_hz);
-         if (!masks[i]) return false;
+         if (node->rate_hz < 8000u || node->rate_hz > 192000u ||
+             node->downstream_rate_hz < 8000u || node->downstream_rate_hz > 192000u)
+            return false;
+         plan.node_rate_hz[i] = node->downstream_rate_hz;
       } else {
          const guint32 fixed = node->downstream_rate_hz ? node->downstream_rate_hz : node->rate_hz;
          if (requested) {
@@ -54,8 +56,9 @@ bool rr_audio_graph_plan_rates(const rr_audio_graph_snapshot_t *topology,
                return false;
             masks[i] = requested;
          } else {
-            masks[i] = planned_mask(fixed);
-            if (fixed && !masks[i]) return false;
+            if (fixed && (fixed < 8000u || fixed > 192000u)) return false;
+            /* Fixed PCM clocks need not be flexible DSP clock candidates. */
+            plan.node_rate_hz[i] = fixed;
          }
       }
       if (masks[i]) {
@@ -71,11 +74,8 @@ bool rr_audio_graph_plan_rates(const rr_audio_graph_snapshot_t *topology,
       if (edge->src >= plan.node_count || edge->dst >= plan.node_count)
          return false;
       if (!planned_pcm_link(edge)) continue;
-      /* A disconnected/unobserved device may not publish a PCM clock
-       * yet. Keep that edge unchanged until the source is measurable;
-       * never invent a conversion based on missing metadata. */
-      if (!masks[edge->src] || !masks[edge->dst])
-         continue;
+      /* Unknown clocks remain zero in the plan; only known clocks
+       * participate in conversions in the final edge pass. */
    }
    /* Assign a whole connected group of rate-flexible processors first.
     * Independent one-at-a-time optimization gets trapped if two 48k

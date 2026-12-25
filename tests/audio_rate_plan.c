@@ -285,7 +285,32 @@ static void dormant_sdr_chain_test(void) {
    assert(count==3 && reachable[1].node==1 && reachable[2].node==2);
    g_free(p);g_free(g);
 }
+static void native_sdr_clock_test(void) {
+   rr_audio_graph_snapshot_t *g = new_graph();
+   rr_ag_rate_plan_t *p = g_new0(rr_ag_rate_plan_t, 1);
+   guint8 caps[RR_AUDIO_GRAPH_MAX_NODES] = {0};
+   node(g,0,"ubersdr.am",RR_AG_SOURCE,24000);
+   node(g,1,"filter16",RR_AG_PROCESSOR,16000);
+   wire(g,0,1);
+   assert(rr_audio_graph_plan_rates(g,caps,p));
+   assert(p->node_rate_hz[0] == 24000 && p->node_rate_hz[1] == 16000);
+   assert(p->conversion_count == 1 && p->converter_input_hz[0] == 24000 &&
+          p->converter_output_hz[0] == 16000);
+   rr_ag_rate_transition_t *tx = rr_audio_graph_rate_transition_prepare(g,caps,NULL,NULL,NULL);
+   assert(tx && rr_audio_graph_rate_transition_converter(tx,2));
+   int16_t input[480] = {0}, output[324];
+   size_t produced = 0;
+   assert(rr_audio_graph_rate_transition_convert(tx,2,input,480,1,output,
+                                                 G_N_ELEMENTS(output),&produced));
+   assert(produced > 0 && produced <= G_N_ELEMENTS(output));
+   rr_audio_graph_rate_transition_free(tx);
+   assert(rr_audio_graph_listen_bus(24000,"local.mix.rx.hq"));
+   assert(!rr_audio_graph_listen_bus(24000,"local.mix.rx.lq"));
+   g_free(p);
+   g_free(g);
+}
 int main(void) {
+   native_sdr_clock_test();
    dormant_sdr_chain_test();
    rate_plan_test();
    avoid_double_conversion_test();

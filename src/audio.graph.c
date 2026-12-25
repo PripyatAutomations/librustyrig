@@ -205,7 +205,7 @@ static gint lookup(const rr_audio_graph_t *g, const char *id) {
 }
 
 const char *rr_audio_graph_listen_bus(unsigned downstream_rate_hz, const char *requested_mixer) {
-   if (!requested_mixer || !downstream_rate_hz || (downstream_rate_hz > 16000 && downstream_rate_hz != 44100 && downstream_rate_hz != 48000)) {
+   if (!requested_mixer || downstream_rate_hz < 8000u || downstream_rate_hz > 192000u) {
       return NULL;
    }
    const gboolean hq = downstream_rate_hz > 16000;
