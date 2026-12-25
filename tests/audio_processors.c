@@ -835,7 +835,35 @@ static void test_native_filters(void) {
       assert(filter_response(RR_AUDIO_FILTER_BAND_PASS, rate, 5000.) < .3);
    }
 }
+/* Exercise the actual in-place, stereo-safe shared depth implementation.
+ * DC is deeply rejected by high-pass, making the residual dry amplitude
+ * directly measurable without an ambiguous transition-band phase. */
+static void test_filter_attenuation(void) {
+   const unsigned rates[]={16000,44100,48000};
+   const double depths[]={0.,6.,20.,40.,120.};
+   for(unsigned r=0;r<sizeof(rates)/sizeof(*rates);r++) {
+      for(unsigned d=0;d<sizeof(depths)/sizeof(*depths);d++) {
+         rr_audio_filter_t filter={0};
+         assert(rr_audio_filter_set(&filter,RR_AUDIO_FILTER_HIGH_PASS,rates[r],2,1000.,.70710678));
+         float pcm[640];
+         for(unsigned block=0;block<100;block++) {
+            for(unsigned i=0;i<320;i++) {
+               pcm[2*i]=.5f;
+               pcm[2*i+1]=0.f;
+            }
+            assert(rr_audio_filter_process_attenuated(&filter,pcm,pcm,320,depths[d]));
+         }
+         const double expected=depths[d]>=120.?0.:.5*pow(10.,-depths[d]/20.);
+         assert(fabs(pcm[638]-expected)<1e-5);
+         assert(pcm[639]==0.f);
+         assert(!rr_audio_filter_process_attenuated(&filter,pcm,pcm,320,NAN));
+         assert(!rr_audio_filter_process_attenuated(&filter,pcm,pcm,320,-1.));
+         assert(!rr_audio_filter_process_attenuated(&filter,pcm,pcm,320,121.));
+      }
+   }
+}
 int main(void) {
+   test_filter_attenuation();
    test_native_filters();
    tone_detector_test();
    gate_test();
