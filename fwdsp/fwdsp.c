@@ -1861,7 +1861,30 @@ static int fwdsp_catalog(FILE *output) {
       }
    }
    gst_plugin_feature_list_free(features);
-   g_string_append_printf(out, "],\"factory_count\":%u}\n", count);
+   g_string_append_printf(out, "],\"factory_count\":%u,\"plugins\":[", count);
+   GList *plugins = gst_registry_get_plugin_list(gst_registry_get());
+   unsigned plugin_count = 0;
+   for (GList *it = plugins; it && plugin_count < 4096; it = it->next) {
+      GstPlugin *plugin = GST_PLUGIN(it->data);
+      if (plugin_count++) {
+         g_string_append_c(out, ',');
+      }
+      g_string_append_c(out, '{');
+      const char *keys[] = {"name", "description", "version", "license", "package", "origin"};
+      const char *values[] = {gst_plugin_get_name(plugin), gst_plugin_get_description(plugin),
+         gst_plugin_get_version(plugin), gst_plugin_get_license(plugin),
+         gst_plugin_get_package(plugin), gst_plugin_get_origin(plugin)};
+      for (unsigned i = 0; i < G_N_ELEMENTS(keys); i++) {
+         if (i) {
+            g_string_append_c(out, ',');
+         }
+         g_string_append_printf(out, "\"%s\":", keys[i]);
+         catalog_string(out, values[i]);
+      }
+      g_string_append_c(out, '}');
+   }
+   gst_plugin_list_free(plugins);
+   g_string_append_printf(out, "],\"plugin_count\":%u}\n", plugin_count);
    int result = fwrite(out->str, 1, out->len, output) == out->len && fflush(output) == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
    g_string_free(out, TRUE);
    return result;
