@@ -14,6 +14,9 @@ typedef struct {
    char id[64];
    gboolean occupied, known[2];
    guint64 frames[2];
+   gboolean queue_known, queue_range_known;
+   guint32 queued_ms, queue_min_ms, queue_max_ms;
+   guint64 dropped_frames, starvation_events;
    gint64 observed_us;
 } rr_pcm_account_t;
 static GMutex pcm_account_lock;
@@ -54,6 +57,27 @@ void rr_audio_graph_pcm_account(const char *id, gboolean output, guint64 frames)
    }
    g_mutex_unlock(&pcm_account_lock);
 }
+static guint32 pcm_frames_ms(guint64 frames, guint32 rate) {
+   if (!rate) return 0;
+   return (guint32)MIN((long double)G_MAXUINT32, (long double)frames * 1000.L / rate);
+}
+void rr_audio_graph_pcm_queue_account(const char *id, guint32 rate, guint64 queued,
+   gboolean range_known, guint64 minimum, guint64 maximum, guint64 dropped, guint64 starvation) {
+   if (!rate) return;
+   g_mutex_lock(&pcm_account_lock);
+   rr_pcm_account_t *entry = pcm_account_find(id, TRUE);
+   if (entry) {
+      entry->queue_known = TRUE;
+      entry->queue_range_known = range_known;
+      entry->queued_ms = pcm_frames_ms(queued, rate);
+      entry->queue_min_ms = pcm_frames_ms(minimum, rate);
+      entry->queue_max_ms = pcm_frames_ms(maximum, rate);
+      entry->dropped_frames = dropped;
+      entry->starvation_events = starvation;
+      entry->observed_us = g_get_monotonic_time();
+   }
+   g_mutex_unlock(&pcm_account_lock);
+}
 void rr_audio_graph_pcm_account_reset(const char *id) {
    g_mutex_lock(&pcm_account_lock);
    rr_pcm_account_t *entry = pcm_account_find(id, FALSE);
@@ -73,6 +97,15 @@ void rr_audio_graph_pcm_account_snapshot(rr_ag_view_node_t *node, const char *id
    node->pcm_output_frames_known = entry && entry->known[1];
    node->pcm_input_frames = entry ? entry->frames[0] : 0;
    node->pcm_output_frames = entry ? entry->frames[1] : 0;
+   if (entry && entry->queue_known) {
+      node->pcm_telemetry_valid = TRUE;
+      node->queued_ms = entry->queued_ms;
+      node->queue_range_valid = entry->queue_range_known;
+      node->queue_min_ms = entry->queue_min_ms;
+      node->queue_max_ms = entry->queue_max_ms;
+      node->dropped_frames = entry->dropped_frames;
+      node->starvation_events = entry->starvation_events;
+   }
    g_mutex_unlock(&pcm_account_lock);
 }
 static gint pcm_observation_recent(gconstpointer a, gconstpointer b) {
@@ -92,14 +125,17 @@ guint rr_audio_graph_pcm_account_list(rr_ag_pcm_observation_t *out, guint capaci
    g_mutex_lock(&pcm_account_lock);
    for (guint i = 0; i < RR_PCM_ACCOUNT_SLOTS; i++) {
       const rr_pcm_account_t *entry = &pcm_accounts[i];
-      if (!entry->id[0] || (!entry->known[0] && !entry->known[1])) {
+      if (!entry->id[0] || (!entry->known[0] && !entry->known[1] && !entry->queue_known)) {
          continue;
       }
       rr_ag_pcm_observation_t *row = &all[count++];
       *row = (rr_ag_pcm_observation_t){
          .input_known = entry->known[0], .output_known = entry->known[1],
          .input_frames = entry->frames[0], .output_frames = entry->frames[1],
-         .observed_us = entry->observed_us};
+         .queue_known = entry->queue_known, .queue_range_known = entry->queue_range_known,
+         .queued_ms = entry->queued_ms, .queue_min_ms = entry->queue_min_ms,
+         .queue_max_ms = entry->queue_max_ms, .dropped_frames = entry->dropped_frames,
+         .starvation_events = entry->starvation_events, .observed_us = entry->observed_us};
       g_strlcpy(row->id, entry->id, sizeof(row->id));
    }
    g_mutex_unlock(&pcm_account_lock);

@@ -155,9 +155,15 @@ typedef struct {
    char id[64];
    gboolean input_known, output_known;
    guint64 input_frames, output_frames;
+   gboolean queue_known, queue_range_known;
+   guint32 queued_ms, queue_min_ms, queue_max_ms;
+   guint64 dropped_frames, starvation_events;
    gint64 observed_us;
 } rr_ag_pcm_observation_t;
 guint rr_audio_graph_pcm_account_list(rr_ag_pcm_observation_t *out, guint capacity);
+/* The caller supplies a measured queue snapshot in its own clock domain. */
+void rr_audio_graph_pcm_queue_account(const char *id, guint32 rate, guint64 queued,
+   gboolean range_known, guint64 minimum, guint64 maximum, guint64 dropped, guint64 starvation);
 void rr_audio_graph_pcm_device_key(const char *device, char key[64]);
 /* Stable textual PCM pin identity. The graph stores a channel mask and
  * direction, never a fictitious stereo wire. Display captions may simply
