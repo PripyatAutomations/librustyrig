@@ -296,6 +296,9 @@ static void test_extended_network_rx_jitter(void) {
 static void test_pcm_voltage_probe(void) {
    rr_audio_engine_t *e = rr_audio_engine_new(NULL, NULL);
    assert(e && rr_audio_engine_add_stream(e, "probe.audio"));
+   /* A probe observes an explicitly disconnected stream; add_stream()
+    * starts with the normal stereo route, so disconnect it for this test. */
+   assert(rr_audio_engine_route(e, "probe.audio", 'M'));
    double volts = 0.;
    assert(!rr_audio_engine_stream_voltage(e, "probe.audio", 0, &volts));
    assert(rr_audio_engine_stream_probe(e, "probe.audio", true));
