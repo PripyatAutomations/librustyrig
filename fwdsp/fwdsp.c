@@ -98,6 +98,7 @@ static int rr_fwdsp_win_poll(struct pollfd *fds, size_t count, int timeout_ms) {
 #define __FWDSP
 #endif
 #include <librustyaxe/core.h>
+#include <librustyaxe/json.h>
 #include <librustyaxe/util.file.h>
 #include <libfwdspmgr/fwdsp-mgr.h>
 #include <fwdsp/fwdsp-shared.h>
@@ -1775,8 +1776,16 @@ static void gst_log_handler(GstDebugCategory *category, GstDebugLevel level, con
    g_printerr("GST %s: %s\n", gst_debug_level_get_name(level), gst_debug_message_get(message));
 }
 
-/* One-shot metadata IPC. Only the worker loads the GStreamer registry;
- * no pipeline or audio device is instantiated by this request. */
+/* One-shot metadata IPC. Only fwdsp loads the registry. No elements are
+ * instantiated, no audio devices opened, and stdout is exclusively JSON. */
+static void catalog_string(GString *out, const char *value) {
+   gchar *valid = g_utf8_make_valid(value ? value : "", -1);
+   char *quoted = json_escape(valid);
+   g_string_append(out, quoted ? quoted : "\"\"");
+   free(quoted);
+   g_free(valid);
+}
+
 static int fwdsp_catalog(void) {
    GError *error = NULL;
    if (!gst_init_check(NULL, NULL, &error)) {
@@ -1784,8 +1793,7 @@ static int fwdsp_catalog(void) {
       g_clear_error(&error);
       return EXIT_FAILURE;
    }
-   GKeyFile *catalog = g_key_file_new();
-   g_key_file_set_integer(catalog, "catalog", "version", 1);
+   GString *out = g_string_new("{\"schema\":1,\"factories\":[");
    GList *features = gst_registry_get_feature_list(gst_registry_get(), GST_TYPE_ELEMENT_FACTORY);
    unsigned count = 0;
    for (GList *it = features; it && count < 4096; it = it->next) {
@@ -1794,7 +1802,10 @@ static int fwdsp_catalog(void) {
       if (!name || !*name || strlen(name) > 160) {
          continue;
       }
-      char *group = g_strdup_printf("factory:%s", name);
+      if (count++) {
+         g_string_append_c(out, ',');
+      }
+      g_string_append_c(out, '{');
       const char *provider = gst_plugin_feature_get_plugin_name(GST_PLUGIN_FEATURE(factory));
       GstPlugin *plugin = provider ? gst_registry_find_plugin(gst_registry_get(), provider) : NULL;
       const char *keys[] = {"name", "plugin", "klass", "description", "longname", "author",
@@ -1808,44 +1819,51 @@ static int fwdsp_catalog(void) {
          plugin ? gst_plugin_get_package(plugin) : NULL,
          plugin ? gst_plugin_get_origin(plugin) : NULL};
       for (unsigned i = 0; i < G_N_ELEMENTS(keys); i++) {
-         g_key_file_set_string(catalog, group, keys[i], values[i] ? values[i] : "");
+         if (i) {
+            g_string_append_c(out, ',');
+         }
+         g_string_append_printf(out, "\"%s\":", keys[i]);
+         catalog_string(out, values[i]);
       }
+      g_string_append(out, ",\"pads\":[");
       unsigned pads = 0;
       for (const GList *p = gst_element_factory_get_static_pad_templates(factory); p && pads < 64; p = p->next) {
          GstStaticPadTemplate *pad = p->data;
          if (!pad || !pad->name_template) {
             continue;
          }
-         char *key = g_strdup_printf("pad%u", pads++);
+         if (pads++) {
+            g_string_append_c(out, ',');
+         }
          GstCaps *caps = gst_static_pad_template_get_caps(pad);
          char *caps_text = caps ? gst_caps_to_string(caps) : NULL;
          gboolean pcm = caps && gst_caps_is_any(caps);
          for (guint i = 0; caps && !pcm && i < gst_caps_get_size(caps); i++) {
             pcm = !strcmp(gst_structure_get_name(gst_caps_get_structure(caps, i)), "audio/x-raw");
          }
-         const char *fields[] = {pad->name_template, pad->direction == GST_PAD_SRC ? "out" : "in",
-            pad->presence == GST_PAD_ALWAYS ? "always" : pad->presence == GST_PAD_REQUEST ? "request" : "sometimes",
-            caps_text ? caps_text : "", pcm ? "pcm" : ""};
-         g_key_file_set_string_list(catalog, group, key, fields, G_N_ELEMENTS(fields));
-         g_free(key);
+         g_string_append(out, "{\"name\":");
+         catalog_string(out, pad->name_template);
+         g_string_append(out, ",\"direction\":");
+         catalog_string(out, pad->direction == GST_PAD_SRC ? "out" : "in");
+         g_string_append(out, ",\"presence\":");
+         catalog_string(out, pad->presence == GST_PAD_ALWAYS ? "always" : pad->presence == GST_PAD_REQUEST ? "request" : "sometimes");
+         g_string_append(out, ",\"caps\":");
+         catalog_string(out, caps_text);
+         g_string_append_printf(out, ",\"pcm\":%s}", pcm ? "true" : "false");
          g_free(caps_text);
          if (caps) {
             gst_caps_unref(caps);
          }
       }
-      g_key_file_set_integer(catalog, group, "pads", pads);
+      g_string_append(out, "]}");
       if (plugin) {
          gst_object_unref(plugin);
       }
-      g_free(group);
-      count++;
    }
    gst_plugin_feature_list_free(features);
-   gsize length = 0;
-   gchar *data = g_key_file_to_data(catalog, &length, NULL);
-   int result = fwrite(data, 1, length, stdout) == length && fflush(stdout) == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
-   g_free(data);
-   g_key_file_unref(catalog);
+   g_string_append(out, "]}\n");
+   int result = fwrite(out->str, 1, out->len, stdout) == out->len && fflush(stdout) == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+   g_string_free(out, TRUE);
    return result;
 }
 
@@ -1861,7 +1879,7 @@ int main(int argc, char *argv[]) {
       }
    }
 #endif
-   if (argc == 2 && !strcmp(argv[1], "--catalog-v1")) {
+   if (argc == 2 && !strcmp(argv[1], "--catalog-json")) {
       return fwdsp_catalog();
    }
    int saved_stdout = dup(STDOUT_FD);
