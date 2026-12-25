@@ -324,19 +324,20 @@ typedef struct {
 } rr_audio_codec_template_t;
 size_t rr_audio_codec_default_count(void);
 bool rr_audio_codec_default_at(size_t index, rr_audio_codec_template_t *out);
-/* Host-local GStreamer factory inventory. This deliberately does not link
- * GTK or GStreamer into the core: the shared loader discovers libgstreamer
- * at runtime, and returns borrowed metadata only during each callback.
- * Both rrclient's Add palette and rrserver's catalog publisher use the
- * identical inventory source and field contract. */
+/* Host-local GStreamer inventory is a versioned fwdsp subprocess snapshot.
+ * Caller owns the returned key file; no GStreamer is loaded in the host.
+ * Groups factory:<id> contain metadata and padN string lists.
+ * A NULL return sets error; there is no in-process fallback. */
+GKeyFile *rr_audio_gst_catalog_snapshot(GError **error);
+/* Both hosts use identical metadata. Callback strings are borrowed. */
 typedef struct {
    const char *factory, *klass, *description, *plugin;
 } rr_audio_gst_factory_info_t;
 typedef bool (*rr_audio_gst_factory_visit_fn)(
    const rr_audio_gst_factory_info_t *info, void *user);
 size_t rr_audio_gst_factory_foreach(rr_audio_gst_factory_visit_fn visit,void *user);
-/* Host-native GStreamer pad templates, queried without starting a worker
- * or linking libgstreamer into the core. REQUEST templates (e.g. src_%u)
+/* Host-native GStreamer pad templates, queried through fwdsp
+ * without loading libgstreamer into the core. REQUEST templates (e.g. src_%u)
  * are metadata: each concrete pad must be explicitly instantiated/wired.
  * type=3 means audio/x-raw or unconstrained Gst caps on an audio page.
  * Pads with non-PCM caps are deliberately not misidentified as audio. */
