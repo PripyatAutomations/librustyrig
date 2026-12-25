@@ -56,3 +56,6 @@ __pycache__/
 
 # Generated MIDI monitor executable.
 /midi/rrmidi-monitor
+/midi/rrmidi-monitor.exe
+/midi/rrmidi-winmm.dll
+/midi/rrmidi-coremidi.dylib
