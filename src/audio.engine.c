@@ -195,6 +195,7 @@ struct rr_audio_engine {
    rr_audio_output_fn pre_gain_tap;
    void *pre_gain_user;
    rr_audio_engine_stats_t stats;
+   uint64_t lifetime_in, lifetime_out, lifetime_drops, lifetime_starves;
    int gain[2];
    double mix_gain[2], sink_gain[2];
    double mix_db[2], sink_db[2];
@@ -261,6 +262,7 @@ static void tick(rr_audio_engine_t *e, int16_t *stereo, bool *active, unsigned *
                if (!s->starved) {
                   e->stats.starvation_events++;
                   s->starvation_events++;
+                  e->lifetime_starves++;
                   s->health_starves++;
                }
                s->starved = true;
@@ -289,6 +291,7 @@ static void tick(rr_audio_engine_t *e, int16_t *stereo, bool *active, unsigned *
          if (!s->starved) {
             e->stats.starvation_events++;
             s->starvation_events++;
+            e->lifetime_starves++;
             s->health_starves++;
          }
          s->starved = true;
@@ -349,6 +352,7 @@ static void tick(rr_audio_engine_t *e, int16_t *stereo, bool *active, unsigned *
    }
 
    e->stats.blocks++;
+   if (*active) e->lifetime_out += block;
    int left = e->gain[0], right = e->gain[1];
    double mix_gain[2] = {e->mix_gain[0], e->mix_gain[1]};
    double sink_gain[2] = {e->sink_gain[0], e->sink_gain[1]};
@@ -813,6 +817,27 @@ bool rr_audio_engine_stream_format(rr_audio_engine_t *e, const char *id, rr_pcm_
    return s != NULL;
 }
 
+bool rr_audio_engine_mixer_observation(rr_audio_engine_t *e, rr_audio_mixer_observation_t *out) {
+   if (!e || !out) return false;
+   g_mutex_lock(&e->lock);
+   *out = (rr_audio_mixer_observation_t){
+      .rate_hz=e->sample_rate_hz, .input_frames=e->lifetime_in,
+      .output_frames=e->lifetime_out, .dropped_frames=e->lifetime_drops,
+      .starvation_events=e->lifetime_starves};
+   for (const stream_t *s = e->streams; s; s=s->next) {
+      if (s->route=='M' || s->muted) continue;
+      out->queue_known = true;
+      out->queued_frames = MAX(out->queued_frames, s->count);
+      if (s->queue_range_valid) {
+         if (!out->queue_range_valid) out->queue_min_frames = s->queue_min_frames;
+         else out->queue_min_frames = MIN(out->queue_min_frames, s->queue_min_frames);
+         out->queue_max_frames = MAX(out->queue_max_frames, s->queue_max_frames);
+         out->queue_range_valid = true;
+      }
+   }
+   g_mutex_unlock(&e->lock);
+   return true;
+}
 bool rr_audio_engine_stream_status(rr_audio_engine_t *e, const char *id, rr_audio_stream_status_t *status) {
    if (!e || !id || !status) {
       return false;
@@ -1021,6 +1046,7 @@ static void enqueue_stereo(rr_audio_engine_t *e, stream_t *s, float l, float r) 
       s->count--;
       e->stats.overflow_samples++;
       s->dropped_frames++;
+      e->lifetime_drops++;
       s->health_drops++;
    }
    size_t index = (s->head + s->count) % AUDIO_CAPACITY;
@@ -1204,6 +1230,7 @@ static size_t discard_source_burst(rr_audio_engine_t *e, stream_t *s, size_t fra
    const uint64_t discarded = s->count;
    e->stats.overflow_samples += lost + discarded;
    s->dropped_frames += lost + discarded;
+   e->lifetime_drops += lost + discarded;
    s->health_drops += lost + discarded;
    s->head = s->count = 0;
    s->primed = s->ever_primed = s->starved = false;
@@ -1266,6 +1293,7 @@ static bool rr_audio_engine_push_pcm_capture(rr_audio_engine_t *e, const char *i
    s->fanout_limit = capacity;
    e->stats.push_calls++;
    e->stats.pushed_samples += frames;
+   e->lifetime_in += frames;
    e->stats.max_push_samples = MAX(e->stats.max_push_samples, frames);
    /* Converting minutes of PCM under the mixer lock is wasted work: the
     * output queue only retains 240 ms. Skip the oldest producer frames
@@ -1414,6 +1442,7 @@ size_t rr_audio_engine_push_pcm_fanout(rr_audio_engine_t *const *engines,
                enqueue_stereo(target, dest, converted[2*k], converted[2*k+1]);
             target->stats.push_calls++;
             target->stats.pushed_samples += frames;
+            target->lifetime_in += frames;
             target->stats.max_push_samples = MAX(target->stats.max_push_samples, frames);
             target->stats.shared_fir_reuses++;
             reused++;

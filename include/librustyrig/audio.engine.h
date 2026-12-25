@@ -179,6 +179,18 @@ typedef struct {
    bool muted; /* Independent control gate; does not rewrite the routing. */
 } rr_audio_stream_status_t;
 bool rr_audio_engine_stream_status(rr_audio_engine_t *engine, const char *id, rr_audio_stream_status_t *status);
+/* Lifetime mixer measurements, unaffected by periodic diagnostic resets.
+ * Input counts source-clock frames accepted across all inputs; output
+ * counts active output-clock frames. Queue depth is the largest currently
+ * routed input queue (not a sum of parallel queues). Range is the extrema
+ * across observed routed input queues, at the mixer clock. */
+typedef struct {
+   uint32_t rate_hz;
+   uint64_t input_frames, output_frames, dropped_frames, starvation_events;
+   size_t queued_frames, queue_min_frames, queue_max_frames;
+   bool queue_known, queue_range_valid;
+} rr_audio_mixer_observation_t;
+bool rr_audio_engine_mixer_observation(rr_audio_engine_t *engine, rr_audio_mixer_observation_t *out);
 
 /* Control-thread diagnostic snapshot of the worst-starved, explicitly
  * routed PCM producers during the current observation window.
