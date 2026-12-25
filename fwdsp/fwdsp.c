@@ -1890,6 +1890,244 @@ static int fwdsp_catalog(FILE *output) {
    return result;
 }
 
+/* Metadata-only pipeline parse. Never change element state: parsing is
+ * performed by an expendable fwdsp process, not an audio worker or host. */
+static gboolean catalog_collect_nodes(GstElement *element, GPtrArray *nodes,
+                                     gboolean root) {
+   GstElementFactory *factory = gst_element_get_factory(element);
+   if (GST_IS_BIN(element) && (root || !factory)) {
+      GstIterator *it = gst_bin_iterate_elements(GST_BIN(element));
+      GValue value = G_VALUE_INIT;
+      GstIteratorResult status;
+      gboolean ok = TRUE;
+      while ((status = gst_iterator_next(it, &value)) == GST_ITERATOR_OK) {
+         ok = catalog_collect_nodes(g_value_get_object(&value), nodes, FALSE);
+         g_value_reset(&value);
+         if (!ok) {
+            break;
+         }
+      }
+      if (G_VALUE_TYPE(&value)) {
+         g_value_unset(&value);
+      }
+      gst_iterator_free(it);
+      return ok && status == GST_ITERATOR_DONE;
+   }
+   if (!factory || nodes->len >= 128) {
+      return FALSE;
+   }
+   g_ptr_array_add(nodes, gst_object_ref(element));
+   return TRUE;
+}
+
+static GstPad *catalog_resolve_pad(GstPad *pad) {
+   GstPad *resolved = gst_object_ref(pad);
+   for (unsigned depth = 0; resolved && GST_IS_GHOST_PAD(resolved) && depth < 32; depth++) {
+      GstPad *target = gst_ghost_pad_get_target(GST_GHOST_PAD(resolved));
+      gst_object_unref(resolved);
+      resolved = target;
+   }
+   return resolved;
+}
+
+static void catalog_double(GString *out, double value) {
+   char buf[G_ASCII_DTOSTR_BUF_SIZE];
+   g_string_append(out, g_ascii_dtostr(buf, sizeof(buf), value));
+}
+
+/* Expose actual configured values of writable, readable LV2 controls.
+ * Unsupported types are not guessed or exposed as fake numeric pins. */
+static void catalog_properties(GString *out, GstElement *element) {
+   guint count = 0, emitted = 0;
+   GParamSpec **specs = g_object_class_list_properties(G_OBJECT_GET_CLASS(element), &count);
+   g_string_append(out, ",\"properties\":[");
+   for (guint i = 0; i < count && emitted < 256; i++) {
+      GParamSpec *spec = specs[i];
+      if (!(spec->flags & G_PARAM_READABLE) || !(spec->flags & G_PARAM_WRITABLE) ||
+          (spec->flags & G_PARAM_CONSTRUCT_ONLY) || !strcmp(spec->name, "name") ||
+          !strcmp(spec->name, "parent")) {
+         continue;
+      }
+      double low = 0., high = 0., step = .01, actual = 0.;
+      const char *type = "number";
+      GValue value = G_VALUE_INIT;
+      g_value_init(&value, G_PARAM_SPEC_VALUE_TYPE(spec));
+      g_object_get_property(G_OBJECT(element), spec->name, &value);
+      gboolean valid = TRUE;
+      if (G_IS_PARAM_SPEC_DOUBLE(spec)) {
+         low = G_PARAM_SPEC_DOUBLE(spec)->minimum;
+         high = G_PARAM_SPEC_DOUBLE(spec)->maximum;
+         actual = g_value_get_double(&value);
+      } else if (G_IS_PARAM_SPEC_FLOAT(spec)) {
+         low = G_PARAM_SPEC_FLOAT(spec)->minimum;
+         high = G_PARAM_SPEC_FLOAT(spec)->maximum;
+         actual = g_value_get_float(&value);
+      } else if (G_IS_PARAM_SPEC_INT(spec)) {
+         low = G_PARAM_SPEC_INT(spec)->minimum;
+         high = G_PARAM_SPEC_INT(spec)->maximum;
+         actual = g_value_get_int(&value);
+         step = 1.;
+      } else if (G_IS_PARAM_SPEC_UINT(spec)) {
+         low = G_PARAM_SPEC_UINT(spec)->minimum;
+         high = G_PARAM_SPEC_UINT(spec)->maximum;
+         actual = g_value_get_uint(&value);
+         step = 1.;
+      } else if (G_IS_PARAM_SPEC_BOOLEAN(spec)) {
+         high = 1.;
+         actual = g_value_get_boolean(&value) ? 1. : 0.;
+         step = 1.;
+         type = "boolean";
+      } else if (G_IS_PARAM_SPEC_STRING(spec)) {
+         high = 1.;
+         step = 1.;
+         type = "string";
+      } else {
+         valid = FALSE;
+      }
+      if (valid && isfinite(low) && isfinite(high) && isfinite(actual) && high > low) {
+         if (emitted++) {
+            g_string_append_c(out, ',');
+         }
+         g_string_append(out, "{\"name\":");
+         catalog_string(out, spec->name);
+         g_string_append(out, ",\"label\":");
+         catalog_string(out, g_param_spec_get_nick(spec));
+         g_string_append(out, ",\"type\":");
+         catalog_string(out, type);
+         g_string_append(out, ",\"min\":");
+         catalog_double(out, low);
+         g_string_append(out, ",\"max\":");
+         catalog_double(out, high);
+         g_string_append(out, ",\"step\":");
+         catalog_double(out, step);
+         g_string_append(out, ",\"value\":");
+         if (!strcmp(type, "string")) {
+            catalog_string(out, g_value_get_string(&value));
+         } else {
+            catalog_double(out, actual);
+         }
+         g_string_append_c(out, '}');
+      }
+      g_value_unset(&value);
+   }
+   g_free(specs);
+   g_string_append_printf(out, "],\"property_count\":%u", emitted);
+}
+
+static int fwdsp_parse_pipeline(FILE *output) {
+   char launch[8193];
+   size_t length = fread(launch, 1, sizeof(launch), stdin);
+   if (ferror(stdin) || !length || length >= sizeof(launch) ||
+       memchr(launch, 0, length)) {
+      fprintf(stderr, "fwdsp pipeline: expected 1-8192 bytes of launch text on stdin\n");
+      return EXIT_FAILURE;
+   }
+   launch[length] = 0;
+   GError *error = NULL;
+   if (!gst_init_check(NULL, NULL, &error)) {
+      fprintf(stderr, "fwdsp pipeline: %s\n", error ? error->message : "GStreamer initialization failed");
+      g_clear_error(&error);
+      return EXIT_FAILURE;
+   }
+   GstElement *root = gst_parse_launch_full(launch, NULL, GST_PARSE_FLAG_FATAL_ERRORS, &error);
+   if (!root || error) {
+      fprintf(stderr, "fwdsp pipeline: %s\n", error ? error->message : "No pipeline created");
+      g_clear_error(&error);
+      gst_clear_object(&root);
+      return EXIT_FAILURE;
+   }
+   GPtrArray *nodes = g_ptr_array_new_with_free_func((GDestroyNotify)gst_object_unref);
+   gboolean ok = catalog_collect_nodes(root, nodes, TRUE) && nodes->len > 0;
+   GHashTable *indices = g_hash_table_new(g_direct_hash, g_direct_equal);
+   GHashTable *names = g_hash_table_new(g_str_hash, g_str_equal);
+   GString *out = g_string_new("{\"schema\":1,\"nodes\":[");
+   for (guint i = 0; ok && i < nodes->len; i++) {
+      GstElement *element = g_ptr_array_index(nodes, i);
+      GstElementFactory *factory = gst_element_get_factory(element);
+      const char *name = GST_ELEMENT_NAME(element);
+      const char *provider = gst_plugin_feature_get_plugin_name(GST_PLUGIN_FEATURE(factory));
+      if (!name || !*name || g_hash_table_contains(names, name)) {
+         ok = FALSE;
+         break;
+      }
+      g_hash_table_add(names, (gpointer)name);
+      g_hash_table_insert(indices, element, GUINT_TO_POINTER(i + 1));
+      if (i) {
+         g_string_append_c(out, ',');
+      }
+      g_string_append(out, "{\"name\":");
+      catalog_string(out, name);
+      g_string_append(out, ",\"factory\":");
+      catalog_string(out, gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory)));
+      g_string_append(out, ",\"plugin\":");
+      catalog_string(out, provider);
+      if (!g_strcmp0(provider, "lv2")) {
+         catalog_properties(out, element);
+      }
+      g_string_append_c(out, '}');
+   }
+   g_string_append_printf(out, "],\"node_count\":%u,\"links\":[", nodes->len);
+   guint links = 0;
+   for (guint i = 0; ok && i < nodes->len; i++) {
+      GstElement *element = g_ptr_array_index(nodes, i);
+      GstIterator *it = gst_element_iterate_src_pads(element);
+      GValue value = G_VALUE_INIT;
+      GstIteratorResult status;
+      while ((status = gst_iterator_next(it, &value)) == GST_ITERATOR_OK) {
+         GstPad *src = catalog_resolve_pad(g_value_get_object(&value));
+         GstPad *peer = gst_pad_get_peer(g_value_get_object(&value));
+         /* A ghosted child pad may be linked through a parent bin. The
+          * old importer could only resolve actual peer pads; do not invent
+          * delayed/dynamic links not present in the parsed graph. */
+         GstPad *dst = peer ? catalog_resolve_pad(peer) : NULL;
+         GstElement *a = src ? gst_pad_get_parent_element(src) : NULL;
+         GstElement *b = dst ? gst_pad_get_parent_element(dst) : NULL;
+         guint ai = GPOINTER_TO_UINT(g_hash_table_lookup(indices, a));
+         guint bi = GPOINTER_TO_UINT(g_hash_table_lookup(indices, b));
+         if (ai && bi) {
+            if (links >= 512) {
+               ok = FALSE;
+            } else {
+               if (links++) {
+                  g_string_append_c(out, ',');
+               }
+               g_string_append_printf(out, "{\"src\":%u,\"dst\":%u,\"src_pad\":", ai - 1, bi - 1);
+               catalog_string(out, GST_PAD_NAME(src));
+               g_string_append(out, ",\"dst_pad\":");
+               catalog_string(out, GST_PAD_NAME(dst));
+               g_string_append_c(out, '}');
+            }
+         }
+         gst_clear_object(&a);
+         gst_clear_object(&b);
+         gst_clear_object(&src);
+         gst_clear_object(&dst);
+         gst_clear_object(&peer);
+         g_value_reset(&value);
+         if (!ok) {
+            break;
+         }
+      }
+      if (G_VALUE_TYPE(&value)) {
+         g_value_unset(&value);
+      }
+      gst_iterator_free(it);
+      ok = ok && status == GST_ITERATOR_DONE;
+   }
+   g_string_append_printf(out, "],\"link_count\":%u}\n", links);
+   if (!ok) {
+      fprintf(stderr, "fwdsp pipeline: graph exceeds metadata limits or contains unsupported/duplicate nodes\n");
+   } else {
+      ok = fwrite(out->str, 1, out->len, output) == out->len && fflush(output) == 0;
+   }
+   g_string_free(out, TRUE);
+   g_hash_table_unref(names);
+   g_hash_table_unref(indices);
+   g_ptr_array_unref(nodes);
+   gst_object_unref(root);
+   return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
 int main(int argc, char *argv[]) {
 #ifdef _WIN32
    /* UCRT child descriptors inherited through lpReserved2 default to text
@@ -1902,7 +2140,7 @@ int main(int argc, char *argv[]) {
       }
    }
 #endif
-   if (argc == 2 && !strcmp(argv[1], "--catalog-json")) {
+   if (argc == 2 && (!strcmp(argv[1], "--catalog-json") || !strcmp(argv[1], "--parse-pipeline-json"))) {
       /* Protect the JSON stream even if a third-party plugin writes to
        * stdout during registry discovery. The duplicate is the RPC pipe. */
       int fd = dup(STDOUT_FD);
@@ -1929,7 +2167,7 @@ int main(int argc, char *argv[]) {
          close(fd);
          return EXIT_FAILURE;
       }
-      int result = fwdsp_catalog(output);
+      int result = !strcmp(argv[1], "--catalog-json") ? fwdsp_catalog(output) : fwdsp_parse_pipeline(output);
       if (fclose(output) != 0) {
          result = EXIT_FAILURE;
       }
@@ -2084,6 +2322,7 @@ int main(int argc, char *argv[]) {
             fprintf(stderr, "  -t\t\t\tTransmit mode\n");
             fprintf(stderr, "  -v\t\t\tVideo mode\n");
             fprintf(stderr, "  --catalog-json\tDump versioned plugin and pad metadata as JSON to stdout; exit\n");
+            fprintf(stderr, "  --parse-pipeline-json\tRead launch text from stdin, emit stopped graph metadata as JSON; exit\n");
             exit(1);
          }
       }
