@@ -1775,6 +1775,80 @@ static void gst_log_handler(GstDebugCategory *category, GstDebugLevel level, con
    g_printerr("GST %s: %s\n", gst_debug_level_get_name(level), gst_debug_message_get(message));
 }
 
+/* One-shot metadata IPC. Only the worker loads the GStreamer registry;
+ * no pipeline or audio device is instantiated by this request. */
+static int fwdsp_catalog(void) {
+   GError *error = NULL;
+   if (!gst_init_check(NULL, NULL, &error)) {
+      fprintf(stderr, "fwdsp catalog: %s\n", error ? error->message : "GStreamer initialization failed");
+      g_clear_error(&error);
+      return EXIT_FAILURE;
+   }
+   GKeyFile *catalog = g_key_file_new();
+   g_key_file_set_integer(catalog, "catalog", "version", 1);
+   GList *features = gst_registry_get_feature_list(gst_registry_get(), GST_TYPE_ELEMENT_FACTORY);
+   unsigned count = 0;
+   for (GList *it = features; it && count < 4096; it = it->next) {
+      GstElementFactory *factory = GST_ELEMENT_FACTORY(it->data);
+      const char *name = gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory));
+      if (!name || !*name || strlen(name) > 160) {
+         continue;
+      }
+      char *group = g_strdup_printf("factory:%s", name);
+      const char *provider = gst_plugin_feature_get_plugin_name(GST_PLUGIN_FEATURE(factory));
+      GstPlugin *plugin = provider ? gst_registry_find_plugin(gst_registry_get(), provider) : NULL;
+      const char *keys[] = {"name", "plugin", "klass", "description", "longname", "author",
+                           "documentation", "version", "license", "package", "origin"};
+      const char *values[] = {name, provider, gst_element_factory_get_klass(factory),
+         gst_element_factory_get_description(factory), gst_element_factory_get_longname(factory),
+         gst_element_factory_get_metadata(factory, GST_ELEMENT_METADATA_AUTHOR),
+         gst_element_factory_get_metadata(factory, GST_ELEMENT_METADATA_DOC_URI),
+         plugin ? gst_plugin_get_version(plugin) : NULL,
+         plugin ? gst_plugin_get_license(plugin) : NULL,
+         plugin ? gst_plugin_get_package(plugin) : NULL,
+         plugin ? gst_plugin_get_origin(plugin) : NULL};
+      for (unsigned i = 0; i < G_N_ELEMENTS(keys); i++) {
+         g_key_file_set_string(catalog, group, keys[i], values[i] ? values[i] : "");
+      }
+      unsigned pads = 0;
+      for (const GList *p = gst_element_factory_get_static_pad_templates(factory); p && pads < 64; p = p->next) {
+         GstStaticPadTemplate *pad = p->data;
+         if (!pad || !pad->name_template) {
+            continue;
+         }
+         char *key = g_strdup_printf("pad%u", pads++);
+         GstCaps *caps = gst_static_pad_template_get_caps(pad);
+         char *caps_text = caps ? gst_caps_to_string(caps) : NULL;
+         gboolean pcm = caps && gst_caps_is_any(caps);
+         for (guint i = 0; caps && !pcm && i < gst_caps_get_size(caps); i++) {
+            pcm = !strcmp(gst_structure_get_name(gst_caps_get_structure(caps, i)), "audio/x-raw");
+         }
+         const char *fields[] = {pad->name_template, pad->direction == GST_PAD_SRC ? "out" : "in",
+            pad->presence == GST_PAD_ALWAYS ? "always" : pad->presence == GST_PAD_REQUEST ? "request" : "sometimes",
+            caps_text ? caps_text : "", pcm ? "pcm" : ""};
+         g_key_file_set_string_list(catalog, group, key, fields, G_N_ELEMENTS(fields));
+         g_free(key);
+         g_free(caps_text);
+         if (caps) {
+            gst_caps_unref(caps);
+         }
+      }
+      g_key_file_set_integer(catalog, group, "pads", pads);
+      if (plugin) {
+         gst_object_unref(plugin);
+      }
+      g_free(group);
+      count++;
+   }
+   gst_plugin_feature_list_free(features);
+   gsize length = 0;
+   gchar *data = g_key_file_to_data(catalog, &length, NULL);
+   int result = fwrite(data, 1, length, stdout) == length && fflush(stdout) == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+   g_free(data);
+   g_key_file_unref(catalog);
+   return result;
+}
+
 int main(int argc, char *argv[]) {
 #ifdef _WIN32
    /* UCRT child descriptors inherited through lpReserved2 default to text
@@ -1787,6 +1861,9 @@ int main(int argc, char *argv[]) {
       }
    }
 #endif
+   if (argc == 2 && !strcmp(argv[1], "--catalog-v1")) {
+      return fwdsp_catalog();
+   }
    int saved_stdout = dup(STDOUT_FD);
    int null_stdout = open(
 #ifdef _WIN32
