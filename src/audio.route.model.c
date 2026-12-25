@@ -9,7 +9,15 @@
 #include "../fwdsp/default-pipelines.h"
 #include <glib.h>
 #include <glib/gstdio.h>
-#include <gmodule.h>
+#include <gio/gio.h>
+#include <librustyaxe/json.h>
+#include <librustyaxe/config.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
+#ifndef RR_LIBEXECDIR
+#define RR_LIBEXECDIR "/usr/libexec/rustyrig"
+#endif
 #include <stdint.h>
 #include <limits.h>
 #include <math.h>
@@ -37,172 +45,276 @@ bool rr_audio_codec_default_at(size_t index,rr_audio_codec_template_t *out) {
    return true;
 }
 
-/* Optional host-local GStreamer plugin registry. The client and the
- * server intentionally use the same discovery code, rather than shipping
- * divergent GTK and rrserver element enumerations. The core never links
- * to GStreamer; a missing provider yields zero factories. */
-size_t rr_audio_gst_factory_foreach(rr_audio_gst_factory_visit_fn visit,void *user) {
-   static const char *const sonames[]={
-#ifdef G_OS_WIN32
-      "libgstreamer-1.0-0.dll",
-#elif defined(__APPLE__)
-      "libgstreamer-1.0.0.dylib",
-#else
-      "libgstreamer-1.0.so.0",
-#endif
-      NULL
-   };
-   GModule *module=NULL;
-   for(unsigned i=0;sonames[i] && !module;i++)
-      module=g_module_open(sonames[i],G_MODULE_BIND_LAZY);
-   if(!module) return 0;
-   struct {
-      gboolean (*init_check)(int *,char ***,GError **);
-      void *(*registry_get)(void);
-      GList *(*feature_list)(void *,gsize);
-      gsize (*factory_get_type)(void);
-      char *(*feature_name)(void *); /* gst_object_get_name: owned string */
-      /* Klass/description are metadata keys, not exported functions.
-       * Resolving gst_element_factory_get_klass or _get_description
-       * as symbols always fails, incorrectly returning zero factories. */
-      const char *(*factory_metadata)(void *,const char *);
-      const char *(*feature_plugin)(void *);
-      void (*feature_list_free)(GList *);
-   } api={0};
-#define GST_SYMBOL(field,name) do { \
-      gpointer address=NULL; \
-      if(!g_module_symbol(module,#name,&address) || !address) goto unavailable; \
-      memcpy(&api.field,&address,sizeof(api.field)); \
-   } while(0)
-   GST_SYMBOL(init_check,gst_init_check);
-   GST_SYMBOL(registry_get,gst_registry_get);
-   GST_SYMBOL(feature_list,gst_registry_get_feature_list);
-   GST_SYMBOL(factory_get_type,gst_element_factory_get_type);
-   /* gst_plugin_feature_get_name is an accessor macro, not a symbol.
-    * gst_object_get_name is exported; release its owned UTF-8 result. */
-   GST_SYMBOL(feature_name,gst_object_get_name);
-   GST_SYMBOL(factory_metadata,gst_element_factory_get_metadata);
-   GST_SYMBOL(feature_plugin,gst_plugin_feature_get_plugin_name);
-   GST_SYMBOL(feature_list_free,gst_plugin_feature_list_free);
-#undef GST_SYMBOL
-   GError *error=NULL;
-   if(!api.init_check(NULL,NULL,&error)) {
-      g_clear_error(&error);
-      goto unavailable;
-   }
-   GList *features=api.feature_list(api.registry_get(),api.factory_get_type());
-   size_t count=0;
-   for(GList *it=features;it && count<4096;it=it->next) {
-      char *factory=api.feature_name(it->data);
-      if (!factory || !*factory) {
-         g_free(factory);
-         continue;
-      }
-      const char *klass=api.factory_metadata(it->data,"klass");
-      const char *description=api.factory_metadata(it->data,"description");
-      const char *plugin=api.feature_plugin(it->data);
-      const rr_audio_gst_factory_info_t info={
-         .factory=factory,
-         .klass=klass?klass:"",
-         .description=description?description:"",
-         .plugin=plugin?plugin:""
-      };
-      count++;
-      const bool keep_going=!visit || visit(&info,user);
-      g_free(factory);
-      if(!keep_going) break;
-   }
-   api.feature_list_free(features);
-   /* A registered Gst type must never point into an unloaded module. */
-   g_module_make_resident(module);
-   g_module_close(module);
-   return count;
-unavailable:
-   g_module_close(module);
-   return 0;
+/* Versioned JSON RPC over a one-shot fwdsp subprocess. No Gst types,
+ * library loading or registry initialization in either host process. */
+typedef struct {
+   GMainLoop *loop;
+   GSubprocess *child;
+   GCancellable *cancel;
+   gchar *out, *err;
+   GError *error;
+   gboolean timed_out;
+} rr_catalog_request_t;
+
+static gboolean rr_catalog_timeout(gpointer data) {
+   rr_catalog_request_t *r = data;
+   r->timed_out = TRUE;
+   g_subprocess_force_exit(r->child);
+   g_cancellable_cancel(r->cancel);
+   return G_SOURCE_REMOVE;
 }
 
-/* Read only the stable public prefix of GstStaticPadTemplate; its
- * trailing GstStaticCaps is never dereferenced. GStreamer itself owns pad
- * template strings. Core remains usable on hosts without GStreamer. */
-typedef struct {
-   const char *name_template;
-   int direction, presence;
-} rr_gst_pad_template_prefix_t;
-size_t rr_audio_gst_pad_foreach(const char *factory,
-   rr_audio_gst_pad_visit_fn visit,void *user) {
-   if(!factory || !*factory || strlen(factory)>160) return 0;
-   static const char *const sonames[]={
-#ifdef G_OS_WIN32
-      "libgstreamer-1.0-0.dll",
-#elif defined(__APPLE__)
-      "libgstreamer-1.0.0.dylib",
-#else
-      "libgstreamer-1.0.so.0",
-#endif
-      NULL
-   };
-   GModule *module=NULL;
-   for(unsigned i=0;sonames[i] && !module;i++)
-      module=g_module_open(sonames[i],G_MODULE_BIND_LAZY);
-   if(!module) return 0;
-   struct {
-      gboolean (*init_check)(int *,char ***,GError **);
-      void *(*find)(const char *);
-      const GList *(*templates)(void *);
-      void *(*caps)(void *);
-      char *(*caps_text)(const void *);
-      void (*mini_unref)(void *);
-      void (*object_unref)(void *);
-   } api={0};
-#define GST_PAD_SYMBOL(field,name) do { \
-      gpointer address=NULL; \
-      if(!g_module_symbol(module,#name,&address) || !address) goto unavailable; \
-      memcpy(&api.field,&address,sizeof(api.field)); \
-   } while(0)
-   GST_PAD_SYMBOL(init_check,gst_init_check);
-   GST_PAD_SYMBOL(find,gst_element_factory_find);
-   GST_PAD_SYMBOL(templates,gst_element_factory_get_static_pad_templates);
-   GST_PAD_SYMBOL(caps,gst_static_pad_template_get_caps);
-   GST_PAD_SYMBOL(caps_text,gst_caps_to_string);
-   GST_PAD_SYMBOL(mini_unref,gst_mini_object_unref);
-   GST_PAD_SYMBOL(object_unref,gst_object_unref);
-#undef GST_PAD_SYMBOL
-   GError *error=NULL;
-   if(!api.init_check(NULL,NULL,&error)) {
-      g_clear_error(&error);
-      goto unavailable;
+static void rr_catalog_complete(GObject *source, GAsyncResult *result, gpointer data) {
+   rr_catalog_request_t *r = data;
+   g_subprocess_communicate_utf8_finish(G_SUBPROCESS(source), result,
+      &r->out, &r->err, &r->error);
+   g_main_loop_quit(r->loop);
+}
+
+static gchar *rr_catalog_worker_path(void) {
+   const char *override = g_getenv("RR_FWDSP_CATALOG_PATH");
+   if (override && *override) {
+      return g_strdup(override);
    }
-   void *element=api.find(factory);
-   if(!element) goto unavailable;
-   size_t count=0;
-   for(const GList *it=api.templates(element);it && count<64;it=it->next) {
-      const rr_gst_pad_template_prefix_t *pad=it->data;
-      if(!pad || !pad->name_template ||
-         (pad->direction!=1 && pad->direction!=2) ||
-         (pad->presence!=0 && pad->presence!=2) ||
-         strlen(pad->name_template)>=RR_COMPOUND_NAME_MAX) continue;
-      void *caps=api.caps(it->data);
-      char *description=caps?api.caps_text(caps):NULL;
-      const bool audio=description &&
-         (strstr(description,"audio/x-raw") || !strcmp(description,"ANY"));
-      g_free(description);
-      if(caps) api.mini_unref(caps);
-      if(!audio) continue;
-      const rr_audio_gst_pad_info_t info={
-         .name_template=pad->name_template,.signal_type=3,
-         .output=pad->direction==1,.request=pad->presence==2
+   const char *setting = cfg_get("fwdsp:path");
+   if (setting && *setting && strcmp(setting, "auto")) {
+      char *path = cfg_get_path("fwdsp:path");
+      gchar *copy = g_strdup(path);
+      free(path);
+      return copy;
+   }
+#ifdef G_OS_WIN32
+   if (g_file_test("bin/fwdsp.exe", G_FILE_TEST_EXISTS)) {
+      return g_strdup("bin/fwdsp.exe");
+   }
+   gchar *path = g_find_program_in_path("fwdsp.exe");
+   return path ? path : g_strdup("bin/fwdsp.exe");
+#elif defined(__APPLE__)
+   char executable[4096];
+   uint32_t length = sizeof(executable);
+   if (_NSGetExecutablePath(executable, &length) == 0) {
+      gchar *dir = g_path_get_dirname(executable);
+      const char *relative[] = {"../Helpers/fwdsp", "../libexec/rustyrig/fwdsp"};
+      for (unsigned i = 0; i < G_N_ELEMENTS(relative); i++) {
+         gchar *candidate = g_build_filename(dir, relative[i], NULL);
+         if (g_file_test(candidate, G_FILE_TEST_IS_EXECUTABLE)) {
+            g_free(dir);
+            return candidate;
+         }
+         g_free(candidate);
+      }
+      g_free(dir);
+   }
+#endif
+   return g_strdup(RR_LIBEXECDIR "/fwdsp");
+}
+
+static gchar *rr_catalog_request(const char *path, GError **error) {
+   GSubprocess *child = g_subprocess_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE |
+      G_SUBPROCESS_FLAGS_STDERR_PIPE, error, path, "--catalog-json", NULL);
+   if (!child) {
+      return NULL;
+   }
+   GMainContext *context = g_main_context_new();
+   rr_catalog_request_t r = {
+      .loop = g_main_loop_new(context, FALSE), .child = child,
+      .cancel = g_cancellable_new()
+   };
+   GSource *timer = g_timeout_source_new_seconds(15);
+   g_source_set_callback(timer, rr_catalog_timeout, &r, NULL);
+   g_source_attach(timer, context);
+   g_main_context_push_thread_default(context);
+   g_subprocess_communicate_utf8_async(child, NULL, r.cancel, rr_catalog_complete, &r);
+   g_main_loop_run(r.loop);
+   g_main_context_pop_thread_default(context);
+   g_source_destroy(timer);
+   g_source_unref(timer);
+   g_main_loop_unref(r.loop);
+   g_main_context_unref(context);
+   g_object_unref(r.cancel);
+   if (r.timed_out) {
+      g_clear_error(&r.error);
+      g_set_error_literal(&r.error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT, "fwdsp catalog request timed out");
+   } else if (!r.error && !g_subprocess_get_successful(child)) {
+      g_set_error(&r.error, G_IO_ERROR, G_IO_ERROR_FAILED, "fwdsp catalog failed: %.512s",
+         r.err && *r.err ? r.err : "worker returned a failure status");
+   } else if (!r.error && (!r.out || strlen(r.out) > 32 * 1024 * 1024)) {
+      g_set_error_literal(&r.error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "Invalid fwdsp catalog size");
+   }
+   g_object_unref(child);
+   g_free(r.err);
+   if (r.error) {
+      g_free(r.out);
+      g_propagate_error(error, r.error);
+      return NULL;
+   }
+   return r.out;
+}
+
+static const char *rr_catalog_field(dict *d, const char *prefix, const char *field) {
+   char key[128];
+   g_snprintf(key, sizeof(key), "%s.%s", prefix, field);
+   return dict_get(d, key, "");
+}
+
+/* Keep the existing C metadata callbacks and use a private key-file
+ * representation for convenient indexed access to one validated snapshot. */
+static GKeyFile *rr_catalog_parse(const char *json, GError **error) {
+   dict *d = json2dict(json);
+   if (!d || dict_get_llong(d, "schema", -1) != 1) {
+      if (d) {
+         dict_free(d);
+      }
+      g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "Unsupported fwdsp catalog schema");
+      return NULL;
+   }
+   GKeyFile *catalog = g_key_file_new();
+   g_key_file_set_integer(catalog, "catalog", "version", 1);
+   const char *fields[] = {"name", "plugin", "klass", "description", "longname", "author",
+      "documentation", "version", "license", "package", "origin"};
+   for (unsigned i = 0; i < 4096; i++) {
+      char prefix[48];
+      g_snprintf(prefix, sizeof(prefix), "factories[%u]", i);
+      const char *name = rr_catalog_field(d, prefix, "name");
+      if (!*name) {
+         break;
+      }
+      if (strlen(name) > 160 || strpbrk(name, "[]\r\n")) {
+         continue;
+      }
+      char *group = g_strdup_printf("factory:%s", name);
+      for (unsigned j = 0; j < G_N_ELEMENTS(fields); j++) {
+         g_key_file_set_string(catalog, group, fields[j], rr_catalog_field(d, prefix, fields[j]));
+      }
+      unsigned pads = 0;
+      for (unsigned j = 0; j < 64; j++) {
+         char pad[80], key[96];
+         g_snprintf(pad, sizeof(pad), "%s.pads[%u]", prefix, j);
+         const char *padname = rr_catalog_field(d, pad, "name");
+         if (!*padname) {
+            break;
+         }
+         g_snprintf(key, sizeof(key), "%s.pcm", pad);
+         const char *values[] = {padname, rr_catalog_field(d, pad, "direction"),
+            rr_catalog_field(d, pad, "presence"), rr_catalog_field(d, pad, "caps"),
+            dict_get_bool(d, key, false) ? "pcm" : ""};
+         g_snprintf(key, sizeof(key), "pad%u", pads++);
+         g_key_file_set_string_list(catalog, group, key, values, G_N_ELEMENTS(values));
+      }
+      g_key_file_set_integer(catalog, group, "pads", pads);
+      g_free(group);
+   }
+   dict_free(d);
+   return catalog;
+}
+
+GKeyFile *rr_audio_gst_catalog_snapshot(GError **error) {
+   static GMutex lock;
+   static gchar *cached_path, *cached_data;
+   static gint64 cached_at;
+   gchar *path = rr_catalog_worker_path();
+   if (!path || !*path) {
+      g_free(path);
+      g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "No fwdsp worker configured");
+      return NULL;
+   }
+   g_mutex_lock(&lock);
+   if (!cached_data || g_strcmp0(path, cached_path) ||
+       g_get_monotonic_time() - cached_at >= 60 * G_USEC_PER_SEC) {
+      gchar *json = rr_catalog_request(path, error);
+      GKeyFile *parsed = json ? rr_catalog_parse(json, error) : NULL;
+      g_free(json);
+      if (!parsed) {
+         g_mutex_unlock(&lock);
+         g_free(path);
+         return NULL;
+      }
+      g_free(cached_data);
+      g_free(cached_path);
+      cached_data = g_key_file_to_data(parsed, NULL, NULL);
+      cached_path = g_strdup(path);
+      cached_at = g_get_monotonic_time();
+      g_key_file_unref(parsed);
+   }
+   GKeyFile *result = g_key_file_new();
+   if (!g_key_file_load_from_data(result, cached_data, -1, G_KEY_FILE_NONE, error)) {
+      g_key_file_unref(result);
+      result = NULL;
+   }
+   g_mutex_unlock(&lock);
+   g_free(path);
+   return result;
+}
+
+size_t rr_audio_gst_factory_foreach(rr_audio_gst_factory_visit_fn visit, void *user) {
+   GKeyFile *catalog = rr_audio_gst_catalog_snapshot(NULL);
+   if (!catalog) {
+      return 0;
+   }
+   gsize n = 0;
+   gchar **groups = g_key_file_get_groups(catalog, &n);
+   size_t count = 0;
+   for (gsize i = 0; i < n; i++) {
+      if (!g_str_has_prefix(groups[i], "factory:")) {
+         continue;
+      }
+      gchar *klass = g_key_file_get_string(catalog, groups[i], "klass", NULL);
+      gchar *description = g_key_file_get_string(catalog, groups[i], "description", NULL);
+      gchar *plugin = g_key_file_get_string(catalog, groups[i], "plugin", NULL);
+      const rr_audio_gst_factory_info_t info = {
+         .factory = groups[i] + 8, .klass = klass ? klass : "",
+         .description = description ? description : "", .plugin = plugin ? plugin : ""
       };
       count++;
-      if(visit && !visit(&info,user)) break;
+      bool more = !visit || visit(&info, user);
+      g_free(klass);
+      g_free(description);
+      g_free(plugin);
+      if (!more) {
+         break;
+      }
    }
-   api.object_unref(element);
-   g_module_make_resident(module);
-   g_module_close(module);
+   g_strfreev(groups);
+   g_key_file_unref(catalog);
    return count;
-unavailable:
-   g_module_close(module);
-   return 0;
+}
+
+size_t rr_audio_gst_pad_foreach(const char *factory, rr_audio_gst_pad_visit_fn visit, void *user) {
+   if (!factory || !*factory || strlen(factory) > 160) {
+      return 0;
+   }
+   GKeyFile *catalog = rr_audio_gst_catalog_snapshot(NULL);
+   if (!catalog) {
+      return 0;
+   }
+   gchar *group = g_strdup_printf("factory:%s", factory);
+   int n = g_key_file_get_integer(catalog, group, "pads", NULL);
+   size_t count = 0;
+   for (int i = 0; i < n && i < 64; i++) {
+      char key[24];
+      g_snprintf(key, sizeof(key), "pad%d", i);
+      gsize len = 0;
+      gchar **v = g_key_file_get_string_list(catalog, group, key, &len, NULL);
+      if (!v || len != 5 || strlen(v[0]) >= RR_COMPOUND_NAME_MAX ||
+          strcmp(v[4], "pcm") || (strcmp(v[1], "in") && strcmp(v[1], "out")) ||
+          (strcmp(v[2], "always") && strcmp(v[2], "request"))) {
+         g_strfreev(v);
+         continue;
+      }
+      const rr_audio_gst_pad_info_t info = {
+         .name_template = v[0], .signal_type = 3,
+         .output = !strcmp(v[1], "out"), .request = !strcmp(v[2], "request")
+      };
+      count++;
+      bool more = !visit || visit(&info, user);
+      g_strfreev(v);
+      if (!more) {
+         break;
+      }
+   }
+   g_free(group);
+   g_key_file_unref(catalog);
+   return count;
 }
 
 /* GNU Radio Companion installs declarative *.block.yml inventories. This
