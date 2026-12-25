@@ -332,6 +332,9 @@ GKeyFile *rr_audio_gst_catalog_snapshot(GError **error);
 /* Parse launch text in a stopped, one-shot fwdsp worker; return versioned
  * graph and LV2 property JSON, g_free-owned. No live pipeline is modified. */
 gchar *rr_audio_gst_pipeline_inspect(const char *launch, GError **error);
+/* Nonblocking metadata lookup. A miss queues a bounded worker request;
+ * pending is TRUE until ready. Returned JSON is g_free-owned. */
+gchar *rr_audio_gst_pipeline_inspect_cached(const char *launch, gboolean *pending);
 /* Both hosts use identical metadata. Callback strings are borrowed. */
 typedef struct {
    const char *factory, *klass, *description, *plugin;
