@@ -161,8 +161,8 @@ build/test-audio-route-compounds: tests/audio_route_compounds.c $(LIB) Makefile
 		$(GRAPH_LIBS) -lm -o $@
 
 .PHONY: test-audio-route-compounds
-test-audio-route-compounds: build/test-audio-route-compounds
-	./build/test-audio-route-compounds
+test-audio-route-compounds: build/test-audio-route-compounds fwdsp-worker
+	RR_FWDSP_CATALOG_PATH="$(CURDIR)/fwdsp-worker" ./build/test-audio-route-compounds
 
 .PHONY: test-gr-worker
 test-gr-worker:
