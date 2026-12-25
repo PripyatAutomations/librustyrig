@@ -147,6 +147,14 @@ void rr_audio_engine_set_idle_output(rr_audio_engine_t *engine, bool enabled);
 void rr_audio_engine_set_pre_gain_tap(rr_audio_engine_t *engine, rr_audio_output_fn tap, void *user);
 bool rr_audio_engine_start(rr_audio_engine_t *engine);
 void rr_audio_engine_stop(rr_audio_engine_t *engine);
+/* Control-owner operations, serialized with start/stop/free. Suspend rejects
+ * new PCM and waits for the current mix/tap/output callback to finish, then
+ * discards queued audio and SRC history. It does not remove streams or their
+ * routing. Never call suspend from a mixer callback or hold a lock required
+ * by one. Resume keeps the original device clock and starts a fresh queue. */
+bool rr_audio_engine_suspend(rr_audio_engine_t *engine);
+void rr_audio_engine_resume(rr_audio_engine_t *engine);
+bool rr_audio_engine_suspended(rr_audio_engine_t *engine);
 void rr_audio_engine_free(rr_audio_engine_t *engine);
 bool rr_audio_engine_add_stream(rr_audio_engine_t *engine, const char *id);
 /* Register source PCM rate, format and mono/stereo layout. A bounded producer-side resampler converts input into the engine clock; the audio mixer thread
