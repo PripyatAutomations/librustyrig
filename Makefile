@@ -56,14 +56,14 @@ build/directory.normalize.public.o: src/directory.normalize.public.c include/lib
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags glib-2.0 librustyaxe) -fPIC -c -o $@ $<
 
-GRAPH_PKGS := glib-2.0 gthread-2.0 gmodule-2.0 librustyaxe librustyscript
+GRAPH_PKGS := glib-2.0 gio-2.0 gthread-2.0 gmodule-2.0 librustyaxe librustyscript
 GRAPH_OBJS := build/graph/gr.worker.o build/graph/compound.graph.o build/graph/addon.o build/graph/block.properties.o build/graph/audio.rate.transition.o build/graph/audio.rate.compile.o build/graph/audio.rate.plan.o build/graph/audio.graph.o build/graph/audio.route.model.o build/graph/audio.pulse-profiles.o build/graph/control.graph.codec.o build/graph/midi.o build/graph/midi.graph.o build/graph/audio.engine.o build/graph/audio.processors.o build/graph/script.host.o build/graph/script.audio.o build/graph/script.sequence.o
 GRAPH_CFLAGS = $(shell $(PKG_CONFIG) --cflags $(GRAPH_PKGS))
 GRAPH_LIBS = $(shell $(PKG_CONFIG) --libs $(GRAPH_PKGS))
 
 build/graph/%.o: src/%.c Makefile
 	@mkdir -p $(dir $@)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) -fPIC -MMD -MP -c -o $@ $<
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) -DRR_LIBEXECDIR='"$(PREFIX)/libexec/rustyrig"' -fPIC -MMD -MP -c -o $@ $<
 
 -include $(GRAPH_OBJS:.o=.d)
 
