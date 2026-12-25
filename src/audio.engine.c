@@ -645,7 +645,7 @@ bool rr_audio_engine_osc_render_rate(rr_audio_engine_t *e, unsigned slot, uint32
    g_mutex_lock(&e->lock);
    oscillator_t *osc = &e->oscillators[slot - 1];
    const rr_audio_osc_config_t cfg = osc->config;
-   if (!cfg.active || cfg.frequency_hz >= rate_hz * .45) {
+   if (e->suspended || !cfg.active || cfg.frequency_hz >= rate_hz * .45) {
       g_mutex_unlock(&e->lock);
       return false;
    }
@@ -662,7 +662,7 @@ bool rr_audio_engine_osc_render_dual(rr_audio_engine_t *e, unsigned slot, int16_
    g_mutex_lock(&e->lock);
    oscillator_t *osc = &e->oscillators[slot - 1];
    const rr_audio_osc_config_t cfg = osc->config;
-   if (!cfg.active || (low && cfg.frequency_hz >= 16000. * .45) || (high && cfg.frequency_hz >= high_rate * .45)) {
+   if (e->suspended || !cfg.active || (low && cfg.frequency_hz >= 16000. * .45) || (high && cfg.frequency_hz >= high_rate * .45)) {
       g_mutex_unlock(&e->lock);
       return false;
    }
