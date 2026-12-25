@@ -148,6 +148,8 @@ typedef struct {
  * and fanout alone are not evidence that a consumer processed a frame. */
 void rr_audio_graph_pcm_account(const char *id, gboolean output, guint64 frames);
 void rr_audio_graph_pcm_account_reset(const char *id);
+/* Absolute engine lifetime totals replace incremental producer accounting. */
+void rr_audio_graph_pcm_account_set(const char *id, guint64 input, guint64 output);
 void rr_audio_graph_pcm_account_snapshot(rr_ag_view_node_t *node, const char *id);
 /* Compact runtime-only observations, newest first, for remote monitoring.
  * Device keys use a SHA-256-derived namespace, not truncated URI text. */

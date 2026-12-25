@@ -78,6 +78,17 @@ void rr_audio_graph_pcm_queue_account(const char *id, guint32 rate, guint64 queu
    }
    g_mutex_unlock(&pcm_account_lock);
 }
+void rr_audio_graph_pcm_account_set(const char *id, guint64 input, guint64 output) {
+   g_mutex_lock(&pcm_account_lock);
+   rr_pcm_account_t *entry = pcm_account_find(id, TRUE);
+   if (entry) {
+      entry->known[0] = entry->known[1] = TRUE;
+      entry->frames[0] = input;
+      entry->frames[1] = output;
+      entry->observed_us = g_get_monotonic_time();
+   }
+   g_mutex_unlock(&pcm_account_lock);
+}
 void rr_audio_graph_pcm_account_reset(const char *id) {
    g_mutex_lock(&pcm_account_lock);
    rr_pcm_account_t *entry = pcm_account_find(id, FALSE);
