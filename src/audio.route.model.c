@@ -155,21 +155,8 @@ static gchar *rr_catalog_request(const char *path, const char *command,
    return r.out;
 }
 
-/* Caller owns JSON. All parser/plugin execution is in the worker. */
-gchar *rr_audio_gst_pipeline_inspect(const char *launch, GError **error) {
-   if (!launch || !*launch || strlen(launch) > 8192) {
-      g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
-         "Expected 1-8192 bytes of GStreamer launch text");
-      return NULL;
-   }
-   gchar *path = rr_catalog_worker_path();
-   if (!path || !*path) {
-      g_free(path);
-      g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "No fwdsp worker configured");
-      return NULL;
-   }
+static gchar *rr_pipeline_inspect_path(const char *path, const char *launch, GError **error) {
    gchar *json = rr_catalog_request(path, "--parse-pipeline-json", launch, error);
-   g_free(path);
    if (!json) {
       return NULL;
    }
@@ -188,6 +175,140 @@ gchar *rr_audio_gst_pipeline_inspect(const char *launch, GError **error) {
       return NULL;
    }
    return json;
+}
+
+static gboolean rr_pipeline_launch_valid(const char *launch, GError **error) {
+   if (!launch || !*launch || strlen(launch) > 8192) {
+      g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+         "Expected 1-8192 bytes of GStreamer launch text");
+      return FALSE;
+   }
+   return TRUE;
+}
+
+/* Explicit imports get a fresh validation result. */
+gchar *rr_audio_gst_pipeline_inspect(const char *launch, GError **error) {
+   if (!rr_pipeline_launch_valid(launch, error)) {
+      return NULL;
+   }
+   gchar *path = rr_catalog_worker_path();
+   if (!path || !*path) {
+      g_free(path);
+      g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "No fwdsp worker configured");
+      return NULL;
+   }
+   gchar *json = rr_pipeline_inspect_path(path, launch, error);
+   g_free(path);
+   return json;
+}
+
+/* Automatic UI refresh uses a bounded shared worker pool, not a nested GTK
+ * loop or a blocking subprocess. The worker threads own only copied strings;
+ * no application config or GTK object is accessed from these threads. */
+typedef struct {
+   gchar *json;
+   gint64 expires;
+   gboolean pending;
+} rr_pipeline_cache_entry_t;
+typedef struct {
+   gchar *key, *path, *launch;
+} rr_pipeline_cache_job_t;
+static GMutex rr_pipeline_cache_lock;
+static GHashTable *rr_pipeline_cache;
+static GThreadPool *rr_pipeline_pool;
+
+static void rr_pipeline_cache_entry_free(gpointer data) {
+   rr_pipeline_cache_entry_t *entry = data;
+   g_free(entry->json);
+   g_free(entry);
+}
+
+static void rr_pipeline_cache_job_free(rr_pipeline_cache_job_t *job) {
+   g_free(job->key);
+   g_free(job->path);
+   g_free(job->launch);
+   g_free(job);
+}
+
+static void rr_pipeline_cache_worker(gpointer data, gpointer unused) {
+   (void)unused;
+   rr_pipeline_cache_job_t *job = data;
+   gchar *json = rr_pipeline_inspect_path(job->path, job->launch, NULL);
+   g_mutex_lock(&rr_pipeline_cache_lock);
+   rr_pipeline_cache_entry_t *entry = g_hash_table_lookup(rr_pipeline_cache, job->key);
+   if (entry) {
+      g_free(entry->json);
+      entry->json = json;
+      entry->expires = g_get_monotonic_time() + (json ? 60 : 10) * G_USEC_PER_SEC;
+      entry->pending = FALSE;
+   } else {
+      g_free(json);
+   }
+   g_mutex_unlock(&rr_pipeline_cache_lock);
+   rr_pipeline_cache_job_free(job);
+}
+
+gchar *rr_audio_gst_pipeline_inspect_cached(const char *launch, gboolean *pending) {
+   if (pending) {
+      *pending = FALSE;
+   }
+   if (!rr_pipeline_launch_valid(launch, NULL)) {
+      return NULL;
+   }
+   gchar *path = rr_catalog_worker_path();
+   if (!path || !*path) {
+      g_free(path);
+      return NULL;
+   }
+   gchar *key = g_strdup_printf("%zu:%s%s", strlen(path), path, launch);
+   g_mutex_lock(&rr_pipeline_cache_lock);
+   if (!rr_pipeline_cache) {
+      rr_pipeline_cache = g_hash_table_new_full(g_str_hash, g_str_equal,
+         g_free, rr_pipeline_cache_entry_free);
+   }
+   rr_pipeline_cache_entry_t *entry = g_hash_table_lookup(rr_pipeline_cache, key);
+   gint64 now = g_get_monotonic_time();
+   if ((!entry || (!entry->pending && entry->expires <= now)) && !rr_pipeline_pool) {
+      rr_pipeline_pool = g_thread_pool_new(rr_pipeline_cache_worker, NULL, 2, FALSE, NULL);
+   }
+   if (!entry && rr_pipeline_pool) {
+      if (g_hash_table_size(rr_pipeline_cache) >= 64) {
+         GHashTableIter iter;
+         gpointer value;
+         g_hash_table_iter_init(&iter, rr_pipeline_cache);
+         while (g_hash_table_iter_next(&iter, NULL, &value)) {
+            rr_pipeline_cache_entry_t *old = value;
+            if (!old->pending) {
+               g_hash_table_iter_remove(&iter);
+               break;
+            }
+         }
+      }
+      if (g_hash_table_size(rr_pipeline_cache) < 64) {
+         entry = g_new0(rr_pipeline_cache_entry_t, 1);
+         g_hash_table_insert(rr_pipeline_cache, g_strdup(key), entry);
+      }
+   }
+   if (entry && rr_pipeline_pool && !entry->pending && entry->expires <= now) {
+      rr_pipeline_cache_job_t *job = g_new0(rr_pipeline_cache_job_t, 1);
+      job->key = g_strdup(key);
+      job->path = g_strdup(path);
+      job->launch = g_strdup(launch);
+      entry->pending = TRUE;
+      if (!g_thread_pool_push(rr_pipeline_pool, job, NULL)) {
+         entry->pending = FALSE;
+         entry->expires = now + 10 * G_USEC_PER_SEC;
+         rr_pipeline_cache_job_free(job);
+      }
+   }
+   if (pending && entry) {
+      *pending = entry->pending;
+   }
+   gchar *result = entry && entry->expires > now ? g_strdup(entry->json) : NULL;
+   g_mutex_unlock(&rr_pipeline_cache_lock);
+   g_free(key);
+   g_free(path);
+   return result;
 }
 
 static const char *rr_catalog_field(dict *d, const char *prefix, const char *field) {
