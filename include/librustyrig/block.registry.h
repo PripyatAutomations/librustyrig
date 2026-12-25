@@ -142,6 +142,19 @@ typedef struct {
 } rr_block_property_binding_t;
 typedef bool (*rr_block_property_resolver_fn)(
    const char *instance, void *userdata, rr_block_property_binding_t *out);
+/* Graph instance IDs are relative to an owner, not globally unique.
+ * Existing providers register as LOCAL; remote document providers opt in.
+ * UI consumers must resolve in their editor's explicit scope. ANY is
+ * retained for legacy scripting consumers, not graph editor dispatch. */
+typedef enum {
+   RR_BLOCK_PROPERTY_LOCAL,
+   RR_BLOCK_PROPERTY_REMOTE,
+   RR_BLOCK_PROPERTY_ANY
+} rr_block_property_scope_t;
+rr_block_property_registration_t *rr_block_property_register_scoped(
+   rr_block_property_scope_t scope, rr_block_property_resolver_fn resolver, void *userdata);
+bool rr_block_property_resolve_scoped(rr_block_property_scope_t scope,
+   const char *instance, rr_block_property_binding_t *out);
 rr_block_property_registration_t *rr_block_property_register(
    rr_block_property_resolver_fn resolver, void *userdata);
 void rr_block_property_unregister(rr_block_property_registration_t *registration);
