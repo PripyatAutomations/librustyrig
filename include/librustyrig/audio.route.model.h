@@ -329,6 +329,9 @@ bool rr_audio_codec_default_at(size_t index, rr_audio_codec_template_t *out);
  * Groups factory:<id> contain metadata and padN string lists.
  * A NULL return sets error; there is no in-process fallback. */
 GKeyFile *rr_audio_gst_catalog_snapshot(GError **error);
+/* Parse launch text in a stopped, one-shot fwdsp worker; return versioned
+ * graph and LV2 property JSON, g_free-owned. No live pipeline is modified. */
+gchar *rr_audio_gst_pipeline_inspect(const char *launch, GError **error);
 /* Both hosts use identical metadata. Callback strings are borrowed. */
 typedef struct {
    const char *factory, *klass, *description, *plugin;
