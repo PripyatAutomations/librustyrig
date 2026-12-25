@@ -168,19 +168,25 @@ static GKeyFile *rr_catalog_parse(const char *json, GError **error) {
       g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "Unsupported fwdsp catalog schema");
       return NULL;
    }
+   long long expected = dict_get_llong(d, "factory_count", -1);
+   if (expected < 0 || expected > 4096) {
+      dict_free(d);
+      g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "Invalid fwdsp factory count");
+      return NULL;
+   }
    GKeyFile *catalog = g_key_file_new();
    g_key_file_set_integer(catalog, "catalog", "version", 1);
    const char *fields[] = {"name", "plugin", "klass", "description", "longname", "author",
       "documentation", "version", "license", "package", "origin"};
-   for (unsigned i = 0; i < 4096; i++) {
+   for (unsigned i = 0; i < (unsigned)expected; i++) {
       char prefix[48];
       g_snprintf(prefix, sizeof(prefix), "factories[%u]", i);
       const char *name = rr_catalog_field(d, prefix, "name");
-      if (!*name) {
-         break;
-      }
-      if (strlen(name) > 160 || strpbrk(name, "[]\r\n")) {
-         continue;
+      if (!*name || strlen(name) > 160 || strpbrk(name, "[]\r\n")) {
+         g_key_file_unref(catalog);
+         dict_free(d);
+         g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "Invalid or missing fwdsp factory name");
+         return NULL;
       }
       char *group = g_strdup_printf("factory:%s", name);
       for (unsigned j = 0; j < G_N_ELEMENTS(fields); j++) {
@@ -237,7 +243,7 @@ GKeyFile *rr_audio_gst_catalog_snapshot(GError **error) {
       g_key_file_unref(parsed);
    }
    GKeyFile *result = g_key_file_new();
-   if (!g_key_file_load_from_data(result, cached_data, -1, G_KEY_FILE_NONE, error)) {
+   if (!g_key_file_load_from_data(result, cached_data, strlen(cached_data), G_KEY_FILE_NONE, error)) {
       g_key_file_unref(result);
       result = NULL;
    }
