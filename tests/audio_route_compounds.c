@@ -239,6 +239,17 @@ int main(void) {
    assert(rr_audio_gst_pad_foreach("tee", gst_tee_pad_probe, &pads) >= 2);
    assert(pads == 3);
    gst_pipeline_metadata_test();
+   gboolean pending = FALSE;
+   gchar *cached = rr_audio_gst_pipeline_inspect_cached("fakesrc name=async_src ! fakesink name=async_sink", &pending);
+   assert(pending || cached);
+   gint64 deadline = g_get_monotonic_time() + 20 * G_USEC_PER_SEC;
+   while (pending && g_get_monotonic_time() < deadline) {
+      g_usleep(20000);
+      g_free(cached);
+      cached = rr_audio_gst_pipeline_inspect_cached("fakesrc name=async_src ! fakesink name=async_sink", &pending);
+   }
+   assert(!pending && cached);
+   g_free(cached);
    gchar *worker = g_strdup(g_getenv("RR_FWDSP_CATALOG_PATH"));
    g_setenv("RR_FWDSP_CATALOG_PATH", "/nonexistent/rustyrig/fwdsp", TRUE);
    GError *catalog_error = NULL;
