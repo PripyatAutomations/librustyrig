@@ -260,7 +260,28 @@ static void test_dynamic_property_registry(void) {
    rr_block_property_unregister(second);
    assert(!rr_block_property_resolve("test",&found));
 }
+static void test_property_owner_collision(void) {
+   rr_block_property_provider_t provider={.foreach=foreach,.describe=describe,.read=read_value,.write=write_value};
+   registry_fixture_t local={.instance="test",.provider=&provider};
+   registry_fixture_t remote={.instance="test",.provider=&provider};
+   /* Register remote first to expose any accidental global first-match. */
+   rr_block_property_registration_t *r=rr_block_property_register_scoped(
+      RR_BLOCK_PROPERTY_REMOTE,registry_fixture_resolve,&remote);
+   rr_block_property_registration_t *l=rr_block_property_register(registry_fixture_resolve,&local);
+   rr_block_property_binding_t binding={0};
+   assert(r && l);
+   assert(rr_block_property_resolve_scoped(RR_BLOCK_PROPERTY_LOCAL,"test",&binding));
+   assert(binding.owner==&local);
+   assert(rr_block_property_resolve_scoped(RR_BLOCK_PROPERTY_REMOTE,"test",&binding));
+   assert(binding.owner==&remote);
+   rr_block_property_unregister(l);
+   assert(!rr_block_property_resolve_scoped(RR_BLOCK_PROPERTY_LOCAL,"test",&binding));
+   assert(!binding.provider && !binding.owner);
+   assert(rr_block_property_resolve_scoped(RR_BLOCK_PROPERTY_REMOTE,"test",&binding));
+   rr_block_property_unregister(r);
+}
 int main(void) {
+   test_property_owner_collision();
    test_dynamic_property_registry();
    test_unregister_during_resolution();
    test_document_property_provider();
