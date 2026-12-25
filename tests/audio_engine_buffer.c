@@ -17,6 +17,40 @@ static void test_tick(rr_audio_engine_t *engine, int16_t *stereo, bool *active) 
    assert((*active) == (channel_mask != 0u));
 }
 
+static void test_lifetime_mixer_telemetry(void) {
+   rr_audio_engine_t *e = rr_audio_engine_new(NULL, NULL);
+   assert(e);
+   rr_audio_mixer_observation_t obs = {0};
+   assert(rr_audio_engine_mixer_observation(e, &obs));
+   assert(!obs.queue_known && !obs.input_frames && !obs.output_frames);
+   assert(rr_audio_engine_add_stream(e, "test.a"));
+   assert(rr_audio_engine_add_stream(e, "test.b"));
+   assert(rr_audio_engine_route(e, "test.a", 'S'));
+   assert(rr_audio_engine_route(e, "test.b", 'S'));
+   int16_t pcm[AUDIO_BLOCK * 4] = {0}, stereo[AUDIO_BLOCK * 2];
+   assert(rr_audio_engine_push(e, "test.a", pcm, AUDIO_BLOCK * 4));
+   assert(rr_audio_engine_push(e, "test.b", pcm, AUDIO_BLOCK * 4));
+   assert(rr_audio_engine_mixer_observation(e, &obs));
+   assert(obs.queue_known && obs.queued_frames == AUDIO_BLOCK * 4);
+   assert(obs.input_frames == AUDIO_BLOCK * 8 && !obs.output_frames);
+   assert(!obs.dropped_frames && !obs.starvation_events);
+   bool active = false;
+   test_tick(e, stereo, &active);
+   assert(active);
+   assert(rr_audio_engine_mixer_observation(e, &obs));
+   assert(obs.output_frames == AUDIO_BLOCK && obs.queued_frames == AUDIO_BLOCK * 3);
+   assert(obs.queue_range_valid && obs.queue_min_frames == AUDIO_BLOCK * 3 &&
+          obs.queue_max_frames == AUDIO_BLOCK * 4);
+   rr_audio_engine_stats_t reset;
+   rr_audio_engine_stats(e, &reset, true);
+   assert(rr_audio_engine_mixer_observation(e, &obs));
+   assert(obs.input_frames == AUDIO_BLOCK * 8 && obs.output_frames == AUDIO_BLOCK);
+   for (unsigned i = 0; i < 4; i++) test_tick(e, stereo, &active);
+   assert(rr_audio_engine_mixer_observation(e, &obs));
+   assert(obs.starvation_events == 2);
+   rr_audio_engine_free(e);
+}
+
 static int16_t last_pre_gain;
 static unsigned pre_gain_calls;
 static void verify_pre_gain(const int16_t *pcm, size_t frames, void *unused) {
@@ -263,6 +297,7 @@ static void test_source_overflow_health(void) {
    rr_audio_engine_free(e);
 }
 int main(void) {
+   test_lifetime_mixer_telemetry();
    test_source_overflow_health();
    test_queue_watermarks();
    test_chat_mix_wiring();
