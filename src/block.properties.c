@@ -542,6 +542,7 @@ static rr_control_result_t graph_document_write(void *owner,const char *id,const
 struct rr_block_property_registration {
    rr_block_property_resolver_fn resolver;
    void *userdata;
+   rr_block_property_scope_t scope;
    bool active;
 };
 static GList *property_registrations;
@@ -554,12 +555,13 @@ static void property_registration_init(void) {
       g_once_init_leave(&property_registration_initialized,1);
    }
 }
-rr_block_property_registration_t *rr_block_property_register(
-   rr_block_property_resolver_fn resolver,void *userdata) {
-   if(!resolver) return NULL;
+rr_block_property_registration_t *rr_block_property_register_scoped(
+   rr_block_property_scope_t scope,rr_block_property_resolver_fn resolver,void *userdata) {
+   if(!resolver || (scope!=RR_BLOCK_PROPERTY_LOCAL && scope!=RR_BLOCK_PROPERTY_REMOTE)) return NULL;
    rr_block_property_registration_t *registration=g_new0(rr_block_property_registration_t,1);
    if(!registration) return NULL;
    registration->resolver=resolver;
+   registration->scope=scope;
    registration->userdata=userdata;
    registration->active=true;
    property_registration_init();
@@ -567,6 +569,10 @@ rr_block_property_registration_t *rr_block_property_register(
    property_registrations=g_list_append(property_registrations,registration);
    g_rec_mutex_unlock(&property_registration_lock);
    return registration;
+}
+rr_block_property_registration_t *rr_block_property_register(
+   rr_block_property_resolver_fn resolver,void *userdata) {
+   return rr_block_property_register_scoped(RR_BLOCK_PROPERTY_LOCAL,resolver,userdata);
 }
 void rr_block_property_unregister(rr_block_property_registration_t *registration) {
    if(!registration) return;
@@ -582,17 +588,17 @@ void rr_block_property_unregister(rr_block_property_registration_t *registration
    }
    g_rec_mutex_unlock(&property_registration_lock);
 }
-bool rr_block_property_resolve(const char *instance,rr_block_property_binding_t *out) {
+bool rr_block_property_resolve_scoped(rr_block_property_scope_t scope,const char *instance,rr_block_property_binding_t *out) {
    if(!out) return false;
    *out=(rr_block_property_binding_t){0};
-   if(!instance||!*instance) return false;
+   if(!instance||!*instance || (unsigned)scope>RR_BLOCK_PROPERTY_ANY) return false;
    property_registration_init();
    g_rec_mutex_lock(&property_registration_lock);
    bool found=false;
    property_resolve_depth++;
    for(GList *node=property_registrations;node;node=node->next) {
       rr_block_property_registration_t *registration=node->data;
-      if(!registration->active) continue;
+      if(!registration->active || (scope!=RR_BLOCK_PROPERTY_ANY && registration->scope!=scope)) continue;
       rr_block_property_binding_t candidate={0};
       if(registration->resolver(instance,registration->userdata,&candidate) &&
          registration->active && candidate.provider && candidate.provider->foreach &&
@@ -617,6 +623,9 @@ bool rr_block_property_resolve(const char *instance,rr_block_property_binding_t 
    return found;
 }
 
+bool rr_block_property_resolve(const char *instance,rr_block_property_binding_t *out) {
+   return rr_block_property_resolve_scoped(RR_BLOCK_PROPERTY_ANY,instance,out);
+}
 bool rr_block_property_access_begin(const char *instance,rr_block_property_binding_t *out) {
    property_registration_init();
    g_rec_mutex_lock(&property_registration_lock);
