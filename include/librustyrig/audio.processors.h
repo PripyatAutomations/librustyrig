@@ -163,22 +163,34 @@ bool rr_audio_tone_detector_set(rr_audio_tone_detector_t *d, unsigned rate,
                                 float minimum_dbfs, float minimum_purity);
 void rr_audio_tone_detector_reset(rr_audio_tone_detector_t *d);
 bool rr_audio_tone_detector_process(rr_audio_tone_detector_t *d, const float *mono, size_t frames);
-/* Native second-order resonant filters, mono or independently interleaved
- * channels. Configuration is transactional; processing uses no allocation.
- * Bandpass has unity peak gain, Q = center frequency / bandwidth. */
+/* Native cascaded biquad filters, mono or independently interleaved channels.
+ * One stage preserves the original 2-pole response. Up to four stages give
+ * 12/24/36/48 dB/oct for LP/HP and 6/12/18/24 dB/oct per bandpass skirt. */
 typedef enum {
    RR_AUDIO_FILTER_LOW_PASS, RR_AUDIO_FILTER_BAND_PASS, RR_AUDIO_FILTER_HIGH_PASS
 } rr_audio_filter_kind_t;
 #define RR_AUDIO_FILTER_MAX_CHANNELS 8u
+#define RR_AUDIO_FILTER_MAX_STAGES 4u
+typedef struct {
+   double b0,b1,b2,a1,a2;
+   double z1[RR_AUDIO_FILTER_MAX_CHANNELS],z2[RR_AUDIO_FILTER_MAX_CHANNELS];
+} rr_audio_filter_section_t;
 typedef struct {
    rr_audio_filter_kind_t kind;
    unsigned rate, channels;
    double frequency_hz, q;
    double b0, b1, b2, a1, a2;
    double z1[RR_AUDIO_FILTER_MAX_CHANNELS], z2[RR_AUDIO_FILTER_MAX_CHANNELS];
+   unsigned stages;
+   rr_audio_filter_section_t extra[RR_AUDIO_FILTER_MAX_STAGES-1u];
 } rr_audio_filter_t;
 bool rr_audio_filter_set(rr_audio_filter_t *filter, rr_audio_filter_kind_t kind,
    unsigned rate, unsigned channels, double frequency_hz, double q);
+/* With Q=1/sqrt(2), LP/HP use the Butterworth section Q distribution.
+ * Other Q values scale resonance; bandpass adjusts each section's Q to
+ * retain the combined -3 dB bandwidth. */
+bool rr_audio_filter_set_stages(rr_audio_filter_t *filter,rr_audio_filter_kind_t kind,
+   unsigned rate,unsigned channels,double frequency_hz,double q,unsigned stages);
 void rr_audio_filter_reset(rr_audio_filter_t *filter);
 bool rr_audio_filter_process(rr_audio_filter_t *filter, const float *input, float *output, size_t frames);
 /* Stop-band depth control: 0 dB is dry, 120 dB preserves the original
