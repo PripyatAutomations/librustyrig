@@ -139,9 +139,34 @@ typedef struct {
    gboolean pcm_telemetry_valid; /* Runtime sampled, not a default zero. */
    gboolean queue_range_valid; /* Actual engine extrema since stream prime. */
    guint32 queue_min_ms, queue_max_ms;
+   gboolean pcm_input_frames_known, pcm_output_frames_known;
+   guint64 pcm_input_frames, pcm_output_frames;
    guint64 dropped_frames;     /* Overruns since source registration. */
    guint64 starvation_events;  /* Recovery/rebuffer events since registration. */
 } rr_ag_view_node_t;
+/* Process-local instrumentation of real PCM execution boundaries. Topology
+ * and fanout alone are not evidence that a consumer processed a frame. */
+void rr_audio_graph_pcm_account(const char *id, gboolean output, guint64 frames);
+void rr_audio_graph_pcm_account_reset(const char *id);
+/* Absolute engine lifetime totals replace incremental producer accounting. */
+void rr_audio_graph_pcm_account_set(const char *id, guint64 input, guint64 output);
+void rr_audio_graph_pcm_account_snapshot(rr_ag_view_node_t *node, const char *id);
+/* Compact runtime-only observations, newest first, for remote monitoring.
+ * Device keys use a SHA-256-derived namespace, not truncated URI text. */
+typedef struct {
+   char id[64];
+   gboolean input_known, output_known;
+   guint64 input_frames, output_frames;
+   gboolean queue_known, queue_range_known;
+   guint32 queued_ms, queue_min_ms, queue_max_ms;
+   guint64 dropped_frames, starvation_events;
+   gint64 observed_us;
+} rr_ag_pcm_observation_t;
+guint rr_audio_graph_pcm_account_list(rr_ag_pcm_observation_t *out, guint capacity);
+/* The caller supplies a measured queue snapshot in its own clock domain. */
+void rr_audio_graph_pcm_queue_account(const char *id, guint32 rate, guint64 queued,
+   gboolean range_known, guint64 minimum, guint64 maximum, guint64 dropped, guint64 starvation);
+void rr_audio_graph_pcm_device_key(const char *device, char key[64]);
 /* Stable textual PCM pin identity. The graph stores a channel mask and
  * direction, never a fictitious stereo wire. Display captions may simply
  * say AUDIO; scripts and other frontends use e.g. local.mix.rx.lq/input.left.

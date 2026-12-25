@@ -191,6 +191,14 @@ bool rr_audio_engine_stream_voltage(rr_audio_engine_t *engine,
 bool rr_audio_engine_stream_probe(rr_audio_engine_t *engine, const char *id,
                                   bool enabled);
 
+typedef struct {
+   uint32_t rate_hz;
+   uint64_t input_frames, output_frames, dropped_frames, starvation_events;
+   size_t queued_frames, queue_min_frames, queue_max_frames;
+   bool queue_known, queue_range_valid;
+} rr_audio_mixer_observation_t;
+bool rr_audio_engine_mixer_observation(rr_audio_engine_t *engine, rr_audio_mixer_observation_t *out);
+
 /* Control-thread diagnostic snapshot of the worst-starved, explicitly
  * routed PCM producers during the current observation window.
  * Source identity is copied; no pointers into live mixer state escape.
