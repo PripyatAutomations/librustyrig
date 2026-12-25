@@ -63,7 +63,7 @@ GRAPH_LIBS = $(shell $(PKG_CONFIG) --libs $(GRAPH_PKGS))
 
 build/graph/%.o: src/%.c Makefile
 	@mkdir -p $(dir $@)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) -fPIC -MMD -MP -c -o $@ $<
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) -DRR_LIBEXECDIR='"$(PREFIX)/libexec/rustyrig"' -fPIC -MMD -MP -c -o $@ $<
 
 -include $(GRAPH_OBJS:.o=.d)
 
@@ -161,8 +161,8 @@ build/test-audio-route-compounds: tests/audio_route_compounds.c $(LIB) Makefile
 		$(GRAPH_LIBS) -lm -o $@
 
 .PHONY: test-audio-route-compounds
-test-audio-route-compounds: build/test-audio-route-compounds
-	./build/test-audio-route-compounds
+test-audio-route-compounds: build/test-audio-route-compounds fwdsp-worker
+	RR_FWDSP_CATALOG_PATH="$(CURDIR)/fwdsp-worker" ./build/test-audio-route-compounds
 
 .PHONY: test-gr-worker
 test-gr-worker:

@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <librustyrig/audio.route.model.h>
 #include <librustyrig/compound.graph.h>
+#include <librustyaxe/json.h>
 #include <glib.h>
-#include <gmodule.h>
 #include <assert.h>
 #include <string.h>
-/* Optional GStreamer discovery must stay headless and tolerate a host
- * without libgstreamer. Returned borrowed fields are valid in callback. */
+/* Factory discovery uses fwdsp; returned borrowed fields are valid in callback. */
 static bool gst_inventory_probe(const rr_audio_gst_factory_info_t *info,void *user) {
    unsigned *count=user;
    assert(info && info->factory && *info->factory);
@@ -14,49 +13,68 @@ static bool gst_inventory_probe(const rr_audio_gst_factory_info_t *info,void *us
    ++*count;
    return *count<3;
 }
-/* Independently ask the installed GStreamer registry whether it has any
- * factories. If it does, our optional shared loader must enumerate at
- * least one. A missing GStreamer runtime is a supported headless setup. */
-static bool gst_registry_has_factories(void) {
-#ifdef G_OS_WIN32
-   const char *soname="libgstreamer-1.0-0.dll";
-#elif defined(__APPLE__)
-   const char *soname="libgstreamer-1.0.0.dylib";
-#else
-   const char *soname="libgstreamer-1.0.so.0";
-#endif
-   GModule *module=g_module_open(soname,G_MODULE_BIND_LAZY);
-   if(!module) return false;
-   gpointer sym=NULL;
-   gboolean (*init)(int *,char ***,GError **)=NULL;
-   void *(*registry_get)(void)=NULL;
-   GList *(*feature_list)(void *,gsize)=NULL;
-   gsize (*factory_type)(void)=NULL;
-   void (*list_free)(GList *)=NULL;
-#define CHECK_GST_SYMBOL(dst,name) do { \
-      if(!g_module_symbol(module,#name,&sym) || !sym) goto done; \
-      memcpy(&(dst),&sym,sizeof(dst)); \
-   } while(0)
-   CHECK_GST_SYMBOL(init,gst_init_check);
-   CHECK_GST_SYMBOL(registry_get,gst_registry_get);
-   CHECK_GST_SYMBOL(feature_list,gst_registry_get_feature_list);
-   CHECK_GST_SYMBOL(factory_type,gst_element_factory_get_type);
-   CHECK_GST_SYMBOL(list_free,gst_plugin_feature_list_free);
-#undef CHECK_GST_SYMBOL
-   GError *error=NULL;
-   if(!init(NULL,NULL,&error)) {
-      g_clear_error(&error);
-      goto done;
+/* Verify real request-pad metadata without loading GStreamer here. */
+static bool gst_tee_pad_probe(const rr_audio_gst_pad_info_t *info, void *user) {
+   unsigned *bits = user;
+   if (!strcmp(info->name_template, "sink") && !info->output && !info->request) {
+      *bits |= 1;
    }
-   GList *found=feature_list(registry_get(),factory_type());
-   const bool available=found!=NULL;
-   list_free(found);
-   g_module_close(module);
-   return available;
-done:
-   g_module_close(module);
-   return false;
+   if (!strcmp(info->name_template, "src_%u") && info->output && info->request) {
+      *bits |= 2;
+   }
+   return true;
 }
+
+static void gst_pipeline_metadata_test(void) {
+   GError *error = NULL;
+   const char *launch = "fakesrc name=src ! tee name=t "
+                        "t. ! queue name=q1 ! fakesink name=s1 "
+                        "t. ! queue name=q2 ! fakesink name=s2";
+   gchar *json = rr_audio_gst_pipeline_inspect(launch, &error);
+   assert(json && !error);
+   dict *parsed = json2dict(json);
+   g_free(json);
+   assert(parsed && dict_get_llong(parsed, "node_count", 0) == 6);
+   assert(dict_get_llong(parsed, "link_count", 0) == 5);
+   int tee = -1;
+   for (int i = 0; i < 6; i++) {
+      char key[64];
+      g_snprintf(key, sizeof(key), "nodes[%d].factory", i);
+      if (!strcmp(dict_get(parsed, key, ""), "tee")) {
+         tee = i;
+      }
+   }
+   assert(tee >= 0);
+   const char *first = NULL, *second = NULL;
+   for (int i = 0; i < 5; i++) {
+      char key[64];
+      g_snprintf(key, sizeof(key), "links[%d].src", i);
+      if (dict_get_llong(parsed, key, -1) != tee) {
+         continue;
+      }
+      g_snprintf(key, sizeof(key), "links[%d].src_pad", i);
+      const char *pad = dict_get(parsed, key, "");
+      assert(*pad && !strchr(pad, '%'));
+      if (!first) {
+         first = pad;
+      } else {
+         second = pad;
+      }
+   }
+   assert(first && second && strcmp(first, second));
+   dict_free(parsed);
+   json = rr_audio_gst_pipeline_inspect("rr-invalid-factory ! fakesink", &error);
+   assert(!json && error);
+   g_clear_error(&error);
+   json = rr_audio_gst_pipeline_inspect("fakesink name=only", &error);
+   assert(json && !error);
+   parsed = json2dict(json);
+   g_free(json);
+   assert(parsed && dict_get_llong(parsed, "node_count", 0) == 1);
+   assert(dict_get_llong(parsed, "link_count", -1) == 0);
+   dict_free(parsed);
+}
+
 /* A newly added rig comes with its complete internal network PCM chain,
  * but must not claim an RX/TX hardware device without an explicit choice. */
 static void provisioned_rig_transport_test(void) {
@@ -74,7 +92,7 @@ static void provisioned_rig_transport_test(void) {
    assert(rig->rtp_enabled && rig->state.remote_rx && rig->state.tx_playback);
    assert(!rig->state.capture_to_rx && !rig->state.playback_to_device);
    assert(!rig->state.serial_rx && !rig->state.capture_monitor);
-   assert(!rig->state.talkback_to_serial && !rig->state.talkback_to_codec);
+   assert(!rig->state.talkback_to_serial && rig->state.talkback_to_codec);
    for(unsigned i=0;i<RR_AUDIO_ROUTE_RIG_BLOCKS;i++) assert(rig->placed[i]);
    rr_audio_route_matrix_t matrix={0};
    assert(rr_audio_route_compile_matrix(&rig->state,&matrix));
@@ -82,12 +100,15 @@ static void provisioned_rig_transport_test(void) {
                                           RR_AUDIO_ROUTE_SINK_TRANSPORT));
    assert(rr_audio_route_matrix_connected(&matrix,RR_AUDIO_ROUTE_SOURCE_TRANSPORT,
                                           RR_AUDIO_ROUTE_SINK_PLAYBACK));
+   assert(rr_audio_route_matrix_connected(&matrix,RR_AUDIO_ROUTE_SOURCE_TRANSPORT,
+                                          RR_AUDIO_ROUTE_SINK_TRANSPORT));
    assert(!rr_audio_route_matrix_connected(&matrix,RR_AUDIO_ROUTE_SOURCE_CAPTURE,
                                            RR_AUDIO_ROUTE_SINK_PLAYBACK));
    char *snapshot=rr_audio_route_document_format(doc);
    assert(snapshot && rr_audio_route_document_parse(snapshot,decoded,NULL,0));
    assert(decoded->rig_count==1 && decoded->rigs[0].state.remote_rx &&
-          decoded->rigs[0].state.tx_playback);
+          decoded->rigs[0].state.tx_playback &&
+          decoded->rigs[0].state.talkback_to_codec);
    assert(decoded->capture_edge_count==0 && decoded->sink_edge_count==0);
    assert(rr_audio_route_document_provision_rig_on_page(decoded,uuid,"rig0",1,NULL));
    assert(decoded->rig_count==1);
@@ -205,12 +226,41 @@ int main(void) {
                                                    32000,2,0,&port));
    assert(!rr_audio_route_transport_port_format_at("rig.test.transport",true,
                                                    48000,3,0,&port));
-   unsigned factories=0;
-   size_t scanned=rr_audio_gst_factory_foreach(gst_inventory_probe,&factories);
-   assert(scanned==factories && factories<=3);
-   /* Regression: unexported gst_element_factory_get_klass/description
-    * used to make the shared loader silently return zero here. */
-   if(gst_registry_has_factories()) assert(factories>0);
+   if (!g_getenv("RR_FWDSP_CATALOG_PATH") &&
+       g_file_test("./fwdsp-worker", G_FILE_TEST_IS_EXECUTABLE)) {
+      gchar *worker = g_canonicalize_filename("./fwdsp-worker", NULL);
+      g_setenv("RR_FWDSP_CATALOG_PATH", worker, TRUE);
+      g_free(worker);
+   }
+   unsigned factories = 0;
+   size_t scanned = rr_audio_gst_factory_foreach(gst_inventory_probe, &factories);
+   assert(scanned == factories && factories > 0 && factories <= 3);
+   unsigned pads = 0;
+   assert(rr_audio_gst_pad_foreach("tee", gst_tee_pad_probe, &pads) >= 2);
+   assert(pads == 3);
+   gst_pipeline_metadata_test();
+   gboolean pending = FALSE;
+   gchar *cached = rr_audio_gst_pipeline_inspect_cached("fakesrc name=async_src ! fakesink name=async_sink", &pending);
+   assert(pending || cached);
+   gint64 deadline = g_get_monotonic_time() + 20 * G_USEC_PER_SEC;
+   while (pending && g_get_monotonic_time() < deadline) {
+      g_usleep(20000);
+      g_free(cached);
+      cached = rr_audio_gst_pipeline_inspect_cached("fakesrc name=async_src ! fakesink name=async_sink", &pending);
+   }
+   assert(!pending && cached);
+   g_free(cached);
+   gchar *worker = g_strdup(g_getenv("RR_FWDSP_CATALOG_PATH"));
+   g_setenv("RR_FWDSP_CATALOG_PATH", "/nonexistent/rustyrig/fwdsp", TRUE);
+   GError *catalog_error = NULL;
+   assert(!rr_audio_gst_catalog_snapshot(&catalog_error) && catalog_error);
+   g_clear_error(&catalog_error);
+   if (worker) {
+      g_setenv("RR_FWDSP_CATALOG_PATH", worker, TRUE);
+   } else {
+      g_unsetenv("RR_FWDSP_CATALOG_PATH");
+   }
+   g_free(worker);
    rr_audio_route_document_t *doc=g_new0(rr_audio_route_document_t,1);
    rr_audio_route_document_init(doc);
    assert(rr_audio_route_page_move(doc,"local.source",1));

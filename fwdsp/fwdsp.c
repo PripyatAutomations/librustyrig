@@ -2335,6 +2335,8 @@ int main(int argc, char *argv[]) {
             fprintf(stderr, "  -R\t\t\tCapture/playback device PCM rate (44100 or 48000)\n");
             fprintf(stderr, "  -t\t\t\tTransmit mode\n");
             fprintf(stderr, "  -v\t\t\tVideo mode\n");
+            fprintf(stderr, "  --catalog-json\tDump versioned plugin and pad metadata as JSON to stdout; exit\n");
+            fprintf(stderr, "  --parse-pipeline-json\tRead launch text from stdin, emit stopped graph metadata as JSON; exit\n");
             exit(1);
          }
       }

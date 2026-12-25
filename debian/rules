@@ -6,6 +6,7 @@ override_dh_auto_build:
 	$(MAKE) all midi-module
 override_dh_auto_test:
 	$(MAKE) test
+	$(MAKE) test-midi
 override_dh_auto_clean:
 	$(MAKE) clean
 override_dh_auto_install:
