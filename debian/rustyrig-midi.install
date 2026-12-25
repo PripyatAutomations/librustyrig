@@ -1,0 +1,2 @@
+usr/lib/*/rustyrig/modules/midi/rrmidi-alsa.so
+usr/bin/rrmidi-monitor

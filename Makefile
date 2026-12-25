@@ -56,8 +56,8 @@ build/directory.normalize.public.o: src/directory.normalize.public.c include/lib
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags glib-2.0 librustyaxe) -fPIC -c -o $@ $<
 
-GRAPH_PKGS := glib-2.0 gthread-2.0 gmodule-2.0 librustyaxe librustyscript
-GRAPH_OBJS := build/graph/gr.worker.o build/graph/compound.graph.o build/graph/addon.o build/graph/block.properties.o build/graph/audio.rate.transition.o build/graph/audio.rate.compile.o build/graph/audio.rate.plan.o build/graph/audio.graph.o build/graph/audio.route.model.o build/graph/audio.pulse-profiles.o build/graph/control.graph.codec.o build/graph/audio.engine.o build/graph/audio.processors.o build/graph/script.host.o build/graph/script.audio.o build/graph/script.sequence.o
+GRAPH_PKGS := glib-2.0 gio-2.0 gthread-2.0 gmodule-2.0 librustyaxe librustyscript
+GRAPH_OBJS := build/graph/gr.worker.o build/graph/compound.graph.o build/graph/addon.o build/graph/block.properties.o build/graph/audio.rate.transition.o build/graph/audio.rate.compile.o build/graph/audio.rate.plan.o build/graph/audio.graph.o build/graph/audio.route.model.o build/graph/audio.pulse-profiles.o build/graph/control.graph.codec.o build/graph/midi.o build/graph/midi.graph.o build/graph/audio.engine.o build/graph/audio.processors.o build/graph/script.host.o build/graph/script.audio.o build/graph/script.sequence.o
 GRAPH_CFLAGS = $(shell $(PKG_CONFIG) --cflags $(GRAPH_PKGS))
 GRAPH_LIBS = $(shell $(PKG_CONFIG) --libs $(GRAPH_PKGS))
 
@@ -212,6 +212,27 @@ check test: test-audio-route-compounds test-compound-graph test-gr-worker test-s
 test-hq-media: all
 	bash fwdsp/tests/test_hq_media_roundtrip.sh
 
+# MIDI backends are separate plugins, not a mandatory core dependency.
+.PHONY: midi-module install-midi test-midi
+midi-module: $(LIB)
+	$(MAKE) -C midi PREFIX="$(PREFIX)" LIBDIR="$(LIBDIR)"
+
+install-midi: midi-module
+	$(MAKE) -C midi install DESTDIR="$(DESTDIR)" PREFIX="$(PREFIX)" LIBDIR="$(LIBDIR)"
+
+test-midi: $(LIB)
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -Iinclude $(GRAPH_CFLAGS) \
+		-fPIC -shared -o build/rrmidi-test.so tests/midi_mock.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -Wall -Wextra -Werror \
+		-Iinclude $(GRAPH_CFLAGS) -o build/test-midi tests/midi.c \
+		-L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
+	./build/test-midi ./build/rrmidi-test.so
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -Wall -Wextra -Werror \
+		-Iinclude $(GRAPH_CFLAGS) -o build/test-midi-graph tests/midi_graph.c \
+		-L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
+	./build/test-midi-graph
+
 .PHONY: test-worker
 test-worker: all
 	@set -e; for test in fwdsp/tests/test_*.sh; do bash "$test"; done
@@ -265,6 +286,7 @@ endif
 	install -Dm755 tools/mapdata-import.py "$(DESTDIR)$(PREFIX)/lib/rustyrig/mapdata-import"
 
 clean:
+	$(MAKE) -C midi clean
 	rm -rf build librustyrig.so librustyrig.so.1 librustyrig.dylib librustyrig.1.dylib libfwdspmgr.0.dylib libfwdspmgr.dylib libfwdspmgr.so libfwdspmgr.so.0 fwdsp-worker librustyrig.dll librustyrig.dll.a libfwdspmgr.dll libfwdspmgr.dll.a fwdsp.exe
 
 world: all

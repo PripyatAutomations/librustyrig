@@ -2,7 +2,7 @@ Source: librustyrig
 Section: libs
 Priority: optional
 Maintainer: Pripyat Automations <dangerousdevices@istabpeople.com>
-Build-Depends: debhelper-compat (= 13), make, gcc, pkg-config, libglib2.0-dev, librustyscript-dev, librustyaxe-dev (>= 0.2.10), librrprotocol-dev (>= 0.2.6-1), libgstreamer1.0-dev, libgstreamer-plugins-base1.0-dev
+Build-Depends: debhelper-compat (= 13), make, gcc, pkg-config, libglib2.0-dev, librustyscript-dev, librustyaxe-dev (>= 0.2.10), librrprotocol-dev (>= 0.2.6-1), libgstreamer1.0-dev, libgstreamer-plugins-base1.0-dev, libasound2-dev [linux-any]
 Standards-Version: 4.7.2
 Homepage: https://github.com/PripyatAutomations/librustyrig
 
@@ -20,6 +20,15 @@ Depends: librustyrig1 (= ${binary:Version}), libglib2.0-dev, libsqlite3-dev, lib
 Replaces: rustyrig-fwdsp (<< 1.1.0~split3), rustyrig-fwdsp-dev (<< 1.1.0~split3)
 Description: RustyRig native application development SDK
  Public headers and pkg-config metadata for the common RustyRig library.
+
+Package: rustyrig-midi
+Architecture: linux-any
+Section: sound
+Depends: librustyrig1 (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Enhances: rustyrig-client, rustyrig-server
+Description: Optional USB MIDI controller backend for RustyRig
+ ALSA Sequencer MIDI input provider and monitor, using the shared
+ MIDI graph API. Clients and servers can use the same backend.
 
 Package: rustyrig-common
 Architecture: all

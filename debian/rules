@@ -3,10 +3,11 @@ export DH_VERBOSE = 1
 %:
 	dh $@
 override_dh_auto_build:
-	$(MAKE) all
+	$(MAKE) all midi-module
 override_dh_auto_test:
 	$(MAKE) test
 override_dh_auto_clean:
 	$(MAKE) clean
 override_dh_auto_install:
 	$(MAKE) install DESTDIR=$(CURDIR)/debian/tmp
+	$(MAKE) install-midi DESTDIR=$(CURDIR)/debian/tmp
