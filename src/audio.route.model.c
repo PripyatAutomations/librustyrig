@@ -231,6 +231,11 @@ static GKeyFile *rr_catalog_parse(const char *json, GError **error) {
       for (unsigned j = 0; j < G_N_ELEMENTS(fields); j++) {
          g_key_file_set_string(catalog, group, fields[j], rr_catalog_field(d, prefix, fields[j]));
       }
+      char channel_key[96];
+      g_snprintf(channel_key, sizeof(channel_key), "%s.mono_io", prefix);
+      g_key_file_set_boolean(catalog, group, "mono_io", dict_get_bool(d, channel_key, false));
+      g_snprintf(channel_key, sizeof(channel_key), "%s.stereo_io", prefix);
+      g_key_file_set_boolean(catalog, group, "stereo_io", dict_get_bool(d, channel_key, false));
       unsigned pads = 0;
       for (unsigned j = 0; j < 64; j++) {
          char pad[80], key[96];
