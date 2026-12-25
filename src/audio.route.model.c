@@ -109,9 +109,13 @@ static gchar *rr_catalog_worker_path(void) {
    return g_strdup(RR_LIBEXECDIR "/fwdsp");
 }
 
-static gchar *rr_catalog_request(const char *path, GError **error) {
-   GSubprocess *child = g_subprocess_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE |
-      G_SUBPROCESS_FLAGS_STDERR_PIPE, error, path, "--catalog-json", NULL);
+static gchar *rr_catalog_request(const char *path, const char *command,
+                                 const char *input, GError **error) {
+   GSubprocessFlags flags = G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE;
+   if (input) {
+      flags |= G_SUBPROCESS_FLAGS_STDIN_PIPE;
+   }
+   GSubprocess *child = g_subprocess_new(flags, error, path, command, NULL);
    if (!child) {
       return NULL;
    }
@@ -124,7 +128,7 @@ static gchar *rr_catalog_request(const char *path, GError **error) {
    g_source_set_callback(timer, rr_catalog_timeout, &r, NULL);
    g_source_attach(timer, context);
    g_main_context_push_thread_default(context);
-   g_subprocess_communicate_utf8_async(child, NULL, r.cancel, rr_catalog_complete, &r);
+   g_subprocess_communicate_utf8_async(child, input, r.cancel, rr_catalog_complete, &r);
    g_main_loop_run(r.loop);
    g_main_context_pop_thread_default(context);
    g_source_destroy(timer);
@@ -134,12 +138,12 @@ static gchar *rr_catalog_request(const char *path, GError **error) {
    g_object_unref(r.cancel);
    if (r.timed_out) {
       g_clear_error(&r.error);
-      g_set_error_literal(&r.error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT, "fwdsp catalog request timed out");
+      g_set_error_literal(&r.error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT, "fwdsp metadata request timed out");
    } else if (!r.error && !g_subprocess_get_successful(child)) {
-      g_set_error(&r.error, G_IO_ERROR, G_IO_ERROR_FAILED, "fwdsp catalog failed: %.512s",
+      g_set_error(&r.error, G_IO_ERROR, G_IO_ERROR_FAILED, "fwdsp metadata request failed: %.512s",
          r.err && *r.err ? r.err : "worker returned a failure status");
    } else if (!r.error && (!r.out || strlen(r.out) > 32 * 1024 * 1024)) {
-      g_set_error_literal(&r.error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "Invalid fwdsp catalog size");
+      g_set_error_literal(&r.error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "Invalid fwdsp metadata response size");
    }
    g_object_unref(child);
    g_free(r.err);
@@ -149,6 +153,41 @@ static gchar *rr_catalog_request(const char *path, GError **error) {
       return NULL;
    }
    return r.out;
+}
+
+/* Caller owns JSON. All parser/plugin execution is in the worker. */
+gchar *rr_audio_gst_pipeline_inspect(const char *launch, GError **error) {
+   if (!launch || !*launch || strlen(launch) > 8192) {
+      g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+         "Expected 1-8192 bytes of GStreamer launch text");
+      return NULL;
+   }
+   gchar *path = rr_catalog_worker_path();
+   if (!path || !*path) {
+      g_free(path);
+      g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "No fwdsp worker configured");
+      return NULL;
+   }
+   gchar *json = rr_catalog_request(path, "--parse-pipeline-json", launch, error);
+   g_free(path);
+   if (!json) {
+      return NULL;
+   }
+   dict *d = json2dict(json);
+   long long nodes = d ? dict_get_llong(d, "node_count", -1) : -1;
+   long long links = d ? dict_get_llong(d, "link_count", -1) : -1;
+   gboolean ok = d && dict_get_llong(d, "schema", -1) == 1 &&
+      nodes > 0 && nodes <= 128 && links >= 0 && links <= 512;
+   if (d) {
+      dict_free(d);
+   }
+   if (!ok) {
+      g_free(json);
+      g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+         "Invalid fwdsp pipeline graph response");
+      return NULL;
+   }
+   return json;
 }
 
 static const char *rr_catalog_field(dict *d, const char *prefix, const char *field) {
@@ -227,7 +266,7 @@ GKeyFile *rr_audio_gst_catalog_snapshot(GError **error) {
    g_mutex_lock(&lock);
    if (!cached_data || g_strcmp0(path, cached_path) ||
        g_get_monotonic_time() - cached_at >= 60 * G_USEC_PER_SEC) {
-      gchar *json = rr_catalog_request(path, error);
+      gchar *json = rr_catalog_request(path, "--catalog-json", NULL, error);
       GKeyFile *parsed = json ? rr_catalog_parse(json, error) : NULL;
       g_free(json);
       if (!parsed) {
