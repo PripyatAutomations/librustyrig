@@ -958,59 +958,84 @@ bool rr_audio_tone_detector_process(rr_audio_tone_detector_t *d, const float *mo
 
 void rr_audio_filter_reset(rr_audio_filter_t *f) {
    if (f) {
-      for (unsigned i = 0; i < RR_AUDIO_FILTER_MAX_CHANNELS; i++) {
-         f->z1[i] = f->z2[i] = 0.;
+      for (unsigned ch=0;ch<RR_AUDIO_FILTER_MAX_CHANNELS;ch++) {
+         f->z1[ch]=f->z2[ch]=0.;
+         for(unsigned k=0;k<RR_AUDIO_FILTER_MAX_STAGES-1u;k++) {
+            f->extra[k].z1[ch]=f->extra[k].z2[ch]=0.;
+         }
       }
    }
 }
-bool rr_audio_filter_set(rr_audio_filter_t *f, rr_audio_filter_kind_t kind,
-   unsigned rate, unsigned channels, double hz, double q) {
-   if (!f || (unsigned)kind > RR_AUDIO_FILTER_HIGH_PASS || rate < 8000 || rate > 192000 ||
-       !channels || channels > RR_AUDIO_FILTER_MAX_CHANNELS || !isfinite(hz) ||
-       hz < 10. || hz > .475 * rate || !isfinite(q) || q < .1 || q > 30.) {
-      return false;
-   }
-   if (f->rate == rate && f->channels == channels && f->kind == kind &&
-       f->frequency_hz == hz && f->q == q) {
-      return true;
-   }
-   const double w = 6.2831853071795864769 * hz / rate;
-   const double co = cos(w), alpha = sin(w) / (2. * q), a0 = 1. + alpha;
-   double b0, b1, b2;
-   switch (kind) {
+static void filter_section_coeff(rr_audio_filter_kind_t kind,double w,double q,
+   double *b0,double *b1,double *b2,double *a1,double *a2) {
+   const double co=cos(w),alpha=sin(w)/(2.*q),a0=1.+alpha;
+   switch(kind) {
       case RR_AUDIO_FILTER_LOW_PASS:
-         b0 = b2 = (1. - co) * .5;
-         b1 = 1. - co;
+         *b0=*b2=(1.-co)*.5/a0;
+         *b1=(1.-co)/a0;
          break;
       case RR_AUDIO_FILTER_HIGH_PASS:
-         b0 = b2 = (1. + co) * .5;
-         b1 = -(1. + co);
+         *b0=*b2=(1.+co)*.5/a0;
+         *b1=-(1.+co)/a0;
          break;
       default:
-         b0 = alpha;
-         b1 = 0.;
-         b2 = -alpha;
+         *b0=alpha/a0;
+         *b1=0.;
+         *b2=-alpha/a0;
          break;
    }
-   if (f->rate != rate || f->channels != channels || f->kind != kind) {
+   *a1=-2.*co/a0;
+   *a2=(1.-alpha)/a0;
+}
+bool rr_audio_filter_set_stages(rr_audio_filter_t *f,rr_audio_filter_kind_t kind,
+   unsigned rate,unsigned channels,double hz,double q,unsigned stages) {
+   if(!f || (unsigned)kind>RR_AUDIO_FILTER_HIGH_PASS || rate<8000 || rate>192000 ||
+      !channels || channels>RR_AUDIO_FILTER_MAX_CHANNELS || !isfinite(hz) ||
+      hz<10. || hz>.475*rate || !isfinite(q) || q<.1 || q>30. ||
+      !stages || stages>RR_AUDIO_FILTER_MAX_STAGES) return false;
+   if(f->rate==rate && f->channels==channels && f->kind==kind &&
+      f->frequency_hz==hz && f->q==q && f->stages==stages) return true;
+   if(f->rate!=rate || f->channels!=channels || f->kind!=kind || f->stages!=stages)
       rr_audio_filter_reset(f);
+   const double pi=3.14159265358979323846,w=2.*pi*hz/rate;
+   for(unsigned k=0;k<stages;k++) {
+      double section_q=q;
+      if(stages>1) {
+         section_q=kind==RR_AUDIO_FILTER_BAND_PASS?
+            q*sqrt(exp2(1./stages)-1.):
+            q/(sqrt(2.)*cos((2.*k+1.)*pi/(4.*stages)));
+      }
+      if(!k) filter_section_coeff(kind,w,section_q,&f->b0,&f->b1,&f->b2,&f->a1,&f->a2);
+      else {
+         rr_audio_filter_section_t *section=&f->extra[k-1];
+         filter_section_coeff(kind,w,section_q,&section->b0,&section->b1,&section->b2,&section->a1,&section->a2);
+      }
    }
-   f->kind = kind;
-   f->rate = rate;
-   f->channels = channels;
-   f->frequency_hz = hz;
-   f->q = q;
-   f->b0 = b0 / a0;
-   f->b1 = b1 / a0;
-   f->b2 = b2 / a0;
-   f->a1 = -2. * co / a0;
-   f->a2 = (1. - alpha) / a0;
+   f->kind=kind;
+   f->rate=rate;
+   f->channels=channels;
+   f->frequency_hz=hz;
+   f->q=q;
+   f->stages=stages;
+   return true;
+}
+bool rr_audio_filter_set(rr_audio_filter_t *f,rr_audio_filter_kind_t kind,
+   unsigned rate,unsigned channels,double hz,double q) {
+   return rr_audio_filter_set_stages(f,kind,rate,channels,hz,q,1);
+}
+static bool filter_section_sample(double x,double b0,double b1,double b2,double a1,double a2,
+   double *z1,double *z2,double *output) {
+   const double y=b0*x+*z1,next1=b1*x-a1*y+*z2,next2=b2*x-a2*y;
+   if(!isfinite(x) || !isfinite(y) || fabs(y)>1e20 || !isfinite(next1) || !isfinite(next2)) return false;
+   *z1=fabs(next1)<1e-30?0.:next1;
+   *z2=fabs(next2)<1e-30?0.:next2;
+   *output=y;
    return true;
 }
 bool rr_audio_filter_process_attenuated(rr_audio_filter_t *f, const float *in, float *out, size_t frames, double attenuation_db) {
    if (!f || !out || !f->rate || !f->channels || f->channels > RR_AUDIO_FILTER_MAX_CHANNELS ||
        frames > SIZE_MAX / sizeof(float) / f->channels || !isfinite(attenuation_db) ||
-       attenuation_db < 0. || attenuation_db > 120.) {
+       attenuation_db < 0. || attenuation_db > 120. || !f->stages || f->stages>RR_AUDIO_FILTER_MAX_STAGES) {
       return false;
    }
    if (!in) {
@@ -1025,16 +1050,21 @@ bool rr_audio_filter_process_attenuated(rr_audio_filter_t *f, const float *in, f
       for (unsigned ch = 0; ch < f->channels; ch++) {
          size_t at = i * f->channels + ch;
          const double x = in[at];
-         const double y = f->b0 * x + f->z1[ch];
-         const double z1 = f->b1 * x - f->a1 * y + f->z2[ch];
-         const double z2 = f->b2 * x - f->a2 * y;
-         if (!isfinite(x) || !isfinite(y) || fabs(y) > 1e20 || !isfinite(z1) || !isfinite(z2)) {
-            f->z1[ch] = f->z2[ch] = 0.;
-            out[at] = 0.f;
+         double y=0.;
+         bool ok=filter_section_sample(x,f->b0,f->b1,f->b2,f->a1,f->a2,&f->z1[ch],&f->z2[ch],&y);
+         for(unsigned k=1;ok && k<f->stages;k++) {
+            rr_audio_filter_section_t *section=&f->extra[k-1];
+            ok=filter_section_sample(y,section->b0,section->b1,section->b2,section->a1,section->a2,
+               &section->z1[ch],&section->z2[ch],&y);
+         }
+         if(!ok) {
+            f->z1[ch]=f->z2[ch]=0.;
+            for(unsigned k=1;k<f->stages;k++) {
+               f->extra[k-1].z1[ch]=f->extra[k-1].z2[ch]=0.;
+            }
+            out[at]=0.f;
          } else {
-            f->z1[ch] = fabs(z1) < 1e-30 ? 0. : z1;
-            f->z2[ch] = fabs(z2) < 1e-30 ? 0. : z2;
-            out[at] = (float)(dry * x + (1. - dry) * y);
+            out[at]=(float)(dry*x+(1.-dry)*y);
          }
       }
    }
