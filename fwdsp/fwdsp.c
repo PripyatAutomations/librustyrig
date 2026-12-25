@@ -1796,6 +1796,8 @@ static int fwdsp_catalog(FILE *output) {
    GString *out = g_string_new("{\"schema\":1,\"factories\":[");
    GList *features = gst_registry_get_feature_list(gst_registry_get(), GST_TYPE_ELEMENT_FACTORY);
    unsigned count = 0;
+   GstCaps *mono = gst_caps_from_string("audio/x-raw,channels=(int)1");
+   GstCaps *stereo = gst_caps_from_string("audio/x-raw,channels=(int)2");
    for (GList *it = features; it && count < 4096; it = it->next) {
       GstElementFactory *factory = GST_ELEMENT_FACTORY(it->data);
       const char *name = gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory));
@@ -1826,6 +1828,7 @@ static int fwdsp_catalog(FILE *output) {
          catalog_string(out, values[i]);
       }
       g_string_append(out, ",\"pads\":[");
+      gboolean in_mono = FALSE, out_mono = FALSE, in_stereo = FALSE, out_stereo = FALSE;
       unsigned pads = 0;
       for (const GList *p = gst_element_factory_get_static_pad_templates(factory); p && pads < 64; p = p->next) {
          GstStaticPadTemplate *pad = p->data;
@@ -1837,6 +1840,13 @@ static int fwdsp_catalog(FILE *output) {
          }
          GstCaps *caps = gst_static_pad_template_get_caps(pad);
          char *caps_text = caps ? gst_caps_to_string(caps) : NULL;
+         if (caps && pad->direction == GST_PAD_SINK) {
+            in_mono |= gst_caps_can_intersect(caps, mono);
+            in_stereo |= gst_caps_can_intersect(caps, stereo);
+         } else if (caps && pad->direction == GST_PAD_SRC) {
+            out_mono |= gst_caps_can_intersect(caps, mono);
+            out_stereo |= gst_caps_can_intersect(caps, stereo);
+         }
          gboolean pcm = caps && gst_caps_is_any(caps);
          for (guint i = 0; caps && !pcm && i < gst_caps_get_size(caps); i++) {
             pcm = !strcmp(gst_structure_get_name(gst_caps_get_structure(caps, i)), "audio/x-raw");
@@ -1855,11 +1865,15 @@ static int fwdsp_catalog(FILE *output) {
             gst_caps_unref(caps);
          }
       }
-      g_string_append(out, "]}");
+      g_string_append_printf(out, "],\"mono_io\":%s,\"stereo_io\":%s}",
+         in_mono && out_mono ? "true" : "false",
+         in_stereo && out_stereo ? "true" : "false");
       if (plugin) {
          gst_object_unref(plugin);
       }
    }
+   gst_caps_unref(mono);
+   gst_caps_unref(stereo);
    gst_plugin_feature_list_free(features);
    g_string_append_printf(out, "],\"factory_count\":%u,\"plugins\":[", count);
    GList *plugins = gst_registry_get_plugin_list(gst_registry_get());
@@ -1895,7 +1909,7 @@ static int fwdsp_catalog(FILE *output) {
 static gboolean catalog_collect_nodes(GstElement *element, GPtrArray *nodes,
                                      gboolean root) {
    GstElementFactory *factory = gst_element_get_factory(element);
-   if (GST_IS_BIN(element) && (root || !factory)) {
+   if (GST_IS_BIN(element) && (!factory || (root && GST_IS_PIPELINE(element)))) {
       GstIterator *it = gst_bin_iterate_elements(GST_BIN(element));
       GValue value = G_VALUE_INIT;
       GstIteratorResult status;
