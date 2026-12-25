@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <librustyrig/audio.route.model.h>
 #include <librustyrig/compound.graph.h>
+#include <librustyaxe/json.h>
 #include <glib.h>
 #include <assert.h>
 #include <string.h>
@@ -22,6 +23,56 @@ static bool gst_tee_pad_probe(const rr_audio_gst_pad_info_t *info, void *user) {
       *bits |= 2;
    }
    return true;
+}
+
+static void gst_pipeline_metadata_test(void) {
+   GError *error = NULL;
+   const char *launch = "fakesrc name=src ! tee name=t "
+                        "t. ! queue name=q1 ! fakesink name=s1 "
+                        "t. ! queue name=q2 ! fakesink name=s2";
+   gchar *json = rr_audio_gst_pipeline_inspect(launch, &error);
+   assert(json && !error);
+   dict *parsed = json2dict(json);
+   g_free(json);
+   assert(parsed && dict_get_llong(parsed, "node_count", 0) == 6);
+   assert(dict_get_llong(parsed, "link_count", 0) == 5);
+   int tee = -1;
+   for (int i = 0; i < 6; i++) {
+      char key[64];
+      g_snprintf(key, sizeof(key), "nodes[%d].factory", i);
+      if (!strcmp(dict_get(parsed, key, ""), "tee")) {
+         tee = i;
+      }
+   }
+   assert(tee >= 0);
+   const char *first = NULL, *second = NULL;
+   for (int i = 0; i < 5; i++) {
+      char key[64];
+      g_snprintf(key, sizeof(key), "links[%d].src", i);
+      if (dict_get_llong(parsed, key, -1) != tee) {
+         continue;
+      }
+      g_snprintf(key, sizeof(key), "links[%d].src_pad", i);
+      const char *pad = dict_get(parsed, key, "");
+      assert(*pad && !strchr(pad, '%'));
+      if (!first) {
+         first = pad;
+      } else {
+         second = pad;
+      }
+   }
+   assert(first && second && strcmp(first, second));
+   dict_free(parsed);
+   json = rr_audio_gst_pipeline_inspect("rr-invalid-factory ! fakesink", &error);
+   assert(!json && error);
+   g_clear_error(&error);
+   json = rr_audio_gst_pipeline_inspect("fakesink name=only", &error);
+   assert(json && !error);
+   parsed = json2dict(json);
+   g_free(json);
+   assert(parsed && dict_get_llong(parsed, "node_count", 0) == 1);
+   assert(dict_get_llong(parsed, "link_count", -1) == 0);
+   dict_free(parsed);
 }
 
 /* A newly added rig comes with its complete internal network PCM chain,
@@ -187,6 +238,7 @@ int main(void) {
    unsigned pads = 0;
    assert(rr_audio_gst_pad_foreach("tee", gst_tee_pad_probe, &pads) >= 2);
    assert(pads == 3);
+   gst_pipeline_metadata_test();
    gchar *worker = g_strdup(g_getenv("RR_FWDSP_CATALOG_PATH"));
    g_setenv("RR_FWDSP_CATALOG_PATH", "/nonexistent/rustyrig/fwdsp", TRUE);
    GError *catalog_error = NULL;
