@@ -1007,9 +1007,10 @@ bool rr_audio_filter_set(rr_audio_filter_t *f, rr_audio_filter_kind_t kind,
    f->a2 = (1. - alpha) / a0;
    return true;
 }
-bool rr_audio_filter_process(rr_audio_filter_t *f, const float *in, float *out, size_t frames) {
+bool rr_audio_filter_process_attenuated(rr_audio_filter_t *f, const float *in, float *out, size_t frames, double attenuation_db) {
    if (!f || !out || !f->rate || !f->channels || f->channels > RR_AUDIO_FILTER_MAX_CHANNELS ||
-       frames > SIZE_MAX / sizeof(float) / f->channels) {
+       frames > SIZE_MAX / sizeof(float) / f->channels || !isfinite(attenuation_db) ||
+       attenuation_db < 0. || attenuation_db > 120.) {
       return false;
    }
    if (!in) {
@@ -1019,6 +1020,7 @@ bool rr_audio_filter_process(rr_audio_filter_t *f, const float *in, float *out, 
       }
       return false;
    }
+   const double dry = attenuation_db >= 120. ? 0. : pow(10., -attenuation_db / 20.);
    for (size_t i = 0; i < frames; i++) {
       for (unsigned ch = 0; ch < f->channels; ch++) {
          size_t at = i * f->channels + ch;
@@ -1032,9 +1034,14 @@ bool rr_audio_filter_process(rr_audio_filter_t *f, const float *in, float *out, 
          } else {
             f->z1[ch] = fabs(z1) < 1e-30 ? 0. : z1;
             f->z2[ch] = fabs(z2) < 1e-30 ? 0. : z2;
-            out[at] = (float)y;
+            out[at] = (float)(dry * x + (1. - dry) * y);
          }
       }
    }
    return true;
+}
+
+
+bool rr_audio_filter_process(rr_audio_filter_t *f, const float *in, float *out, size_t frames) {
+   return rr_audio_filter_process_attenuated(f,in,out,frames,120.);
 }
