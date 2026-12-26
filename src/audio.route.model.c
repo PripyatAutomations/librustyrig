@@ -3996,6 +3996,7 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
                staged->trunk_count = MAX(staged->trunk_count, index + 1);
             }
             g_free(label);
+            g_free(cv_source);
             g_free(id);
             g_clear_error(&e);
             continue;
