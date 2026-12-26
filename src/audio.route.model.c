@@ -1654,6 +1654,22 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
          g_snprintf(error,capacity,"IC destination %s is not registered",link->target);
       return false;
    }
+   /* An incoming remote trunk may end only at a local MESSAGE sink
+    * (or a future explicitly implemented local processor), not another
+    * remote outbound trunk. The authenticated mesh owns multi-hop routing;
+    * graph-to-graph forwarding would create unbounded application loops. */
+   for(unsigned ai=0;ai<doc->addon_count;ai++) {
+      const rr_audio_route_addon_t *src=&doc->addons[ai];
+      if(strcmp(src->id,link->source) ||
+         strcmp(src->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_IN_PLUGIN))
+         continue;
+      for(unsigned bi=0;bi<doc->addon_count;bi++) {
+         const rr_audio_route_addon_t *dst=&doc->addons[bi];
+         if(!strcmp(dst->id,link->target) &&
+            !strcmp(dst->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_OUT_PLUGIN))
+            goto bad;
+      }
+   }
    if(a_type!=b_type || (a_rate && b_rate && a_rate!=b_rate)) {
       if(error && capacity)
          g_snprintf(error,capacity,"IC PCM cable format mismatch source=%u/%u dest=%u/%u",
