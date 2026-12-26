@@ -284,7 +284,51 @@ static void trunk_switch_snapshot_test(void) {
    g_free(restored);
    g_free(doc);
 }
+static void tci_native_graph_cables_test(void) {
+   const char *uuid="00000000-0000-4000-8000-000000000456";
+   rr_audio_route_document_t *doc=g_new0(rr_audio_route_document_t,1);
+   rr_audio_route_document_t *saved=g_new0(rr_audio_route_document_t,1);
+   rr_audio_route_document_init(doc);
+   assert(rr_audio_route_document_ensure(doc,uuid));
+   assert(!rr_audio_route_document_tci_rx_channel(doc,uuid,0));
+   rr_audio_route_ic_link_t rx={0},tx={0},iq={0};
+   char error[256]={0};
+   g_snprintf(rx.source,sizeof(rx.source),"tci.%s.rx",uuid);
+   g_strlcpy(rx.source_pin,"RX L",sizeof(rx.source_pin));
+   g_snprintf(rx.target,sizeof(rx.target),"%s.mix.rx.hq",uuid);
+   g_strlcpy(rx.target_pin,"L IN",sizeof(rx.target_pin));
+   assert(rr_audio_route_document_ic_link_put(doc,&rx,error,sizeof(error)));
+   assert(rr_audio_route_document_tci_rx_channel(doc,uuid,0));
+   assert(!rr_audio_route_document_tci_rx_channel(doc,uuid,1));
+   g_snprintf(tx.source,sizeof(tx.source),"%s.mix.tx.hq",uuid);
+   g_strlcpy(tx.source_pin,"R OUT",sizeof(tx.source_pin));
+   g_snprintf(tx.target,sizeof(tx.target),"tci.%s.tx",uuid);
+   g_strlcpy(tx.target_pin,"TX R",sizeof(tx.target_pin));
+   assert(rr_audio_route_document_ic_link_put(doc,&tx,error,sizeof(error)));
+   assert(rr_audio_route_document_tci_tx_channel(doc,uuid,1));
+   assert(!rr_audio_route_document_tci_tx_channel(doc,uuid,0));
+   g_snprintf(iq.source,sizeof(iq.source),"tci.%s.iq",uuid);
+   g_strlcpy(iq.source_pin,"IQ OUT",sizeof(iq.source_pin));
+   g_snprintf(iq.target,sizeof(iq.target),"tci.%s.waterfall",uuid);
+   g_strlcpy(iq.target_pin,"IQ IN",sizeof(iq.target_pin));
+   assert(rr_audio_route_document_ic_link_put(doc,&iq,error,sizeof(error)));
+   rr_audio_route_ic_link_t invalid=rx;
+   g_strlcpy(invalid.source_pin,"RX Z",sizeof(invalid.source_pin));
+   assert(!rr_audio_route_document_ic_link_put(doc,&invalid,error,sizeof(error)));
+   assert(doc->ic_link_count==3);
+   char *serialized=rr_audio_route_document_format(doc);
+   assert(serialized);
+   assert(rr_audio_route_document_parse(serialized,saved,error,sizeof(error)));
+   assert(saved->ic_link_count==3);
+   assert(rr_audio_route_document_tci_rx_channel(saved,uuid,0));
+   assert(rr_audio_route_document_tci_tx_channel(saved,uuid,1));
+   assert(!rr_audio_route_document_tci_rx_channel(saved,uuid,1));
+   assert(rr_audio_route_document_ic_link_remove(saved,&rx));
+   assert(!rr_audio_route_document_tci_rx_channel(saved,uuid,0));
+   g_free(serialized);g_free(saved);g_free(doc);
+}
 int main(void) {
+   tci_native_graph_cables_test();
    provisioned_rig_transport_test();
    trunk_switch_snapshot_test();
    trunk_common_snapshot_test();
