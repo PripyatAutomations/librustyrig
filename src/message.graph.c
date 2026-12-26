@@ -6,7 +6,7 @@ bool rr_message_graph_add_block(rr_audio_graph_t *graph,const char *id,
                                 rr_message_block_kind_t kind) {
    if(!graph || !id || !*id || strlen(id)>=64 ||
       strspn(id,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")!=strlen(id) ||
-      kind<RR_MSG_NODE_TX || kind>RR_MSG_REMOTE_TRUNK_IN)
+      kind>RR_MSG_REMOTE_TRUNK_IN)
       return false;
    /* Reject insufficient capacity before mutating; individual socket
     * registration is then deterministic for the validated block kind. */
