@@ -27,6 +27,14 @@ int main(void) {
    char error[256]={0};
    assert(rr_audio_route_document_ic_link_put(d,&edge,error,sizeof(error)));
    assert(rr_audio_route_document_ic_link_put(d,&inbound,error,sizeof(error)));
+   assert(rr_audio_route_message_peer_ready(d,
+      "12345678-1234-4234-9234-123456789abc","alpha",true));
+   assert(rr_audio_route_message_peer_ready(d,
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","beta",false));
+   assert(!rr_audio_route_message_peer_ready(d,
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","alpha",true));
+   assert(!rr_audio_route_message_peer_ready(d,
+      "12345678-1234-4234-9234-123456789abc","missing",true));
    rr_audio_graph_t *g=rr_audio_route_document_message_graph(d);
    assert(g);
    rr_audio_graph_snapshot_t *snap=g_new0(rr_audio_graph_snapshot_t,1);
@@ -38,6 +46,8 @@ int main(void) {
    assert(saved);
    assert(rr_audio_route_document_parse(saved,restored,error,sizeof(error)));
    assert(restored->addon_count==4 && restored->ic_link_count==2);
+   assert(rr_audio_route_message_peer_ready(restored,
+      "12345678-1234-4234-9234-123456789abc","alpha",true));
    rr_message_trunk_t out={0};
    bool output=true;
    assert(rr_audio_route_message_trunk_config(&restored->addons[1],&out,&output));
