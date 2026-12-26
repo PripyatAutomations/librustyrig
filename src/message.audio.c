@@ -36,6 +36,26 @@ unsigned rr_remote_audio_pcm_kbps(const rr_remote_audio_profile_t *p) {
        p->codec!=RR_REMOTE_AUDIO_PCM_HQ))return 0;
    return p->rate_hz*p->channels*16u/1000u;
 }
+const char *rr_remote_audio_fwdsp_codec_id(
+                 const rr_remote_audio_profile_t *p) {
+   if(!rr_remote_audio_profile_valid(p))return NULL;
+   switch(p->codec) {
+      case RR_REMOTE_AUDIO_OPUS:
+         return p->rate_hz==16000?"opus":
+                p->channels==2?"ops2":"op48";
+      case RR_REMOTE_AUDIO_G722: return "g722";
+      case RR_REMOTE_AUDIO_FLAC: return "flac";
+      default: return NULL; /* PCM stream bypasses codec worker. */
+   }
+}
+bool rr_remote_audio_profiles_compatible(
+           const rr_remote_audio_profile_t *a,
+           const rr_remote_audio_profile_t *b) {
+   return rr_remote_audio_profile_valid(a) &&
+          rr_remote_audio_profile_valid(b) &&
+          a->codec==b->codec && a->rate_hz==b->rate_hz &&
+          a->channels==b->channels;
+}
 bool rr_remote_audio_profile_from_trunk(const rr_audio_route_addon_t *addon,
                                          rr_remote_audio_profile_t *profile) {
    if(!addon || !profile ||
