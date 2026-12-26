@@ -386,8 +386,13 @@ bool rr_audio_graph_port_connect(rr_audio_graph_t *g,
           (!dst->allow_mix || (w->src == (guint)a && w->source_socket == source_socket)))
          return false;
    }
-   /* A typed graph cannot silently build a feedback loop. */
-   if (graph_reaches(g, (guint)b, (guint)a))
+   /* RPC request/reply legitimately travels in opposite directions
+    * between the same two blocks. MESSAGE delivery is one-hop, never
+    * recursively forwarded by this graph. Hosts must enforce message
+    * TTL, deduplication and asynchronous scheduling at remote edges.
+    * Preserve cycle prevention for audio, IQ and scalar signals. */
+   if (src->signal_type != RR_AG_SIGNAL_MESSAGE &&
+       graph_reaches(g, (guint)b, (guint)a))
       return false;
    while (typed_wire_id_used(g, g->next_typed_wire_id) &&
           g->next_typed_wire_id < G_MAXUINT64 - 1)
