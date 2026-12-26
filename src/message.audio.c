@@ -1,0 +1,84 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+#include <librustyrig/message.route.h>
+#include <glib.h>
+#include <string.h>
+#include <stdio.h>
+static const char *const names[]={
+   "off","opus","g722","flac","pcm-lq","pcm-hq"
+};
+const char *rr_remote_audio_codec_name(rr_remote_audio_codec_t codec) {
+   return (unsigned)codec<G_N_ELEMENTS(names)?names[codec]:NULL;
+}
+bool rr_remote_audio_profile_valid(const rr_remote_audio_profile_t *p) {
+   if(!p || !rr_remote_audio_codec_name(p->codec))return false;
+   switch(p->codec) {
+      case RR_REMOTE_AUDIO_OFF:
+         return p->rate_hz==0 && p->channels==0;
+      case RR_REMOTE_AUDIO_PCM_LQ:
+      case RR_REMOTE_AUDIO_G722:
+         return p->rate_hz==16000 && p->channels==1;
+      case RR_REMOTE_AUDIO_PCM_HQ:
+         return (p->rate_hz==44100 || p->rate_hz==48000) &&
+                (p->channels==1 || p->channels==2);
+      case RR_REMOTE_AUDIO_OPUS:
+      case RR_REMOTE_AUDIO_FLAC:
+         return (p->rate_hz==16000 || p->rate_hz==44100 ||
+                 p->rate_hz==48000) && (p->channels==1 || p->channels==2);
+   }
+   return false;
+}
+unsigned rr_remote_audio_pcm_kbps(const rr_remote_audio_profile_t *p) {
+   if(!rr_remote_audio_profile_valid(p) ||
+      (p->codec!=RR_REMOTE_AUDIO_PCM_LQ &&
+       p->codec!=RR_REMOTE_AUDIO_PCM_HQ))return 0;
+   return p->rate_hz*p->channels*16u/1000u;
+}
+bool rr_remote_audio_profile_from_trunk(const rr_audio_route_addon_t *addon,
+                                         rr_remote_audio_profile_t *profile) {
+   if(!addon || !profile ||
+      strcmp(addon->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN) ||
+      !memchr(addon->state,0,sizeof(addon->state)))return false;
+   const char *a=strchr(addon->state,'|');
+   if(!a)return false;
+   const char *b=strchr(a+1,'|');
+   rr_remote_audio_profile_t parsed={0};
+   if(b) {
+      if(strncmp(b+1,"audio=",6))return false;
+      const char *codec=b+7;
+      const char *comma=strchr(codec,',');
+      if(!comma || comma==codec)return false;
+      size_t length=(size_t)(comma-codec);
+      bool found=false;
+      for(unsigned i=0;i<G_N_ELEMENTS(names);i++)
+         if(strlen(names[i])==length &&
+            !strncmp(names[i],codec,length)) {
+            parsed.codec=(rr_remote_audio_codec_t)i;found=true;break;
+         }
+      if(!found)return false;
+      char trailer=0;
+      if(sscanf(comma+1,"%u,%u%c",&parsed.rate_hz,
+                &parsed.channels,&trailer)!=2)return false;
+   }
+   if(!rr_remote_audio_profile_valid(&parsed))return false;
+   *profile=parsed;
+   return true;
+}
+bool rr_remote_audio_profile_set_trunk(
+                  rr_audio_route_addon_t *addon,
+                  const rr_remote_audio_profile_t *profile) {
+   if(!addon || !rr_remote_audio_profile_valid(profile) ||
+      strcmp(addon->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN) ||
+      !memchr(addon->state,0,sizeof(addon->state)))return false;
+   const char *first=strchr(addon->state,'|');
+   if(!first)return false;
+   const char *second=strchr(first+1,'|');
+   size_t base=second?(size_t)(second-addon->state):strlen(addon->state);
+   if(base>=sizeof(addon->state))return false;
+   char value[sizeof(addon->state)];
+   int n=g_snprintf(value,sizeof(value),"%.*s|audio=%s,%u,%u",
+       (int)base,addon->state,rr_remote_audio_codec_name(profile->codec),
+       profile->rate_hz,profile->channels);
+   if(n<0 || (size_t)n>=sizeof(value))return false;
+   g_strlcpy(addon->state,value,sizeof(addon->state));
+   return true;
+}
