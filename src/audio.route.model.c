@@ -1497,6 +1497,53 @@ static bool ic_link_native_port(const rr_audio_route_document_t *doc,
           * encoder and remains gated by its ordinary soundcard cable. */
          {"mix.tx.hq","PCM IN",false,0}
       };
+      /* Ordinary rig CAT block remains separate; TCI contributes only
+       * typed media sockets to this same revisioned routing document.
+       * An unknown UUID cannot authorize a synthetic endpoint. */
+      static const struct {
+         const char *suffix,*pin;
+         bool output;
+         uint32_t signal;
+      } tci[]={
+         {"rx","RX L",true,RR_SIGNAL_PCM},
+         {"rx","RX R",true,RR_SIGNAL_PCM},
+         {"tx","TX L",false,RR_SIGNAL_PCM},
+         {"tx","TX R",false,RR_SIGNAL_PCM},
+         {"iq","IQ OUT",true,RR_SIGNAL_IQ},
+         {"waterfall","IQ IN",false,RR_SIGNAL_IQ},
+         {"waterfall","WF OUT",true,RR_SIGNAL_SPECTRUM}
+      };
+      for(size_t s=0;s<G_N_ELEMENTS(tci);s++) {
+         char endpoint[96];
+         int n=g_snprintf(endpoint,sizeof(endpoint),"tci.%s.%s",
+                          uuid,tci[s].suffix);
+         if(n<=0 || n>=(int)sizeof(endpoint) ||
+            strcmp(endpoint,node) || strcmp(pin,tci[s].pin) ||
+            output!=tci[s].output)continue;
+         if(signal)*signal=tci[s].signal;
+         if(rate)*rate=0; /* Negotiated by the live TCI media worker. */
+         return true;
+      }
+      if(!strcmp(node,uuid))continue;
+      /* The 48 kHz/HQ mixer ports are already executable. Accept exact
+       * matching L/R ports; unconnected lanes never receive TCI PCM. */
+      for(unsigned ch=0;ch<2;ch++) {
+         char endpoint[96];
+         g_snprintf(endpoint,sizeof(endpoint),"%s.mix.rx.hq",uuid);
+         if(!strcmp(node,endpoint) && !output &&
+            !strcmp(pin,ch?"R IN":"L IN")) {
+            if(signal)*signal=RR_SIGNAL_PCM;
+            if(rate)*rate=0;
+            return true;
+         }
+         g_snprintf(endpoint,sizeof(endpoint),"%s.mix.tx.hq",uuid);
+         if(!strcmp(node,endpoint) && output &&
+            !strcmp(pin,ch?"R OUT":"L OUT")) {
+            if(signal)*signal=RR_SIGNAL_PCM;
+            if(rate)*rate=0;
+            return true;
+         }
+      }
       for(size_t s=0;s<G_N_ELEMENTS(sockets);s++) {
          const typeof(sockets[0]) *p=&sockets[s];
          if(output!=p->output || strcmp(pin,p->pin)) continue;
@@ -1525,9 +1572,11 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
    const rr_audio_route_addon_t *to_switch=document_switch(doc,link->target);
    /* Every native endpoint must be one of the exact sockets owned by
     * the server's executable graph. Never accept opaque arbitrary names. */
-   if(!from && !to && !from_switch && !to_switch) {
+   if(!from && !to && !from_switch && !to_switch &&
+      !g_str_has_prefix(link->source,"tci.") &&
+      !g_str_has_prefix(link->target,"tci.")) {
       if(error && capacity)
-         g_snprintf(error,capacity,"IC cable does not reference a published instance");
+         g_snprintf(error,capacity,"Cable has no published IC or native TCI endpoint");
       return false;
    }
    rr_compound_interface_view_t a={0},b={0};
@@ -1621,6 +1670,37 @@ bool rr_audio_route_document_ic_link_put(rr_audio_route_document_t *doc,
    else ok=false;
    rr_compound_catalog_free(catalog);
    return ok;
+}
+static bool tci_lane_connected(const rr_audio_route_document_t *doc,
+                              const char *uuid,unsigned channel,bool tx) {
+   if(!doc || !uuid || !*uuid || channel>1u ||
+      strlen(uuid)>60u || doc->ic_link_count>RR_AUDIO_ROUTE_MAX_IC_LINKS)
+      return false;
+   char tci_id[96],mixer_id[96];
+   g_snprintf(tci_id,sizeof(tci_id),"tci.%s.%s",uuid,tx?"tx":"rx");
+   g_snprintf(mixer_id,sizeof(mixer_id),"%s.mix.%s.hq",
+              uuid,tx?"tx":"rx");
+   const char *tci_pin=tx?(channel?"TX R":"TX L"):
+                           (channel?"RX R":"RX L");
+   const char *mixer_pin=tx?(channel?"R OUT":"L OUT"):
+                             (channel?"R IN":"L IN");
+   for(unsigned i=0;i<doc->ic_link_count;i++) {
+      const rr_audio_route_ic_link_t *link=&doc->ic_links[i];
+      if(!strcmp(link->source,tx?mixer_id:tci_id) &&
+         !strcmp(link->source_pin,tx?mixer_pin:tci_pin) &&
+         !strcmp(link->target,tx?tci_id:mixer_id) &&
+         !strcmp(link->target_pin,tx?tci_pin:mixer_pin))
+         return true;
+   }
+   return false;
+}
+bool rr_audio_route_document_tci_rx_channel(const rr_audio_route_document_t *doc,
+                                            const char *uuid,unsigned channel) {
+   return tci_lane_connected(doc,uuid,channel,false);
+}
+bool rr_audio_route_document_tci_tx_channel(const rr_audio_route_document_t *doc,
+                                            const char *uuid,unsigned channel) {
+   return tci_lane_connected(doc,uuid,channel,true);
 }
 bool rr_audio_route_document_ic_link_remove(rr_audio_route_document_t *doc,
    const rr_audio_route_ic_link_t *link) {
