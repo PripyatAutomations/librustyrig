@@ -1417,6 +1417,13 @@ static bool document_addon_valid(const rr_audio_route_addon_t *node) {
    if ((!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_IN_PLUGIN) ||
         !strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_OUT_PLUGIN)) &&
        !rr_audio_route_message_trunk_config(node,NULL,NULL)) return false;
+   if ((!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_SOURCE_PLUGIN) ||
+        !strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_SINK_PLUGIN)) &&
+       !rr_audio_route_message_local_pin(node,
+         !strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_SOURCE_PLUGIN)?
+           "MESSAGE OUT":"MESSAGE IN",
+         !strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_SOURCE_PLUGIN),
+         NULL,NULL)) return false;
    bool segment_start=true;
    for (const unsigned char *p=(const unsigned char *)node->id; *p; p++) {
       if(*p=='.') {
@@ -1496,7 +1503,8 @@ static bool ic_link_native_port(const rr_audio_route_document_t *doc,
    for(unsigned i=0;i<doc->addon_count;i++) {
       const rr_audio_route_addon_t *a=&doc->addons[i];
       if(strcmp(a->id,node))continue;
-      return rr_audio_route_message_trunk_pin(a,pin,output,signal,rate);
+      return rr_audio_route_message_trunk_pin(a,pin,output,signal,rate) ||
+             rr_audio_route_message_local_pin(a,pin,output,signal,rate);
    }
    for(unsigned i=0;i<doc->rig_count;i++) {
       const char *uuid=doc->rigs[i].uuid;
@@ -1589,9 +1597,15 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
    for(unsigned i=0;i<doc->addon_count;i++) {
       const rr_audio_route_addon_t *a=&doc->addons[i];
       if(!strcmp(a->id,link->source))
-         from_message=rr_audio_route_message_trunk_config(a,NULL,NULL);
+         from_message=rr_audio_route_message_trunk_pin(a,link->source_pin,
+                          true,NULL,NULL) ||
+                      rr_audio_route_message_local_pin(a,link->source_pin,
+                          true,NULL,NULL);
       if(!strcmp(a->id,link->target))
-         to_message=rr_audio_route_message_trunk_config(a,NULL,NULL);
+         to_message=rr_audio_route_message_trunk_pin(a,link->target_pin,
+                          false,NULL,NULL) ||
+                    rr_audio_route_message_local_pin(a,link->target_pin,
+                          false,NULL,NULL);
    }
    /* Every native endpoint must be one of the exact sockets owned by
     * the server's executable graph. Never accept opaque arbitrary names. */
