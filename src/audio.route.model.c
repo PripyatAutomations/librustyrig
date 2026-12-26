@@ -2129,6 +2129,21 @@ bool rr_audio_route_trunk_select(rr_audio_route_document_t *doc,
    t->switch_selected = mode ? selected : 0u;
    return true;
 }
+/* Eurorack SELECT: 0..10 V represents the integer circuit number.
+ * CV is an alternate control of the same paired A/B trunk, not a second
+ * independent selector. A value outside the physical circuit inventory
+ * selects Off rather than routing to a nonexistent branch. */
+bool rr_audio_route_trunk_select_cv(rr_audio_route_document_t *doc,
+                                   unsigned index, double volts) {
+   if (!doc || index >= doc->trunk_count || !isfinite(volts) ||
+       volts < 0.0 || volts > 10.0)
+      return false;
+   rr_audio_route_trunk_t *t=&doc->trunks[index];
+   if (!t->switch_mode || t->compound_page) return false;
+   unsigned selected=(unsigned)floor(volts+0.5);
+   if (selected > t->circuits) selected=0u;
+   return rr_audio_route_trunk_select(doc,index,t->switch_mode,selected);
+}
 bool rr_audio_route_trunk_circuit_active(const rr_audio_route_trunk_t *trunk,
                                          unsigned circuit) {
    return trunk && circuit < trunk->circuits &&
