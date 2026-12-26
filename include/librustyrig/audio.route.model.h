@@ -246,6 +246,21 @@ typedef struct {
    char state[2048];     /* Opaque serialized configuration */
    double x, y;
 } rr_audio_route_addon_t;
+/* Native server PCM switches are graph-owned add-ons, not plugin workers.
+ * I: 8 selectable PCM inputs -> one output.
+ * O: one PCM input -> 8 selectable outputs.
+ * State is a strict "I:16000:1" or "O:48000:0" tuple.
+ * Slot 0 is Off; 1..8 are persistent channel identities. */
+#define RR_AUDIO_ROUTE_SWITCH_PLUGIN "rustyrig.audio.switch"
+#define RR_AUDIO_ROUTE_SWITCH_CHANNELS 8u
+bool rr_audio_route_switch_config(const rr_audio_route_addon_t *node,
+                                  char *direction, unsigned *rate,
+                                  unsigned *selected);
+bool rr_audio_route_switch_select(rr_audio_route_addon_t *node, unsigned selected);
+bool rr_audio_route_switch_pin(const rr_audio_route_addon_t *node,
+                               const char *pin, bool output,
+                               unsigned *rate, bool *control);
+
 /* Exact public IC-pin connections, independent of backend (gst/gr/lv2).
  * This is graph intent, not worker activation or TX/PTT authorization.
  * A native endpoint is resolved by its owning host at activation time. */
