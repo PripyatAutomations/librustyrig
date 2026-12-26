@@ -53,7 +53,7 @@ size_t rr_tci_command_format(const rr_tci_command_t *cmd,char *out,size_t cap) {
    for(unsigned i=0;i<cmd->argc;i++) {
       size_t len=strnlen(cmd->args[i],sizeof(cmd->args[i]));
       if(len>=sizeof(cmd->args[i]) || !tci_token(cmd->args[i],len) ||
-         len>cap-n-(i?3u:2u))return 0;
+         cap-n < len+(i?1u:0u)+2u)return 0;
       if(i)out[n++]=',';
       memcpy(out+n,cmd->args[i],len);n+=len;
    }
