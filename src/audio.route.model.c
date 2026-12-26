@@ -1698,6 +1698,21 @@ static bool tci_lane_connected(const rr_audio_route_document_t *doc,
    }
    return false;
 }
+bool rr_audio_route_document_tci_waterfall(const rr_audio_route_document_t *doc,
+                                           const char *uuid) {
+   if(!doc || !uuid || !*uuid || strlen(uuid)>60u ||
+      doc->ic_link_count>RR_AUDIO_ROUTE_MAX_IC_LINKS)return false;
+   char source[96],target[96];
+   g_snprintf(source,sizeof(source),"tci.%s.iq",uuid);
+   g_snprintf(target,sizeof(target),"tci.%s.waterfall",uuid);
+   for(unsigned i=0;i<doc->ic_link_count;i++) {
+      const rr_audio_route_ic_link_t *link=&doc->ic_links[i];
+      if(!strcmp(link->source,source) && !strcmp(link->source_pin,"IQ OUT") &&
+         !strcmp(link->target,target) && !strcmp(link->target_pin,"IQ IN"))
+         return true;
+   }
+   return false;
+}
 bool rr_audio_route_document_tci_rx_channel(const rr_audio_route_document_t *doc,
                                             const char *uuid,unsigned channel) {
    return tci_lane_connected(doc,uuid,channel,false);
