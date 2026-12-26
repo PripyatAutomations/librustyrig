@@ -63,6 +63,25 @@ bool rr_audio_route_message_trunk_pin(const rr_audio_route_addon_t *node,
    if(rate)*rate=0;
    return true;
 }
+bool rr_audio_route_remote_pcm_pin(const rr_audio_route_addon_t *node,
+                                   const char *pin,bool output,
+                                   uint32_t *signal,uint32_t *rate) {
+   if(!node || !pin ||
+      strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN))
+      return false;
+   rr_message_trunk_t trunk={0};
+   rr_remote_audio_profile_t audio={0};
+   if(!rr_audio_route_message_trunk_config(node,&trunk,NULL) ||
+      !rr_remote_audio_profile_from_trunk(node,&audio) ||
+      audio.codec==RR_REMOTE_AUDIO_OFF)return false;
+   const char *expected_l=output?"PCM OUT L":"PCM IN L";
+   const char *expected_r=output?"PCM OUT R":"PCM IN R";
+   if(strcmp(pin,expected_l) &&
+      (audio.channels<2u || strcmp(pin,expected_r)))return false;
+   if(signal)*signal=3u; /* RR_SIGNAL_PCM; shared native IC wire type */
+   if(rate)*rate=audio.rate_hz;
+   return true;
+}
 bool rr_audio_route_message_local_pin(const rr_audio_route_addon_t *node,
                                       const char *pin,bool output,
                                       uint32_t *signal,uint32_t *rate) {
