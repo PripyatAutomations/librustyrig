@@ -12,6 +12,7 @@ int main(void) {
    assert(rr_audio_route_message_trunk_config(&addon,&binding,NULL));
    assert(rr_remote_audio_profile_from_trunk(&addon,&loaded));
    assert(loaded.codec==RR_REMOTE_AUDIO_OFF);
+   assert(!rr_audio_route_remote_pcm_pin(&addon,"PCM IN L",false,NULL,NULL));
    p=(rr_remote_audio_profile_t){RR_REMOTE_AUDIO_PCM_LQ,16000,1};
    assert(rr_remote_audio_profile_set_trunk(&addon,&p));
    assert(rr_audio_route_message_trunk_config(&addon,&binding,NULL));
@@ -19,9 +20,22 @@ int main(void) {
    assert(rr_remote_audio_profile_from_trunk(&addon,&loaded));
    assert(loaded.codec==RR_REMOTE_AUDIO_PCM_LQ);
    assert(rr_remote_audio_pcm_kbps(&loaded)==256);
+   uint32_t wire_type=0,wire_rate=0;
+   assert(rr_audio_route_remote_pcm_pin(&addon,"PCM IN L",false,
+                                       &wire_type,&wire_rate));
+   assert(wire_type==3u && wire_rate==16000u);
+   assert(rr_audio_route_remote_pcm_pin(&addon,"PCM OUT L",true,
+                                       &wire_type,&wire_rate));
+   assert(!rr_audio_route_remote_pcm_pin(&addon,"PCM IN R",false,NULL,NULL));
+   assert(!rr_audio_route_remote_pcm_pin(&addon,"MESSAGE IN",false,NULL,NULL));
+
    p=(rr_remote_audio_profile_t){RR_REMOTE_AUDIO_PCM_HQ,48000,2};
    assert(rr_remote_audio_profile_set_trunk(&addon,&p));
    assert(rr_remote_audio_pcm_kbps(&p)==1536);
+   assert(rr_audio_route_remote_pcm_pin(&addon,"PCM IN R",false,
+                                       &wire_type,&wire_rate));
+   assert(wire_rate==48000u);
+   assert(rr_audio_route_remote_pcm_pin(&addon,"PCM OUT R",true,NULL,NULL));
    p.rate_hz=44100;
    assert(rr_remote_audio_pcm_kbps(&p)==1411); /* truncation at kbps */
    p=(rr_remote_audio_profile_t){RR_REMOTE_AUDIO_OPUS,48000,1};
