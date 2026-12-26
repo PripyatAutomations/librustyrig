@@ -2,6 +2,7 @@
 /* Shared PCM routing model. No server database or GTK dependencies.
  * The server owns live state; the client only validates/describes copies. */
 #include <librustyrig/audio.route.model.h>
+#include <librustyrig/message.route.h>
 #include <librustyrig/audio.test-generators.h>
 #include <librustyrig/compound.graph.h>
 #include <librustyrig/audio.processors.h>
@@ -1413,6 +1414,9 @@ static bool document_addon_valid(const rr_audio_route_addon_t *node) {
        !g_utf8_validate(node->state,-1,NULL)) return false;
    if (!strcmp(node->plugin_id, RR_AUDIO_ROUTE_SWITCH_PLUGIN) &&
        !rr_audio_route_switch_config(node, NULL, NULL, NULL)) return false;
+   if ((!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_IN_PLUGIN) ||
+        !strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_OUT_PLUGIN)) &&
+       !rr_audio_route_message_trunk_config(node,NULL,NULL)) return false;
    bool segment_start=true;
    for (const unsigned char *p=(const unsigned char *)node->id; *p; p++) {
       if(*p=='.') {
@@ -1487,6 +1491,13 @@ static bool ic_link_identifier_valid(const char *s,size_t capacity,bool pin) {
 static bool ic_link_native_port(const rr_audio_route_document_t *doc,
    const char *node,const char *pin,bool output,uint32_t *signal,uint32_t *rate) {
    if(!doc || !node || !pin) return false;
+   /* Native MESSAGE ports are exact revisioned add-on identities;
+    * route names or matching labels never synthesize a remote endpoint. */
+   for(unsigned i=0;i<doc->addon_count;i++) {
+      const rr_audio_route_addon_t *a=&doc->addons[i];
+      if(strcmp(a->id,node))continue;
+      return rr_audio_route_message_trunk_pin(a,pin,output,signal,rate);
+   }
    for(unsigned i=0;i<doc->rig_count;i++) {
       const char *uuid=doc->rigs[i].uuid;
       static const struct {
@@ -1574,13 +1585,22 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
    const rr_compound_graph_t *to=ic_link_definition(doc,catalog,link->target);
    const rr_audio_route_addon_t *from_switch=document_switch(doc,link->source);
    const rr_audio_route_addon_t *to_switch=document_switch(doc,link->target);
+   bool from_message=false,to_message=false;
+   for(unsigned i=0;i<doc->addon_count;i++) {
+      const rr_audio_route_addon_t *a=&doc->addons[i];
+      if(!strcmp(a->id,link->source))
+         from_message=rr_audio_route_message_trunk_config(a,NULL,NULL);
+      if(!strcmp(a->id,link->target))
+         to_message=rr_audio_route_message_trunk_config(a,NULL,NULL);
+   }
    /* Every native endpoint must be one of the exact sockets owned by
     * the server's executable graph. Never accept opaque arbitrary names. */
    if(!from && !to && !from_switch && !to_switch &&
+      !from_message && !to_message &&
       !g_str_has_prefix(link->source,"tci.") &&
       !g_str_has_prefix(link->target,"tci.")) {
       if(error && capacity)
-         g_snprintf(error,capacity,"Cable has no published IC or native TCI endpoint");
+         g_snprintf(error,capacity,"Cable has no published IC or native endpoint");
       return false;
    }
    rr_compound_interface_view_t a={0},b={0};
