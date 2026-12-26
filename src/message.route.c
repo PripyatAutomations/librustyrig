@@ -63,6 +63,37 @@ static const rr_audio_route_addon_t *addon(const rr_audio_route_document_t *doc,
       if(!strcmp(doc->addons[i].id,id))return &doc->addons[i];
    return NULL;
 }
+bool rr_audio_route_message_peer_ready(const rr_audio_route_document_t *doc,
+      const char *peer,const char *endpoint,bool incoming) {
+   if(!doc || !peer || !endpoint ||
+      doc->addon_count>RR_AUDIO_ROUTE_MAX_ADDONS ||
+      doc->ic_link_count>RR_AUDIO_ROUTE_MAX_IC_LINKS ||
+      !g_uuid_string_is_valid(peer))return false;
+   for(unsigned i=0;i<doc->addon_count;i++) {
+      const rr_audio_route_addon_t *trunk=&doc->addons[i];
+      rr_message_trunk_t binding={0};
+      bool output=false;
+      if(!rr_audio_route_message_trunk_config(trunk,&binding,&output) ||
+         output!=incoming || g_ascii_strcasecmp(binding.remote_node,peer) ||
+         strcmp(binding.endpoint,endpoint))
+         continue;
+      for(unsigned k=0;k<doc->ic_link_count;k++) {
+         const rr_audio_route_ic_link_t *link=&doc->ic_links[k];
+         const char *other_id=incoming?link->target:link->source;
+         if(strcmp(incoming?link->source:link->target,trunk->id) ||
+            strcmp(incoming?link->source_pin:link->target_pin,
+                   incoming?"MESSAGE OUT":"MESSAGE IN"))
+            continue;
+         const rr_audio_route_addon_t *other=addon(doc,other_id);
+         if(other && rr_audio_route_message_local_pin(other,
+                   incoming?"MESSAGE IN":"MESSAGE OUT",!incoming,NULL,NULL) &&
+            !strcmp(incoming?link->target_pin:link->source_pin,
+                    incoming?"MESSAGE IN":"MESSAGE OUT"))
+            return true;
+      }
+   }
+   return false;
+}
 rr_audio_graph_t *rr_audio_route_document_message_graph(
                                       const rr_audio_route_document_t *doc) {
    if(!doc || doc->addon_count>RR_AUDIO_ROUTE_MAX_ADDONS ||
