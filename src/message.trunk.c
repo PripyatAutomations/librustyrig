@@ -49,6 +49,7 @@ gsize rr_message_trunk_ingest(const rr_message_trunk_t *t,
    if(!t || !t->active || !origin || !topic || !graph || !receive ||
       strcmp(t->remote_node,origin) || strcmp(t->topic,topic) ||
       !payload_valid(payload,bytes))return 0;
-   return rr_audio_graph_port_emit(graph,t->local_block,RR_MSG_PORT_MESSAGE,
+   return rr_audio_graph_port_emit(graph,t->local_block,
+      t->paired?RR_MSG_PORT_PAIR_OUT:RR_MSG_PORT_MESSAGE,
       RR_AG_SIGNAL_MESSAGE,payload,bytes,receive,user);
 }
