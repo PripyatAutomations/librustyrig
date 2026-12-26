@@ -16,6 +16,34 @@
 bool rr_audio_route_message_local_pin(const rr_audio_route_addon_t *node,
                                       const char *pin,bool output,
                                       uint32_t *signal,uint32_t *rate);
+/* Optional audio profile on Remote Trunk Pair, serialized as
+ * UUID|endpoint|audio=CODEC,RATE,CHANNELS. Old UUID|endpoint records
+ * remain MESSAGE-only. This is a desired transport profile, NOT a
+ * running codec worker or a media authorization grant.
+ * fwdsp handles compressed codecs on both ends after session negotiation.
+ * Raw PCM uses no fwdsp codec worker. */
+typedef enum {
+   RR_REMOTE_AUDIO_OFF=0,
+   RR_REMOTE_AUDIO_OPUS,
+   RR_REMOTE_AUDIO_G722,
+   RR_REMOTE_AUDIO_FLAC,
+   RR_REMOTE_AUDIO_PCM_LQ,
+   RR_REMOTE_AUDIO_PCM_HQ
+} rr_remote_audio_codec_t;
+typedef struct {
+   rr_remote_audio_codec_t codec;
+   unsigned rate_hz;
+   unsigned channels;
+} rr_remote_audio_profile_t;
+const char *rr_remote_audio_codec_name(rr_remote_audio_codec_t codec);
+bool rr_remote_audio_profile_valid(const rr_remote_audio_profile_t *profile);
+bool rr_remote_audio_profile_from_trunk(
+   const rr_audio_route_addon_t *addon,rr_remote_audio_profile_t *profile);
+bool rr_remote_audio_profile_set_trunk(
+   rr_audio_route_addon_t *addon,const rr_remote_audio_profile_t *profile);
+/* Payload bitrate only: 16-bit linear samples, excluding IP/TLS/WS and
+ * codec/header overhead; both streams must be counted independently. */
+unsigned rr_remote_audio_pcm_kbps(const rr_remote_audio_profile_t *profile);
 bool rr_audio_route_message_trunk_config(const rr_audio_route_addon_t *node,
                                          rr_message_trunk_t *out,
                                          bool *output);
