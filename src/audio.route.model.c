@@ -2113,6 +2113,26 @@ bool rr_audio_route_trunk_set_label(rr_audio_route_document_t *doc, unsigned ind
    g_strlcpy(doc->trunks[index].label, label, sizeof(doc->trunks[index].label));
    return true;
 }
+bool rr_audio_route_trunk_select(rr_audio_route_document_t *doc,
+                                  unsigned index, unsigned mode, unsigned selected) {
+   if (!doc || index >= doc->trunk_count || mode > 2u ||
+       selected > RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS) {
+      return false;
+   }
+   rr_audio_route_trunk_t *t = &doc->trunks[index];
+   if (mode && t->compound_page) {
+      return false;
+   }
+   t->switch_mode = mode;
+   t->switch_selected = mode ? selected : 0u;
+   return true;
+}
+bool rr_audio_route_trunk_circuit_active(const rr_audio_route_trunk_t *trunk,
+                                         unsigned circuit) {
+   return trunk && circuit < trunk->circuits &&
+          (!trunk->switch_mode ||
+           (trunk->switch_selected && circuit + 1u == trunk->switch_selected));
+}
 bool rr_audio_route_trunk_move(rr_audio_route_document_t *doc, unsigned index, unsigned end, unsigned page) {
    if (!doc || index >= doc->trunk_count || end > 1 || !rr_audio_route_page_valid(doc, page)) {
       return false;
@@ -3024,7 +3044,9 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
           (t->compound_page && (t->compound_page!=t->page[1] ||
              t->page[0]==t->page[1] || t->compound_shape>11)) ||
           t->face_control_count>RR_AUDIO_ROUTE_COMPOUND_MAX_CONTROLS ||
-          (!t->compound_page && t->face_control_count)) {
+          (!t->compound_page && t->face_control_count) ||
+           t->switch_mode > 2u || (t->switch_mode && t->compound_page) ||
+           t->switch_selected > RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS) {
          g_key_file_unref(kf);
          return NULL;
       }
@@ -3032,6 +3054,10 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
       g_snprintf(group, sizeof(group), "trunk.%u", i);
       g_key_file_set_string(kf, group, "id", t->id);
       g_key_file_set_string(kf, group, "label", t->label);
+      if (t->switch_mode) {
+         g_key_file_set_integer(kf, group, "switch_mode", (int)t->switch_mode);
+         g_key_file_set_integer(kf, group, "switch_selected", (int)t->switch_selected);
+      }
       if (t->compound_page) {
          g_key_file_set_integer(kf,group,"compound_page",(gint)t->compound_page);
          g_key_file_set_integer(kf,group,"compound_shape",(gint)t->compound_shape);
@@ -3803,14 +3829,20 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
             const gboolean has_label=g_key_file_has_key(kf,group,"label",NULL);
             const gboolean has_compound=g_key_file_has_key(kf,group,"compound_page",NULL);
             const gboolean has_shape=g_key_file_has_key(kf,group,"compound_shape",NULL);
-            const char *keys[10]={"id","page0","page1","x0","y0","x1","y1"};
+            const char *keys[12]={"id","page0","page1","x0","y0","x1","y1"};
             size_t key_count=7;
             if (has_label) keys[key_count++]="label";
             if (has_compound) {
                keys[key_count++]="compound_page";
                keys[key_count++]="compound_shape";
             }
-            if (has_compound!=has_shape ||
+            const gboolean has_switch=g_key_file_has_key(kf,group,"switch_mode",NULL);
+            const gboolean has_selection=g_key_file_has_key(kf,group,"switch_selected",NULL);
+            if (has_switch) {
+               keys[key_count++]="switch_mode";
+               keys[key_count++]="switch_selected";
+            }
+            if (has_compound!=has_shape || has_switch!=has_selection ||
                 !document_group_keys(kf,group,keys,key_count)) {
                ok = false;
                break;
@@ -3824,6 +3856,10 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
             double y0 = e ? 0 : g_key_file_get_double(kf, group, "y0", &e);
             double x1 = e ? 0 : g_key_file_get_double(kf, group, "x1", &e);
             double y1 = e ? 0 : g_key_file_get_double(kf, group, "y1", &e);
+            gint switch_mode=has_switch && !e ?
+               g_key_file_get_integer(kf,group,"switch_mode",&e) : 0;
+            gint switch_selected=has_selection && !e ?
+               g_key_file_get_integer(kf,group,"switch_selected",&e) : 0;
             gint compound_page=has_compound && !e ?
                g_key_file_get_integer(kf,group,"compound_page",&e) : 0;
             gint compound_shape=has_compound && !e ?
@@ -3837,6 +3873,11 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
                reason = "invalid trunk label (UTF-8, length or control characters)";
             else if (page0 < 1 || page1 < 1)
                reason = "invalid trunk page0/page1";
+            else if (switch_mode<0 || switch_mode>2 ||
+                     switch_selected<0 ||
+                     switch_selected>(gint)RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS ||
+                     (switch_mode && has_compound))
+               reason = "invalid trunk switch configuration";
             else if (has_compound && (compound_page!=page1 ||
                       page0==page1 || compound_shape<0 || compound_shape>11))
                reason = "invalid compound inside page or shape";
@@ -3854,6 +3895,8 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
                if (label) g_strlcpy(t->label, label, sizeof(t->label));
                t->page[0] = (unsigned)page0;
                t->page[1] = (unsigned)page1;
+               t->switch_mode=(unsigned)switch_mode;
+               t->switch_selected=(unsigned)switch_selected;
                t->compound_page=(unsigned)compound_page;
                t->compound_shape=(unsigned)compound_shape;
                t->x[0] = x0;
@@ -4423,7 +4466,9 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
              (t->compound_page && (t->compound_page!=t->page[1] ||
                t->page[0]==t->page[1] || t->compound_shape>11)) ||
              t->face_control_count>RR_AUDIO_ROUTE_COMPOUND_MAX_CONTROLS ||
-             (!t->compound_page && t->face_control_count)) {
+             (!t->compound_page && t->face_control_count) ||
+           t->switch_mode > 2u || (t->switch_mode && t->compound_page) ||
+           t->switch_selected > RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS) {
             if (error && error_size)
                g_snprintf(error, error_size, "Invalid PCM graph (trunk %u: invalid id, label or page)", i);
             ok = false;
