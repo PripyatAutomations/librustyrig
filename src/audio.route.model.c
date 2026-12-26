@@ -2156,7 +2156,8 @@ bool rr_audio_route_trunk_pcm_link_active(const rr_audio_route_document_t *doc,
       if (!t->switch_mode) continue;
       for (unsigned k=0;k<t->circuits;k++) {
          const rr_audio_route_trunk_circuit_t *ch=&t->channel[k];
-         if (ch->type!=1u || !*ch->source || !*ch->destination ||
+         if (ch->type!=3u /* RR_SIGNAL_PCM */ ||
+             !*ch->source || !*ch->destination ||
              strcmp(ch->source,source) ||
              strcmp(ch->destination,destination) ||
              ch->source_pin!=source_pin ||
