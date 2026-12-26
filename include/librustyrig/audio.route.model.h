@@ -349,6 +349,9 @@ bool rr_audio_route_document_tci_rx_channel(const rr_audio_route_document_t *doc
                                             const char *rig_uuid,unsigned channel);
 bool rr_audio_route_document_tci_tx_channel(const rr_audio_route_document_t *doc,
                                             const char *rig_uuid,unsigned channel);
+/* Native IQ source connected to this rig's RF waterfall processor. */
+bool rr_audio_route_document_tci_waterfall(const rr_audio_route_document_t *doc,
+                                           const char *rig_uuid);
 /* Reusable IC block: one published definition, one distinct graph-instance
  * identity per placement. This stages an inert node only; the authorized
  * backend supervisor must activate a validated subprocess explicitly. */
