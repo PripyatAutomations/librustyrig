@@ -1,0 +1,84 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+#include <librustyrig/message.route.h>
+#include <string.h>
+#include <glib.h>
+static bool kind(const rr_audio_route_addon_t *node,bool *output) {
+   if(!node)return false;
+   if(!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_IN_PLUGIN)) {
+      if(output)*output=true;
+      return true;
+   }
+   if(!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_OUT_PLUGIN)) {
+      if(output)*output=false;
+      return true;
+   }
+   return false;
+}
+bool rr_audio_route_message_trunk_config(const rr_audio_route_addon_t *node,
+                                         rr_message_trunk_t *out,bool *output) {
+   bool source=false;
+   if(!kind(node,&source) || !memchr(node->state,0,sizeof(node->state)) ||
+      !memchr(node->id,0,sizeof(node->id)) || !*node->id)
+      return false;
+   const char *sep=strchr(node->state,'|');
+   if(!sep || strchr(sep+1,'|') || (size_t)(sep-node->state)!=36u)
+      return false;
+   char peer[37];
+   memcpy(peer,node->state,36);
+   peer[36]=0;
+   rr_message_trunk_t binding={0};
+   if(!rr_message_trunk_configure(&binding,node->id,peer,sep+1))
+      return false;
+   if(out)*out=binding;
+   if(output)*output=source;
+   return true;
+}
+bool rr_audio_route_message_trunk_pin(const rr_audio_route_addon_t *node,
+                                      const char *pin,bool output,
+                                      uint32_t *signal,uint32_t *rate) {
+   bool source=false;
+   if(!pin || !rr_audio_route_message_trunk_config(node,NULL,&source) ||
+      output!=source ||
+      strcmp(pin,output?"MESSAGE OUT":"MESSAGE IN"))return false;
+   if(signal)*signal=RR_AG_SIGNAL_MESSAGE;
+   if(rate)*rate=0;
+   return true;
+}
+static const rr_audio_route_addon_t *addon(const rr_audio_route_document_t *doc,
+                                           const char *id) {
+   for(unsigned i=0;i<doc->addon_count;i++)
+      if(!strcmp(doc->addons[i].id,id))return &doc->addons[i];
+   return NULL;
+}
+rr_audio_graph_t *rr_audio_route_document_message_graph(
+                                      const rr_audio_route_document_t *doc) {
+   if(!doc || doc->addon_count>RR_AUDIO_ROUTE_MAX_ADDONS ||
+      doc->ic_link_count>RR_AUDIO_ROUTE_MAX_IC_LINKS)return NULL;
+   rr_audio_graph_t *graph=rr_audio_graph_new();
+   if(!graph)return NULL;
+   for(unsigned i=0;i<doc->addon_count;i++) {
+      const rr_audio_route_addon_t *node=&doc->addons[i];
+      rr_message_trunk_t binding={0};
+      bool output=false;
+      if(!kind(node,NULL))continue;
+      if(!rr_audio_route_message_trunk_config(node,&binding,&output) ||
+         !rr_message_graph_add_block(graph,node->id,
+            output?RR_MSG_REMOTE_TRUNK_IN:RR_MSG_REMOTE_TRUNK_OUT))
+         goto fail;
+   }
+   for(unsigned i=0;i<doc->ic_link_count;i++) {
+      const rr_audio_route_ic_link_t *link=&doc->ic_links[i];
+      const rr_audio_route_addon_t *a=addon(doc,link->source);
+      const rr_audio_route_addon_t *b=addon(doc,link->target);
+      if(!a || !b || !kind(a,NULL) || !kind(b,NULL))continue;
+      if(!rr_audio_route_message_trunk_pin(a,link->source_pin,true,NULL,NULL) ||
+         !rr_audio_route_message_trunk_pin(b,link->target_pin,false,NULL,NULL) ||
+         !rr_audio_graph_port_connect(graph,link->source,RR_MSG_PORT_MESSAGE,
+                                link->target,RR_MSG_PORT_MESSAGE,NULL))
+         goto fail;
+   }
+   return graph;
+fail:
+   rr_audio_graph_free(graph);
+   return NULL;
+}
