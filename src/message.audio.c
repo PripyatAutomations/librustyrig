@@ -16,14 +16,17 @@ bool rr_remote_audio_profile_valid(const rr_remote_audio_profile_t *p) {
          return p->rate_hz==0 && p->channels==0;
       case RR_REMOTE_AUDIO_PCM_LQ:
       case RR_REMOTE_AUDIO_G722:
+      case RR_REMOTE_AUDIO_FLAC:
+         /* Bundled G.722/FLAC fwdsp pipelines are 16 kHz mono.
+          * Never claim a stereo/HQ codec session the presets cannot run. */
          return p->rate_hz==16000 && p->channels==1;
       case RR_REMOTE_AUDIO_PCM_HQ:
          return (p->rate_hz==44100 || p->rate_hz==48000) &&
                 (p->channels==1 || p->channels==2);
       case RR_REMOTE_AUDIO_OPUS:
-      case RR_REMOTE_AUDIO_FLAC:
-         return (p->rate_hz==16000 || p->rate_hz==44100 ||
-                 p->rate_hz==48000) && (p->channels==1 || p->channels==2);
+         /* Opus LQ and 48k HQ mono/stereo presets exist today. */
+         return (p->rate_hz==16000 && p->channels==1) ||
+                (p->rate_hz==48000 && (p->channels==1 || p->channels==2));
    }
    return false;
 }
