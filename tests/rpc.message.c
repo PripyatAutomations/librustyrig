@@ -16,8 +16,7 @@ int main(void) {
    assert(!strcmp(decoded.body,"hello|world"));
    assert(!rr_rpc_message_expired(&decoded,decoded.expires_utc_ms-1));
    assert(rr_rpc_message_expired(&decoded,decoded.expires_utc_ms));
-   assert(!rr_rpc_message_decode(wire,strlen(wire)-1,&decoded) ||
-          !strcmp(decoded.body,"hello|worl"));
+   assert(!rr_rpc_message_decode("RRPC1|Q|bad|123|user.test|x",30,&decoded));
    request.reply=true;
    strcpy(request.method,"ok");
    assert(rr_rpc_message_encode(&request,wire));
