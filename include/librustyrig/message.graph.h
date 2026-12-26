@@ -14,7 +14,12 @@ typedef enum {
    RR_MSG_REMOTE_TRUNK_IN,
    RR_MSG_REMOTE_TRUNK_PAIR
 } rr_message_block_kind_t;
-enum { RR_MSG_PORT_MESSAGE=1, RR_MSG_PORT_REQUEST=1, RR_MSG_PORT_REPLY=2, RR_MSG_PORT_PAIR_OUT=2 };
+enum {
+   RR_MSG_PORT_MESSAGE=1, RR_MSG_PORT_REQUEST=1,
+   RR_MSG_PORT_REPLY=2, RR_MSG_PORT_PAIR_OUT=2,
+   RR_MSG_PORT_PCM_IN_L=3, RR_MSG_PORT_PCM_OUT_L=4,
+   RR_MSG_PORT_PCM_IN_R=5, RR_MSG_PORT_PCM_OUT_R=6
+};
 /* Caller supplies a persistent, unique graph ID (e.g. "mesh.repeater.tx").
  * A transport host may mark the node healthy only after authorization and
  * successful binding. Existing graph wiring survives disconnect. */
