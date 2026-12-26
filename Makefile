@@ -152,7 +152,7 @@ test-tci-spectrum: $(LIB)
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -Wall -Wextra -Werror -Iinclude \
 		tests/tci.spectrum.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) \
-		-lm -o build/test-tci-spectrum
+		$(shell $(PKG_CONFIG) --libs librrprotocol) -lm -o build/test-tci-spectrum
 	./build/test-tci-spectrum
 
 .PHONY: test-tci-iq
