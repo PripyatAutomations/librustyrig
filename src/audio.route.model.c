@@ -1607,6 +1607,10 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
                     rr_audio_route_message_local_pin(a,link->target_pin,
                           false,NULL,NULL);
    }
+   /* Until an IC MESSAGE executor exists, every saved MESSAGE wire
+    * must join TWO native MESSAGE adapters. Never show a valid-looking
+    * cable that runtime silently drops. */
+   if(from_message != to_message)goto bad;
    /* Every native endpoint must be one of the exact sockets owned by
     * the server's executable graph. Never accept opaque arbitrary names. */
    if(!from && !to && !from_switch && !to_switch &&
