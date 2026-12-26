@@ -343,6 +343,12 @@ bool rr_audio_route_document_ic_link_put(rr_audio_route_document_t *doc,
    const rr_audio_route_ic_link_t *link, char *error, size_t capacity);
 bool rr_audio_route_document_ic_link_remove(rr_audio_route_document_t *doc,
    const rr_audio_route_ic_link_t *link);
+/* TCI media is carried by the same serialized, revisioned native graph
+ * cables as IC inputs. These accessors never invent a capture route. */
+bool rr_audio_route_document_tci_rx_channel(const rr_audio_route_document_t *doc,
+                                            const char *rig_uuid,unsigned channel);
+bool rr_audio_route_document_tci_tx_channel(const rr_audio_route_document_t *doc,
+                                            const char *rig_uuid,unsigned channel);
 /* Reusable IC block: one published definition, one distinct graph-instance
  * identity per placement. This stages an inert node only; the authorized
  * backend supervisor must activate a validated subprocess explicitly. */
