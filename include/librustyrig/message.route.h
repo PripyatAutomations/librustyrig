@@ -65,6 +65,13 @@ bool rr_remote_audio_profiles_compatible(
 bool rr_audio_route_message_trunk_config(const rr_audio_route_addon_t *node,
                                          rr_message_trunk_t *out,
                                          bool *output);
+/* PCM ingress/egress ports appear only on a pair with a non-OFF
+ * audio profile. Audio wire format is always S16LE at the selected
+ * graph clock, even when the WAN codec is compressed inside fwdsp.
+ * Never route PCM through the 4096-byte MESSAGE lane. */
+bool rr_audio_route_remote_pcm_pin(const rr_audio_route_addon_t *node,
+                                   const char *pin,bool output,
+                                   uint32_t *signal,uint32_t *rate);
 bool rr_audio_route_message_trunk_pin(const rr_audio_route_addon_t *node,
                                       const char *pin,bool output,
                                       uint32_t *signal,uint32_t *rate);
