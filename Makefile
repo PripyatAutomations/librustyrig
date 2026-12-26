@@ -57,7 +57,7 @@ build/directory.normalize.public.o: src/directory.normalize.public.c include/lib
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags glib-2.0 librustyaxe) -fPIC -c -o $@ $<
 
 GRAPH_PKGS := glib-2.0 gio-2.0 gthread-2.0 gmodule-2.0 librustyaxe librustyscript
-GRAPH_OBJS := build/graph/rpc.message.o build/graph/message.graph.o build/graph/tci.o build/graph/tci.session.o build/graph/tci.graph.o build/graph/tci.iq.o build/graph/tci.spectrum.o build/graph/gr.worker.o build/graph/compound.graph.o build/graph/addon.o build/graph/block.properties.o build/graph/audio.rate.transition.o build/graph/audio.rate.compile.o build/graph/audio.rate.plan.o build/graph/audio.graph.o build/graph/audio.route.model.o build/graph/audio.pulse-profiles.o build/graph/control.graph.codec.o build/graph/midi.o build/graph/midi.graph.o build/graph/audio.engine.o build/graph/audio.processors.o build/graph/script.host.o build/graph/script.audio.o build/graph/script.sequence.o
+GRAPH_OBJS := build/graph/message.trunk.o build/graph/rpc.message.o build/graph/message.graph.o build/graph/tci.o build/graph/tci.session.o build/graph/tci.graph.o build/graph/tci.iq.o build/graph/tci.spectrum.o build/graph/gr.worker.o build/graph/compound.graph.o build/graph/addon.o build/graph/block.properties.o build/graph/audio.rate.transition.o build/graph/audio.rate.compile.o build/graph/audio.rate.plan.o build/graph/audio.graph.o build/graph/audio.route.model.o build/graph/audio.pulse-profiles.o build/graph/control.graph.codec.o build/graph/midi.o build/graph/midi.graph.o build/graph/audio.engine.o build/graph/audio.processors.o build/graph/script.host.o build/graph/script.audio.o build/graph/script.sequence.o
 GRAPH_CFLAGS = $(shell $(PKG_CONFIG) --cflags $(GRAPH_PKGS))
 GRAPH_LIBS = $(shell $(PKG_CONFIG) --libs $(GRAPH_PKGS))
 
@@ -163,6 +163,14 @@ test-tci-iq: $(LIB)
 		-lm -o build/test-tci-iq
 	./build/test-tci-iq
 
+.PHONY: test-message-trunk
+test-message-trunk: $(LIB)
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -Wall -Wextra -Werror -Iinclude $(GRAPH_CFLAGS) \
+		tests/message.trunk.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) \
+		$(GRAPH_LIBS) -lm -o build/test-message-trunk
+	./build/test-message-trunk
+
 .PHONY: test-rpc-message
 test-rpc-message: $(LIB)
 	@mkdir -p build
@@ -246,7 +254,7 @@ test-block-properties: $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(GRAPH_CFLAGS) -o build/test-block-properties tests/block_properties.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
 	./build/test-block-properties
 
-check test: test-rpc-message test-message-blocks test-message-graph test-tci test-tci-graph test-tci-iq test-tci-spectrum test-audio-route-compounds test-compound-graph test-gr-worker test-script-uptime test-graph-downstream test-iq-graph test-block-properties test-addon-graph test-addon-loader test-directory-schema test-modem-link test-graph-rename libfwdspmgr.so fwdsp-worker
+check test: test-message-trunk test-rpc-message test-message-blocks test-message-graph test-tci test-tci-graph test-tci-iq test-tci-spectrum test-audio-route-compounds test-compound-graph test-gr-worker test-script-uptime test-graph-downstream test-iq-graph test-block-properties test-addon-graph test-addon-loader test-directory-schema test-modem-link test-graph-rename libfwdspmgr.so fwdsp-worker
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-iq tests/iq.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
 	./build/test-iq
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-aprs-kiss tests/aprs_kiss.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
