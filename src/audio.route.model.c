@@ -2125,7 +2125,7 @@ bool rr_audio_route_trunk_select(rr_audio_route_document_t *doc,
    if (mode && (t->compound_page || selected > t->circuits)) {
       return false;
    }
-   if(mode && !t->switch_mode)
+   if(mode && mode!=t->switch_mode && !t->switch_common_node[0])
       t->switch_common_face=mode==1u?1u:0u;
    t->switch_mode = mode;
    t->switch_selected = mode ? selected : 0u;
@@ -4645,6 +4645,29 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
             }
             const unsigned incoming = ch->direction == 1 ? 0u : 1u;
             const unsigned outgoing = 1u - incoming;
+            if (t->switch_mode &&
+                (ch->type!=3u /* PCM */ ||
+                 (t->switch_mode==1u &&
+                  outgoing!=t->switch_common_face) ||
+                 (t->switch_mode==2u &&
+                  incoming!=t->switch_common_face) ||
+                 (t->switch_mode==1u &&
+                  (t->switch_common_node[0]?
+                    (strcmp(ch->destination,t->switch_common_node) ||
+                     ch->destination_pin!=t->switch_common_pin):
+                    ch->destination[0]!=0)) ||
+                 (t->switch_mode==2u &&
+                  (t->switch_common_node[0]?
+                    (strcmp(ch->source,t->switch_common_node) ||
+                     ch->source_pin!=t->switch_common_pin):
+                    ch->source[0]!=0)))) {
+               if(error && error_size)
+                  g_snprintf(error,error_size,
+                     "Invalid PCM graph (selector %u circuit %u common socket mismatch)",
+                     i,k);
+               ok=false;
+               break;
+            }
             /* Every physical cable terminates on its own page. The
              * unpainted peer link is the ONLY inter-page segment. */
             if (ch->source[0]) {
