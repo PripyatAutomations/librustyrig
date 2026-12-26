@@ -429,6 +429,10 @@ bool rr_audio_route_trunk_set_label(rr_audio_route_document_t *doc, unsigned ind
  * mutates an existing connection, end ownership or pin identity. */
 bool rr_audio_route_trunk_select(rr_audio_route_document_t *doc, unsigned index,
                                   unsigned mode, unsigned selected);
+/* Map a control voltage to the pair's shared SELECT value. Invalid
+ * voltages are rejected; positions past the available sockets mean Off. */
+bool rr_audio_route_trunk_select_cv(rr_audio_route_document_t *doc,
+                                   unsigned index, double volts);
 bool rr_audio_route_trunk_circuit_active(const rr_audio_route_trunk_t *trunk,
                                          unsigned circuit);
 bool rr_audio_route_compound_page(rr_audio_route_document_t *doc,
