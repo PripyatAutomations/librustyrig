@@ -68,6 +68,12 @@ jobs:
         run: cd rrpk && ./packaging/build-debs.sh --with-server -j2
       - name: Validate typed IC graph and physical codec boundary models
         run: cd rrpk/src/librustyrig && make test-audio-route-compounds test-compound-graph test-graph-downstream
+      - name: Verify distributed MESSAGE trunks and RPC safety contracts
+        run: |
+          cd rrpk/src/librustyrig
+          make test-message-route test-message-pair test-message-integration \
+               test-message-graph test-message-blocks test-message-trunk \
+               test-rpc-message test-rpc-service
       - name: Exercise native-rate GStreamer IC PCM framing and readiness
         run: |
           cd rrpk/src/librustyrig
