@@ -17,7 +17,8 @@ static gboolean echo_cycle(const char *destination, guint32 socket,
                            guint32 type,const void *payload,gsize bytes,
                            void *userdata) {
    rr_audio_graph_t *graph=userdata;
-   assert(type==RR_AG_SIGNAL_MESSAGE && socket==1u && bytes==4u);
+   assert(type==RR_AG_SIGNAL_MESSAGE &&
+          socket==(!strcmp(destination,"rpc.service")?1u:2u) && bytes==4u);
    assert(payload && graph);
    assert(++nested<=16u);
    const char *source=!strcmp(destination,"rpc.service")?
