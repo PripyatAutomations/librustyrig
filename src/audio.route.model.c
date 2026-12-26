@@ -1505,7 +1505,8 @@ static bool ic_link_native_port(const rr_audio_route_document_t *doc,
       const rr_audio_route_addon_t *a=&doc->addons[i];
       if(strcmp(a->id,node))continue;
       return rr_audio_route_message_trunk_pin(a,pin,output,signal,rate) ||
-             rr_audio_route_message_local_pin(a,pin,output,signal,rate);
+             rr_audio_route_message_local_pin(a,pin,output,signal,rate) ||
+             rr_audio_route_remote_pcm_pin(a,pin,output,signal,rate);
    }
    for(unsigned i=0;i<doc->rig_count;i++) {
       const char *uuid=doc->rigs[i].uuid;
@@ -1595,27 +1596,39 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
    const rr_audio_route_addon_t *from_switch=document_switch(doc,link->source);
    const rr_audio_route_addon_t *to_switch=document_switch(doc,link->target);
    bool from_message=false,to_message=false;
+   bool from_remote_pcm=false,to_remote_pcm=false;
    for(unsigned i=0;i<doc->addon_count;i++) {
       const rr_audio_route_addon_t *a=&doc->addons[i];
-      if(!strcmp(a->id,link->source))
+      if(!strcmp(a->id,link->source)) {
          from_message=rr_audio_route_message_trunk_pin(a,link->source_pin,
                           true,NULL,NULL) ||
                       rr_audio_route_message_local_pin(a,link->source_pin,
                           true,NULL,NULL);
-      if(!strcmp(a->id,link->target))
+         from_remote_pcm=rr_audio_route_remote_pcm_pin(a,link->source_pin,
+                          true,NULL,NULL);
+      }
+      if(!strcmp(a->id,link->target)) {
          to_message=rr_audio_route_message_trunk_pin(a,link->target_pin,
                           false,NULL,NULL) ||
                     rr_audio_route_message_local_pin(a,link->target_pin,
                           false,NULL,NULL);
+         to_remote_pcm=rr_audio_route_remote_pcm_pin(a,link->target_pin,
+                          false,NULL,NULL);
+      }
    }
    /* Until an IC MESSAGE executor exists, every saved MESSAGE wire
     * must join TWO native MESSAGE adapters. Never show a valid-looking
     * cable that runtime silently drops. */
    if(from_message != to_message)goto bad;
+   /* PCM and MESSAGE are independently typed: an audio wire may connect
+    * a published native PCM bus to a pair, never to a MESSAGE socket. */
+   if((from_remote_pcm && to_message) ||
+      (to_remote_pcm && from_message))goto bad;
    /* Every native endpoint must be one of the exact sockets owned by
     * the server's executable graph. Never accept opaque arbitrary names. */
    if(!from && !to && !from_switch && !to_switch &&
       !from_message && !to_message &&
+      !from_remote_pcm && !to_remote_pcm &&
       !g_str_has_prefix(link->source,"tci.") &&
       !g_str_has_prefix(link->target,"tci.")) {
       if(error && capacity)
