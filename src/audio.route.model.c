@@ -1684,7 +1684,7 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
       ((from && a_rate!=44100 && a_rate!=48000) ||
        (to && b_rate!=44100 && b_rate!=48000))) goto bad;
    /* Two producers to a nonmixing public input are never valid. */
-   if((to && !b.allow_mix) || to_switch)
+   if((to && !b.allow_mix) || to_switch || to_message)
       for(unsigned i=0;i<doc->ic_link_count;i++) {
          const rr_audio_route_ic_link_t *old=&doc->ic_links[i];
          if(old==link) continue;
