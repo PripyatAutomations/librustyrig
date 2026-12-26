@@ -169,7 +169,7 @@ test-tci-iq: $(LIB)
 check-message-linkage: $(LIB)
 ifeq ($(MSYSTEM)$(DARWIN_HOST),)
 	@for symbol in rr_audio_route_message_trunk_config rr_audio_route_message_trunk_pin rr_audio_route_document_message_graph; do \
-		nm -D --defined-only "$(LIB)" | grep -Eq "[[:space:]]$$symbol$" || \
+		nm -D --defined-only "$(LIB)" | awk -v wanted="$symbol" '$NF == wanted { found=1 } END { exit !found }' || \
 		  { echo "Missing exported MESSAGE symbol: $$symbol (rebuild librustyrig)" >&2; exit 1; }; \
 	done
 endif
