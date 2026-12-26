@@ -8,6 +8,7 @@
  * State: "<remote-node-uuid>|<endpoint>" (both mandatory). */
 #define RR_AUDIO_ROUTE_MESSAGE_TRUNK_IN_PLUGIN "rustyrig.message.trunk.in"
 #define RR_AUDIO_ROUTE_MESSAGE_TRUNK_OUT_PLUGIN "rustyrig.message.trunk.out"
+#define RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN "rustyrig.message.trunk.pair"
 #define RR_AUDIO_ROUTE_MESSAGE_SOURCE_PLUGIN "rustyrig.message.source"
 #define RR_AUDIO_ROUTE_MESSAGE_SINK_PLUGIN "rustyrig.message.sink"
 /* Source and Sink have an empty state; their UUID-independent identities
