@@ -19,6 +19,7 @@
 #define RR_LIBEXECDIR "/usr/libexec/rustyrig"
 #endif
 #include <stdint.h>
+#include <stdio.h>
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>
@@ -1520,9 +1521,11 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
       !strcmp(link->source,link->target)) goto bad;
    const rr_compound_graph_t *from=ic_link_definition(doc,catalog,link->source);
    const rr_compound_graph_t *to=ic_link_definition(doc,catalog,link->target);
+   const rr_audio_route_addon_t *from_switch=document_switch(doc,link->source);
+   const rr_audio_route_addon_t *to_switch=document_switch(doc,link->target);
    /* Every native endpoint must be one of the exact sockets owned by
     * the server's executable graph. Never accept opaque arbitrary names. */
-   if(!from && !to) {
+   if(!from && !to && !from_switch && !to_switch) {
       if(error && capacity)
          g_snprintf(error,capacity,"IC cable does not reference a published instance");
       return false;
@@ -1532,6 +1535,11 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
    if(from) {
       if(!ic_link_port(from,link->source_pin,true,&a)) goto bad;
       a_type=a.signal_type; a_rate=a.rate_hz;
+   } else if(from_switch) {
+      bool control=false;
+      if(!rr_audio_route_switch_pin(from_switch,link->source_pin,true,
+                                     &a_rate,&control) || control) goto bad;
+      a_type=3u;
    } else if(!ic_link_native_port(doc,link->source,link->source_pin,
                                   true,&a_type,&a_rate)) {
       if(error && capacity)
@@ -1548,6 +1556,11 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
          return false;
       }
       b_type=b.signal_type; b_rate=b.rate_hz;
+   } else if(to_switch) {
+      bool control=false;
+      if(!rr_audio_route_switch_pin(to_switch,link->target_pin,false,
+                                     &b_rate,&control) || control) goto bad;
+      b_type=3u;
    } else if(!ic_link_native_port(doc,link->target,link->target_pin,
                                   false,&b_type,&b_rate)) {
       if(error && capacity)
@@ -1568,7 +1581,7 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
       ((from && a_rate!=44100 && a_rate!=48000) ||
        (to && b_rate!=44100 && b_rate!=48000))) goto bad;
    /* Two producers to a nonmixing public input are never valid. */
-   if(to && !b.allow_mix)
+   if((to && !b.allow_mix) || to_switch)
       for(unsigned i=0;i<doc->ic_link_count;i++) {
          const rr_audio_route_ic_link_t *old=&doc->ic_links[i];
          if(old==link) continue;
@@ -3442,7 +3455,11 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
          }
       }
    }
-   if(!doc->compound_catalog[0] && doc->ic_link_count) valid=false;
+   /* Every native switch cable remains type/rate validated without an
+    * external IC catalog. Unknown add-ons cannot gain PCM execution. */
+   if(!doc->compound_catalog[0])
+      for(unsigned i=0;valid && i<doc->ic_link_count;i++)
+         valid=ic_link_validate(doc,NULL,&doc->ic_links[i],NULL,0);
    if(!doc->compound_catalog[0])
       for(unsigned i=0;i<doc->addon_count;i++)
          if(!strcmp(doc->addons[i].plugin_id,RR_AUDIO_ROUTE_IC_PLUGIN))
