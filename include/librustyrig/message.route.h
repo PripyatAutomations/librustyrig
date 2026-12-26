@@ -92,6 +92,11 @@ bool rr_audio_route_remote_pcm_block_ready(
       const rr_audio_route_document_t *doc,const char *block_id,bool incoming);
 bool rr_audio_route_message_block_ready(const rr_audio_route_document_t *doc,
      const char *block_id,bool incoming);
+/* Pair readiness for the CONTROL handshake includes MESSAGE and
+ * audio-only PCM cables. Media delivery still requires its own stream
+ * authorization; never use this helper as a PTT or codec grant. */
+bool rr_audio_route_trunk_peer_ready(const rr_audio_route_document_t *doc,
+              const char *peer,const char *endpoint,bool incoming);
 bool rr_audio_route_message_peer_ready(const rr_audio_route_document_t *doc,
       const char *authenticated_peer_uuid,const char *endpoint,
       bool incoming);
