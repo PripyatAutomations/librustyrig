@@ -51,6 +51,13 @@ const char *rr_remote_audio_fwdsp_codec_id(
                  const rr_remote_audio_profile_t *profile);
 /* Both sites must agree before any implicit worker/media session can start;
  * there is never an unannounced resampling or codec fallback. */
+/* Stable control-plane audio offer for an authenticated trunk probe.
+ * ASCII CODEC,RATE,CHANNELS, at most 48 chars; never carries PCM.
+ * A valid offer alone does not create a media stream or fwdsp worker. */
+bool rr_remote_audio_profile_offer(const rr_remote_audio_profile_t *profile,
+                                   char *out,size_t capacity);
+bool rr_remote_audio_profile_parse_offer(const char *wire,
+                                         rr_remote_audio_profile_t *out);
 bool rr_remote_audio_profiles_compatible(
                  const rr_remote_audio_profile_t *local,
                  const rr_remote_audio_profile_t *remote);
