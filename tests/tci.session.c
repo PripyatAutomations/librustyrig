@@ -12,6 +12,15 @@ int main(void) {
    assert(decode("vfo:0,0,14074000;",&r)==RR_TCI_SET_VFO);
    assert(r.receiver==0 && r.channel==0 && r.frequency_hz==14074000);
    assert(decode("vfo:0,1;",&r)==RR_TCI_NOOP);
+   assert(r.operation==RR_TCI_NOOP && !r.transmit &&
+          r.frequency_hz==0 && r.receiver==0);
+   assert(decode("trx:0,true,tci;",&r)==RR_TCI_REQUEST_TRX);
+   assert(r.transmit);
+   assert(decode("audio_stream_channels:3;",&r)==RR_TCI_INVALID);
+   assert(!r.transmit && r.operation==RR_TCI_NOOP && r.value==0);
+   assert(decode("unknown_extension:1;",&r)==RR_TCI_NOOP);
+   assert(!r.transmit && r.operation==RR_TCI_NOOP);
+
    assert(decode("vfo:0,1,-4;",&r)==RR_TCI_INVALID);
    assert(decode("modulation:0,DIGU;",&r)==RR_TCI_SET_MODE);
    assert(!strcmp(r.modulation,"DIGU"));
