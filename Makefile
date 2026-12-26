@@ -136,6 +136,8 @@ test-tci:
 	./build/test-tci
 	$(CC) $(CPPFLAGS) $(CFLAGS) -D_GNU_SOURCE -std=gnu11 -Wall -Wextra -Werror -Iinclude src/tci.c src/tci.session.c tests/tci.session.c -o build/test-tci-session
 	./build/test-tci-session
+	$(CC) $(CPPFLAGS) $(CFLAGS) -D_GNU_SOURCE -std=gnu11 -Wall -Wextra -Werror -Iinclude tests/tci.role.c -o build/test-tci-role
+	./build/test-tci-role
 
 .PHONY: test-modem-link
 test-modem-link:
