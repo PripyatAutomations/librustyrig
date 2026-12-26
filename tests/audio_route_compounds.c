@@ -178,8 +178,46 @@ static void generator_properties_test(void) {
    g_free(doc);
    g_free(decoded);
 }
+static void trunk_switch_snapshot_test(void) {
+   rr_audio_route_document_t *doc=g_new0(rr_audio_route_document_t,1);
+   rr_audio_route_document_t *restored=g_new0(rr_audio_route_document_t,1);
+   assert(doc && restored);
+   rr_audio_route_document_init(doc);
+   unsigned index=0;
+   assert(rr_audio_route_trunk_add(doc,1,120.,100.,&index));
+   assert(index==0 && !doc->trunks[index].switch_mode);
+   doc->trunks[index].circuits=3;
+   for(unsigned i=0;i<3;i++) {
+      doc->trunks[index].channel[i].type=1;
+      doc->trunks[index].channel[i].direction=1;
+   }
+   assert(rr_audio_route_trunk_select(doc,index,2,3));
+   assert(!rr_audio_route_trunk_circuit_active(&doc->trunks[index],0));
+   assert(!rr_audio_route_trunk_circuit_active(&doc->trunks[index],1));
+   assert(rr_audio_route_trunk_circuit_active(&doc->trunks[index],2));
+   char *saved=rr_audio_route_document_format(doc);
+   assert(saved);
+   char reason[256]={0};
+   assert(rr_audio_route_document_parse(saved,restored,reason,sizeof(reason)));
+   assert(restored->trunks[index].switch_mode==2);
+   assert(restored->trunks[index].switch_selected==3);
+   assert(rr_audio_route_trunk_circuit_active(&restored->trunks[index],2));
+   assert(rr_audio_route_trunk_select(restored,index,2,0));
+   for(unsigned i=0;i<3;i++)
+      assert(!rr_audio_route_trunk_circuit_active(&restored->trunks[index],i));
+   assert(rr_audio_route_trunk_select(restored,index,0,0));
+   for(unsigned i=0;i<3;i++)
+      assert(rr_audio_route_trunk_circuit_active(&restored->trunks[index],i));
+   assert(!rr_audio_route_trunk_select(restored,index,3,1));
+   assert(!rr_audio_route_trunk_select(restored,index,1,
+                                       RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS+1));
+   g_free(saved);
+   g_free(restored);
+   g_free(doc);
+}
 int main(void) {
    provisioned_rig_transport_test();
+   trunk_switch_snapshot_test();
    generator_properties_test();
    /* Built-in typed codec pages use the same launch strings as headless
     * fwdsp. Definitions must stay named exactly as [pipelines] keys. */
