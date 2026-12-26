@@ -51,13 +51,13 @@ int main(void) {
    assert(g);
    rr_audio_graph_snapshot_t *snap=g_new0(rr_audio_graph_snapshot_t,1);
    assert(snap && rr_audio_graph_snapshot(g,snap));
-   assert(snap->node_count==4 && snap->typed_wire_count==2);
+   assert(snap->node_count==5 && snap->typed_wire_count==2);
    assert(snap->typed_wires[0].signal_type==RR_AG_SIGNAL_MESSAGE);
    rr_audio_graph_free(g);
    gchar *saved=rr_audio_route_document_format(d);
    assert(saved);
    assert(rr_audio_route_document_parse(saved,restored,error,sizeof(error)));
-   assert(restored->addon_count==4 && restored->ic_link_count==2);
+   assert(restored->addon_count==5 && restored->ic_link_count==2);
    assert(rr_audio_route_message_peer_ready(restored,
       "12345678-1234-4234-9234-123456789abc","alpha",true));
    rr_message_trunk_t out={0};
