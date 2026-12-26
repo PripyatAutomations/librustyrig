@@ -76,6 +76,10 @@ bool rr_audio_route_message_trunk_pin(const rr_audio_route_addon_t *node,
  * local MESSAGE source/sink on this host, is configured for exactly the
  * authenticated opposite node and endpoint, and has no implied authority.
  * Both hosts must separately stage, lock, and Apply their own documents. */
+/* Check the ACTUAL saved block and its own local MESSAGE cable.
+ * Prevent another block with the same peer+endpoint from authorizing it. */
+bool rr_audio_route_message_block_ready(const rr_audio_route_document_t *doc,
+     const char *block_id,bool incoming);
 bool rr_audio_route_message_peer_ready(const rr_audio_route_document_t *doc,
       const char *authenticated_peer_uuid,const char *endpoint,
       bool incoming);
