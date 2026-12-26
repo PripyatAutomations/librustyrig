@@ -3,6 +3,18 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
+/* TCI sample-format values are names; retain the numeric form accepted
+ * by some implementations without making GLib a codec dependency. */
+static bool ascii_equal_fold(const char *a,const char *b) {
+   if(!a || !b)return false;
+   while(*a && *b) {
+      if(tolower((unsigned char)*a)!=tolower((unsigned char)*b))
+         return false;
+      a++;b++;
+   }
+   return !*a && !*b;
+}
 static bool unsigned_arg(const char *s,uint64_t max,uint64_t *out) {
    if(!s || !*s || *s=='-' || *s=='+')return false;
    errno=0;char *end=NULL;
@@ -78,10 +90,26 @@ rr_tci_operation_t rr_tci_request_decode(const rr_tci_command_t *c,
       r.operation=!strcmp(verb,"audio_start")?RR_TCI_AUDIO_START:
          !strcmp(verb,"audio_stop")?RR_TCI_AUDIO_STOP:
          !strcmp(verb,"iq_start")?RR_TCI_IQ_START:RR_TCI_IQ_STOP;
+   } else if(!strcmp(verb,"audio_stream_sample_type")) {
+      if(c->argc==0)return RR_TCI_NOOP;
+      if(c->argc!=1)return RR_TCI_INVALID;
+      static const char *const names[]={
+         "int16","int24","int32","float32"
+      };
+      bool recognized=false;
+      for(unsigned i=0;i<4u;i++)
+         if(ascii_equal_fold(c->args[0],names[i])) {
+            r.value=i;recognized=true;break;
+         }
+      if(!recognized) {
+         if(!unsigned_arg(c->args[0],3u,&n))
+            return RR_TCI_INVALID;
+         r.value=(unsigned)n;
+      }
+      r.operation=RR_TCI_AUDIO_FORMAT;
    } else if(!strcmp(verb,"audio_samplerate") ||
              !strcmp(verb,"iq_samplerate") ||
-             !strcmp(verb,"audio_stream_channels") ||
-             !strcmp(verb,"audio_stream_sample_type")) {
+             !strcmp(verb,"audio_stream_channels")) {
       if(c->argc==0)return RR_TCI_NOOP;
       if(c->argc!=1 || !unsigned_arg(c->args[0],768000,&n))
          return RR_TCI_INVALID;
@@ -94,12 +122,9 @@ rr_tci_operation_t rr_tci_request_decode(const rr_tci_command_t *c,
          if(n!=48000 && n!=96000 && n!=192000 && n!=384000)
             return RR_TCI_INVALID;
          r.operation=RR_TCI_IQ_RATE;
-      } else if(!strcmp(verb,"audio_stream_channels")) {
+      } else {
          if(n!=1 && n!=2)return RR_TCI_INVALID;
          r.operation=RR_TCI_AUDIO_CHANNELS;
-      } else {
-         if(n>3)return RR_TCI_INVALID;
-         r.operation=RR_TCI_AUDIO_FORMAT;
       }
    } else return RR_TCI_NOOP;
    *out=r;return r.operation;
