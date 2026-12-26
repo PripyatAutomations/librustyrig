@@ -2,6 +2,7 @@
 #include <librustyrig/tci.h>
 #include <ctype.h>
 #include <string.h>
+#include <math.h>
 unsigned rr_tci_sample_bytes(unsigned format) {
    static const unsigned widths[]={2u,3u,4u,4u};
    return format<4u?widths[format]:0u;
@@ -114,4 +115,36 @@ bool rr_tci_stream_header(const rr_tci_stream_t *in,
    store32(header+16,in->crc);store32(header+20,in->length);
    store32(header+24,in->type);store32(header+28,in->channels);
    return true;
+}
+
+/* Pure wire framing, intentionally separate from transport, graph edits
+ * and PTT authorization. Frames must have been clocked/resampled upstream;
+ * never reinterpret 44.1 kHz or stereo as 48 kHz mono. */
+size_t rr_tci_tx_audio_packet(unsigned receiver,unsigned sample_rate,
+                             unsigned channels,const float *samples,
+                             size_t frames,uint8_t *packet,size_t capacity) {
+   if(!samples || !packet || !frames || channels<1u || channels>2u ||
+      receiver>7u || (sample_rate!=8000u && sample_rate!=12000u &&
+      sample_rate!=24000u && sample_rate!=48000u) ||
+      frames>RR_TCI_MAX_SAMPLES/channels)return 0;
+   const size_t scalars=frames*channels;
+   const size_t bytes=scalars*2u;
+   if(capacity<RR_TCI_HEADER_SIZE+bytes)return 0;
+   for(size_t i=0;i<scalars;i++)
+      if(!isfinite(samples[i]))return 0;
+   const rr_tci_stream_t stream={
+      .receiver=receiver,.sample_rate=sample_rate,
+      .format=RR_TCI_INT16,.codec=0,.crc=0,
+      .length=(unsigned)scalars,.type=RR_TCI_TX_AUDIO_STREAM,
+      .channels=channels,.payload_size=bytes
+   };
+   if(!rr_tci_stream_header(&stream,packet))return 0;
+   for(size_t i=0;i<scalars;i++) {
+      const float x=fmaxf(-1.f,fminf(1.f,samples[i]));
+      const int32_t signed_value=(int32_t)lrintf(x*32767.f);
+      const uint16_t value=(uint16_t)(int16_t)signed_value;
+      packet[RR_TCI_HEADER_SIZE+i*2u]=(uint8_t)value;
+      packet[RR_TCI_HEADER_SIZE+i*2u+1u]=(uint8_t)(value>>8);
+   }
+   return RR_TCI_HEADER_SIZE+bytes;
 }
