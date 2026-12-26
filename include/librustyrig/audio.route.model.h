@@ -219,6 +219,13 @@ typedef struct {
    char switch_cv_source[128];
    unsigned switch_cv_pin, switch_cv_face;
    unsigned switch_rate_hz;
+   /* Exactly one common PCM terminal shared by all numbered circuits.
+    * Input selector: common sink; output selector: common source.
+    * Face defaults: input=B, output=A; may be reversed without changing
+    * circuit numbers. The source/destination in each channel retains
+    * its ordinary stable resolved endpoint identity. */
+   char switch_common_node[128];
+   unsigned switch_common_pin, switch_common_face;
    unsigned compound_page;  /* 0=ordinary trunk, else B-side child page ID */
    unsigned compound_shape; /* outer A-side silhouette, 0..11 */
    unsigned face_control_count;
