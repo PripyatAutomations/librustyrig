@@ -1666,7 +1666,8 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
    for(unsigned ai=0;ai<doc->addon_count;ai++) {
       const rr_audio_route_addon_t *src=&doc->addons[ai];
       if(strcmp(src->id,link->source) ||
-         strcmp(src->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_IN_PLUGIN))
+         (strcmp(src->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_IN_PLUGIN) &&
+          strcmp(src->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN)))
          continue;
       for(unsigned bi=0;bi<doc->addon_count;bi++) {
          const rr_audio_route_addon_t *dst=&doc->addons[bi];
