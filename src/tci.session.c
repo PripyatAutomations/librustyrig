@@ -22,7 +22,11 @@ static bool receiver_arg(const rr_tci_command_t *cmd,unsigned *r) {
 }
 rr_tci_operation_t rr_tci_request_decode(const rr_tci_command_t *c,
                                          rr_tci_request_t *out) {
-   if(!c || !out || !c->name[0] || c->argc>RR_TCI_MAX_ARGS)
+   if(!out)return RR_TCI_INVALID;
+   /* Query/unknown/malformed commands must never leak a previous action,
+    * especially a previous TRX=true, to callers examining the result. */
+   memset(out,0,sizeof(*out));
+   if(!c || !c->name[0] || c->argc>RR_TCI_MAX_ARGS)
       return RR_TCI_INVALID;
    rr_tci_request_t r={0};
    uint64_t n=0;
