@@ -17,7 +17,11 @@ bool rr_message_trunk_configure(rr_message_trunk_t *t,
          return false;
    rr_message_trunk_t next={0};
    g_strlcpy(next.local_block,local,sizeof(next.local_block));
-   g_strlcpy(next.remote_node,remote,sizeof(next.remote_node));
+   /* Canonical UUID comparison keeps a valid uppercase config from
+    * failing against the mesh's lowercase authenticated origin. */
+   for(guint i=0;i<36u;i++)
+      next.remote_node[i]=g_ascii_tolower(remote[i]);
+   next.remote_node[36]=0;
    g_strlcpy(next.endpoint,endpoint,sizeof(next.endpoint));
    g_snprintf(next.topic,sizeof(next.topic),"user.trunk.%s",endpoint);
    *t=next; /* Binding starts inactive until host authorization succeeds. */
@@ -47,7 +51,7 @@ gsize rr_message_trunk_ingest(const rr_message_trunk_t *t,
    const rr_audio_graph_t *graph,rr_audio_graph_typed_receive_fn receive,
    void *user) {
    if(!t || !t->active || !origin || !topic || !graph || !receive ||
-      strcmp(t->remote_node,origin) || strcmp(t->topic,topic) ||
+      g_ascii_strcasecmp(t->remote_node,origin) || strcmp(t->topic,topic) ||
       !payload_valid(payload,bytes))return 0;
    return rr_audio_graph_port_emit(graph,t->local_block,
       t->paired?RR_MSG_PORT_PAIR_OUT:RR_MSG_PORT_MESSAGE,
