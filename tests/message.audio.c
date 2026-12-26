@@ -42,6 +42,20 @@ int main(void) {
    assert(!strcmp(rr_remote_audio_fwdsp_codec_id(&match),"g722"));
    match=(rr_remote_audio_profile_t){RR_REMOTE_AUDIO_FLAC,16000,1};
    assert(!strcmp(rr_remote_audio_fwdsp_codec_id(&match),"flac"));
+   char offer[64]={0};
+   rr_remote_audio_profile_t parsed={0};
+   assert(rr_remote_audio_profile_offer(&p,offer,sizeof(offer)));
+   assert(!strcmp(offer,"opus,48000,1"));
+   assert(rr_remote_audio_profile_parse_offer(offer,&parsed));
+   assert(rr_remote_audio_profiles_compatible(&p,&parsed));
+   assert(!rr_remote_audio_profile_parse_offer("opus,48000,2", &parsed) ||
+          !rr_remote_audio_profiles_compatible(&p,&parsed));
+   assert(!rr_remote_audio_profile_parse_offer("opus,48000,1junk",&parsed));
+   assert(!rr_remote_audio_profile_parse_offer("opus,48000,1,0",&parsed));
+   assert(!rr_remote_audio_profile_parse_offer("unknown,16000,1",&parsed));
+   assert(!rr_remote_audio_profile_parse_offer("opus,44100,1",&parsed));
+   assert(!rr_remote_audio_profile_parse_offer("opus,-1,1",&parsed));
+   assert(!rr_remote_audio_profile_parse_offer("opus,48000,4294967296",&parsed));
    match=(rr_remote_audio_profile_t){RR_REMOTE_AUDIO_PCM_HQ,44100,2};
    assert(rr_remote_audio_fwdsp_codec_id(&match)==NULL);
    match=(rr_remote_audio_profile_t){RR_REMOTE_AUDIO_OPUS,44100,2};
