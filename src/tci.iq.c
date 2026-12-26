@@ -63,7 +63,9 @@ size_t rr_tci_iq_to_graph(const rr_tci_stream_t *s,
    if(!width || frames>capacity || s->payload_size!=
       (size_t)s->payload_samples*width ||
       first_sample>UINT64_MAX-frames)return 0;
-   if(rr_tci_samples_to_float(s,scratch,capacity*2u)!=
+   /* The validated scalar count is sufficient; multiplying an
+    * arbitrary caller-supplied capacity could overflow size_t. */
+   if(rr_tci_samples_to_float(s,scratch,s->payload_samples)!=
       s->payload_samples)return 0;
    rr_iq_buffer_t result={
       .samples=scratch,.frames=frames,.first_sample=first_sample,
