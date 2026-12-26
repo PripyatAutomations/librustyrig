@@ -8,6 +8,13 @@
  * State: "<remote-node-uuid>|<endpoint>" (both mandatory). */
 #define RR_AUDIO_ROUTE_MESSAGE_TRUNK_IN_PLUGIN "rustyrig.message.trunk.in"
 #define RR_AUDIO_ROUTE_MESSAGE_TRUNK_OUT_PLUGIN "rustyrig.message.trunk.out"
+#define RR_AUDIO_ROUTE_MESSAGE_SOURCE_PLUGIN "rustyrig.message.source"
+#define RR_AUDIO_ROUTE_MESSAGE_SINK_PLUGIN "rustyrig.message.sink"
+/* Source and Sink have an empty state; their UUID-independent identities
+ * are the saved addon IDs. Only these adapters bridge RustyScript events. */
+bool rr_audio_route_message_local_pin(const rr_audio_route_addon_t *node,
+                                      const char *pin,bool output,
+                                      uint32_t *signal,uint32_t *rate);
 bool rr_audio_route_message_trunk_config(const rr_audio_route_addon_t *node,
                                          rr_message_trunk_t *out,
                                          bool *output);
