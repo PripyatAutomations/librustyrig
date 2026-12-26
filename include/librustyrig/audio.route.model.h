@@ -352,6 +352,10 @@ bool rr_audio_route_document_tci_tx_channel(const rr_audio_route_document_t *doc
 /* Native IQ source connected to this rig's RF waterfall processor. */
 bool rr_audio_route_document_tci_waterfall(const rr_audio_route_document_t *doc,
                                            const char *rig_uuid);
+/* Any explicit typed consumer of the native TCI IQ source, not merely the
+ * waterfall block. IQ never becomes PCM without a downstream DSP block. */
+bool rr_audio_route_document_tci_iq_connected(const rr_audio_route_document_t *doc,
+                                               const char *rig_uuid);
 /* Reusable IC block: one published definition, one distinct graph-instance
  * identity per placement. This stages an inert node only; the authorized
  * backend supervisor must activate a validated subprocess explicitly. */
