@@ -12,6 +12,21 @@ static gboolean accept(const char *destination, guint32 socket,
    received++;
    return TRUE;
 }
+static unsigned nested;
+static gboolean echo_cycle(const char *destination, guint32 socket,
+                           guint32 type,const void *payload,gsize bytes,
+                           void *userdata) {
+   rr_audio_graph_t *graph=userdata;
+   assert(type==RR_AG_SIGNAL_MESSAGE && socket==1u && bytes==4u);
+   assert(payload && graph);
+   assert(++nested<=16u);
+   const char *source=!strcmp(destination,"rpc.service")?
+                      "rpc.service":"rpc.client";
+   (void)rr_audio_graph_port_emit(graph,source,
+      !strcmp(source,"rpc.service")?2u:1u,
+      RR_AG_SIGNAL_MESSAGE,payload,bytes,echo_cycle,userdata);
+   return TRUE;
+}
 int main(void) {
    rr_audio_graph_t *g=rr_audio_graph_new();
    assert(g);
@@ -36,6 +51,15 @@ int main(void) {
    assert(rr_audio_graph_port_disconnect(g,wire));
    assert(!rr_audio_graph_port_emit(g,"rpc.client",1,RR_AG_SIGNAL_MESSAGE,
       "ping",4,accept,NULL));
+   assert(rr_audio_graph_port_register(g,"rpc.client",2,
+      RR_AG_SIGNAL_MESSAGE,FALSE,0,FALSE));
+   assert(rr_audio_graph_port_register(g,"rpc.service",2,
+      RR_AG_SIGNAL_MESSAGE,TRUE,0,FALSE));
+   assert(rr_audio_graph_port_connect(g,"rpc.client",1,"rpc.service",1,NULL));
+   assert(rr_audio_graph_port_connect(g,"rpc.service",2,"rpc.client",2,NULL));
+   assert(rr_audio_graph_port_emit(g,"rpc.client",1,RR_AG_SIGNAL_MESSAGE,
+      "ping",4,echo_cycle,g)==1);
+   assert(nested==16u);
    rr_audio_graph_free(g);
    return 0;
 }
