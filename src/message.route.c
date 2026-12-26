@@ -80,7 +80,8 @@ bool rr_audio_route_message_peer_ready(const rr_audio_route_document_t *doc,
       rr_message_trunk_t binding={0};
       bool output=false;
       if(!rr_audio_route_message_trunk_config(trunk,&binding,&output) ||
-         output!=incoming || g_ascii_strcasecmp(binding.remote_node,peer) ||
+         (!binding.paired && output!=incoming) ||
+         g_ascii_strcasecmp(binding.remote_node,peer) ||
          strcmp(binding.endpoint,endpoint))
          continue;
       for(unsigned k=0;k<doc->ic_link_count;k++) {
