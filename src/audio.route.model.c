@@ -1624,6 +1624,11 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
     * a published native PCM bus to a pair, never to a MESSAGE socket. */
    if((from_remote_pcm && to_message) ||
       (to_remote_pcm && from_message))goto bad;
+   /* An authenticated remote PCM receiver may feed local equipment or a
+    * deliberately selected local DSP block, never silently become a
+    * cross-node PCM repeater. Multi-hop media needs a separately approved
+    * media service with its own graph and bandwidth/TTL contract. */
+   if(from_remote_pcm && to_remote_pcm)goto bad;
    /* Every native endpoint must be one of the exact sockets owned by
     * the server's executable graph. Never accept opaque arbitrary names. */
    if(!from && !to && !from_switch && !to_switch &&
