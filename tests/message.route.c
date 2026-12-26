@@ -20,6 +20,16 @@ int main(void) {
    assert(rr_audio_route_document_addon_put(d,&sink));
    assert(rr_audio_route_document_addon_put(d,&local_source));
    assert(rr_audio_route_document_addon_put(d,&local_sink));
+   rr_audio_route_addon_t pair={.id="mesh.pair",
+      .plugin_id=RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN,
+      .state="12345678-1234-4234-9234-123456789abc|duplex",.x=550,.y=150};
+   assert(rr_audio_route_document_addon_put(d,&pair));
+   rr_audio_route_ic_link_t pair_out={
+      .source="mesh.pair",.source_pin="MESSAGE OUT",
+      .target="local.sink",.target_pin="MESSAGE IN"};
+   rr_audio_route_ic_link_t pair_in={
+      .source="local.source",.source_pin="MESSAGE OUT",
+      .target="mesh.pair",.target_pin="MESSAGE IN"};
    rr_audio_route_ic_link_t edge={.source="local.source",.source_pin="MESSAGE OUT",
      .target="mesh.out",.target_pin="MESSAGE IN"};
    rr_audio_route_ic_link_t inbound={.source="mesh.in",.source_pin="MESSAGE OUT",
@@ -27,6 +37,8 @@ int main(void) {
    char error[256]={0};
    assert(rr_audio_route_document_ic_link_put(d,&edge,error,sizeof(error)));
    assert(rr_audio_route_document_ic_link_put(d,&inbound,error,sizeof(error)));
+   /* A sink permits only one local producer, so test the pair in its own
+    * independent document after the one-way source/sink round-trip. */
    assert(rr_audio_route_message_peer_ready(d,
       "12345678-1234-4234-9234-123456789abc","alpha",true));
    assert(rr_audio_route_message_peer_ready(d,
@@ -68,6 +80,31 @@ int main(void) {
    assert(!rr_audio_route_document_ic_link_put(d,&loop,error,sizeof(error)));
    local_source.state[0]='x';
    assert(!rr_audio_route_document_addon_put(d,&local_source));
+   rr_audio_route_document_t *duplex=g_new0(rr_audio_route_document_t,1);
+   assert(duplex);
+   rr_audio_route_document_init(duplex);
+   assert(rr_audio_route_document_addon_put(duplex,&local_source));
+   assert(rr_audio_route_document_addon_put(duplex,&local_sink));
+   assert(rr_audio_route_document_addon_put(duplex,&pair));
+   assert(rr_audio_route_document_ic_link_put(duplex,&pair_in,error,sizeof(error)));
+   assert(rr_audio_route_document_ic_link_put(duplex,&pair_out,error,sizeof(error)));
+   assert(rr_audio_route_message_peer_ready(duplex,
+      "12345678-1234-4234-9234-123456789abc","duplex",true));
+   assert(rr_audio_route_message_peer_ready(duplex,
+      "12345678-1234-4234-9234-123456789abc","duplex",false));
+   rr_audio_graph_t *duplex_graph=rr_audio_route_document_message_graph(duplex);
+   assert(duplex_graph && rr_audio_graph_snapshot(duplex_graph,snap));
+   assert(snap->node_count==3 && snap->typed_wire_count==2);
+   rr_audio_graph_free(duplex_graph);
+   gchar *duplex_saved=rr_audio_route_document_format(duplex);
+   assert(duplex_saved);
+   rr_audio_route_document_t *duplex_restored=g_new0(rr_audio_route_document_t,1);
+   assert(duplex_restored &&
+          rr_audio_route_document_parse(duplex_saved,duplex_restored,
+                                        error,sizeof(error)));
+   assert(rr_audio_route_message_peer_ready(duplex_restored,
+      "12345678-1234-4234-9234-123456789abc","duplex",true));
+   g_free(duplex_saved);g_free(duplex_restored);g_free(duplex);
    g_free(saved);g_free(snap);g_free(d);g_free(restored);
    return 0;
 }
