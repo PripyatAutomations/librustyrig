@@ -1102,6 +1102,11 @@ rr_audio_graph_t *rr_audio_route_document_pcm_graph(const rr_audio_route_documen
       for (unsigned e = 0; e < doc->capture_edge_count; e++)
          if (!g_ascii_strcasecmp(doc->capture_edges[e].rig_uuid, rig->uuid))
             state.capture_to_rx = true;
+      /* TCI is another explicit backend media producer; only its
+       * committed L/R cable permits capture on this rig. */
+      if(rr_audio_route_document_tci_rx_channel(doc,rig->uuid,0) ||
+         rr_audio_route_document_tci_rx_channel(doc,rig->uuid,1))
+         state.capture_to_rx = true;
       for (unsigned e = 0; e < doc->sink_edge_count; e++)
          if (!g_ascii_strcasecmp(doc->sink_edges[e].rig_uuid, rig->uuid))
             state.playback_to_device = true;
