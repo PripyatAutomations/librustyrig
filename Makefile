@@ -147,6 +147,14 @@ test-tci-graph: $(LIB)
 		$(GRAPH_LIBS) -lm -o build/test-tci-graph
 	./build/test-tci-graph
 
+.PHONY: test-tci-iq
+test-tci-iq: $(LIB)
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -Wall -Wextra -Werror -Iinclude \
+		tests/tci.iq.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) \
+		-lm -o build/test-tci-iq
+	./build/test-tci-iq
+
 .PHONY: test-modem-link
 test-modem-link:
 	@mkdir -p build
@@ -206,7 +214,7 @@ test-block-properties: $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(GRAPH_CFLAGS) -o build/test-block-properties tests/block_properties.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
 	./build/test-block-properties
 
-check test: test-tci test-tci-graph test-audio-route-compounds test-compound-graph test-gr-worker test-script-uptime test-graph-downstream test-iq-graph test-block-properties test-addon-graph test-addon-loader test-directory-schema test-modem-link test-graph-rename libfwdspmgr.so fwdsp-worker
+check test: test-tci test-tci-graph test-tci-iq test-audio-route-compounds test-compound-graph test-gr-worker test-script-uptime test-graph-downstream test-iq-graph test-block-properties test-addon-graph test-addon-loader test-directory-schema test-modem-link test-graph-rename libfwdspmgr.so fwdsp-worker
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-iq tests/iq.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
 	./build/test-iq
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-aprs-kiss tests/aprs_kiss.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
