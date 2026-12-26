@@ -1,3 +1,9 @@
+librustyrig (1.2.0-1) unstable; urgency=medium
+
+  * Coordinate the v1.2.0 RustyRig split-source release.
+
+ -- Pripyat Automations <dangerousdevices@istabpeople.com>  Sat, 26 Dec 2026 09:00:00 +0000
+
 librustyrig (1.1.7) testing; urgency=medium
 
   * Provide host-local GStreamer ALWAYS/REQUEST audio pad-template discovery
