@@ -1,0 +1,49 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+#include <librustyrig/message.route.h>
+#include <assert.h>
+#include <glib.h>
+#include <string.h>
+int main(void) {
+   rr_audio_route_document_t *d=g_new0(rr_audio_route_document_t,1);
+   rr_audio_route_document_t *restored=g_new0(rr_audio_route_document_t,1);
+   assert(d && restored);
+   rr_audio_route_document_init(d);
+   rr_audio_route_addon_t source={.id="mesh.in",.plugin_id=RR_AUDIO_ROUTE_MESSAGE_TRUNK_IN_PLUGIN,
+      .state="12345678-1234-4234-9234-123456789abc|alpha",.x=100,.y=100};
+   rr_audio_route_addon_t sink={.id="mesh.out",.plugin_id=RR_AUDIO_ROUTE_MESSAGE_TRUNK_OUT_PLUGIN,
+      .state="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|beta",.x=300,.y=100};
+   assert(rr_audio_route_document_addon_put(d,&source));
+   assert(rr_audio_route_document_addon_put(d,&sink));
+   rr_audio_route_ic_link_t edge={.source="mesh.in",.source_pin="MESSAGE OUT",
+     .target="mesh.out",.target_pin="MESSAGE IN"};
+   char error[256]={0};
+   assert(rr_audio_route_document_ic_link_put(d,&edge,error,sizeof(error)));
+   rr_audio_graph_t *g=rr_audio_route_document_message_graph(d);
+   assert(g);
+   rr_audio_graph_snapshot_t *snap=g_new0(rr_audio_graph_snapshot_t,1);
+   assert(snap && rr_audio_graph_snapshot(g,snap));
+   assert(snap->node_count==2 && snap->typed_wire_count==1);
+   assert(snap->typed_wires[0].signal_type==RR_AG_SIGNAL_MESSAGE);
+   rr_audio_graph_free(g);
+   gchar *saved=rr_audio_route_document_format(d);
+   assert(saved);
+   assert(rr_audio_route_document_parse(saved,restored,error,sizeof(error)));
+   assert(restored->addon_count==2 && restored->ic_link_count==1);
+   rr_message_trunk_t out={0};
+   bool output=true;
+   assert(rr_audio_route_message_trunk_config(&restored->addons[1],&out,&output));
+   assert(!output && !out.active && !strcmp(out.endpoint,"beta"));
+   g=rr_audio_route_document_message_graph(restored);
+   assert(g && rr_audio_graph_snapshot(g,snap));
+   assert(snap->typed_wire_count==1);
+   rr_audio_graph_free(g);
+   sink.state[0]=0;
+   assert(!rr_audio_route_document_addon_put(d,&sink));
+   strcpy(sink.state,"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa|beta");
+   assert(!rr_audio_route_message_trunk_pin(&sink,"MESSAGE OUT",true,NULL,NULL));
+   rr_audio_route_ic_link_t backward={.source="mesh.out",.source_pin="MESSAGE IN",
+      .target="mesh.in",.target_pin="MESSAGE OUT"};
+   assert(!rr_audio_route_document_ic_link_put(d,&backward,error,sizeof(error)));
+   g_free(saved);g_free(snap);g_free(d);g_free(restored);
+   return 0;
+}
