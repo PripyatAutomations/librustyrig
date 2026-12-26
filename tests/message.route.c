@@ -37,6 +37,12 @@ int main(void) {
    char error[256]={0};
    assert(rr_audio_route_document_ic_link_put(d,&edge,error,sizeof(error)));
    assert(rr_audio_route_document_ic_link_put(d,&inbound,error,sizeof(error)));
+   /* A second identically configured but UNWIRED pair must not borrow the
+    * authorization of another block on this host. */
+   assert(rr_audio_route_message_block_ready(d,"mesh.in",true));
+   assert(rr_audio_route_message_block_ready(d,"mesh.out",false));
+   assert(!rr_audio_route_message_block_ready(d,"mesh.pair",true));
+   assert(!rr_audio_route_message_block_ready(d,"mesh.pair",false));
    /* A sink permits only one local producer, so test the pair in its own
     * independent document after the one-way source/sink round-trip. */
    assert(rr_audio_route_message_peer_ready(d,
@@ -91,6 +97,8 @@ int main(void) {
    assert(rr_audio_route_document_ic_link_put(duplex,&pair_out,error,sizeof(error)));
    assert(rr_audio_route_message_peer_ready(duplex,
       "12345678-1234-4234-9234-123456789abc","duplex",true));
+   assert(rr_audio_route_message_block_ready(duplex,"mesh.pair",true));
+   assert(rr_audio_route_message_block_ready(duplex,"mesh.pair",false));
    assert(rr_audio_route_message_peer_ready(duplex,
       "12345678-1234-4234-9234-123456789abc","duplex",false));
    rr_audio_graph_t *duplex_graph=rr_audio_route_document_message_graph(duplex);
