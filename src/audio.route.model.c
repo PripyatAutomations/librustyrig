@@ -1415,7 +1415,8 @@ static bool document_addon_valid(const rr_audio_route_addon_t *node) {
    if (!strcmp(node->plugin_id, RR_AUDIO_ROUTE_SWITCH_PLUGIN) &&
        !rr_audio_route_switch_config(node, NULL, NULL, NULL)) return false;
    if ((!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_IN_PLUGIN) ||
-        !strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_OUT_PLUGIN)) &&
+        !strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_OUT_PLUGIN) ||
+        !strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN)) &&
        !rr_audio_route_message_trunk_config(node,NULL,NULL)) return false;
    if ((!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_SOURCE_PLUGIN) ||
         !strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_SINK_PLUGIN)) &&
@@ -1670,7 +1671,8 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
       for(unsigned bi=0;bi<doc->addon_count;bi++) {
          const rr_audio_route_addon_t *dst=&doc->addons[bi];
          if(!strcmp(dst->id,link->target) &&
-            !strcmp(dst->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_OUT_PLUGIN))
+            (!strcmp(dst->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_OUT_PLUGIN) ||
+             !strcmp(dst->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN)))
             goto bad;
       }
    }
