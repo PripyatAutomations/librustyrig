@@ -29,6 +29,19 @@ int main(void) {
    check(RR_TCI_INT24,pcm24,sizeof(pcm24));
    check(RR_TCI_INT32,pcm32,sizeof(pcm32));
    check(RR_TCI_FLOAT32,floats,sizeof(floats));
+   rr_tci_stream_t pcm={.type=RR_TCI_RX_AUDIO_STREAM,
+      .sample_rate=48000,.format=RR_TCI_INT16,.codec=0,
+      .channels=1,.length=4,.payload_samples=4,
+      .payload=pcm16,.payload_size=sizeof(pcm16)};
+   float pcm_out[4]={0};
+   /* A 2-sample payload with scalar frame counts is valid. */
+   pcm.length=2;pcm.payload_samples=2;
+   assert(rr_tci_samples_to_float(&pcm,pcm_out,4)==2);
+   assert(pcm_out[0]<-0.99f && pcm_out[1]>0.99f);
+   pcm.channels=2; /* Stereo preserves both channels, no downmix. */
+   assert(rr_tci_samples_to_float(&pcm,pcm_out,4)==2);
+   pcm.channels=3;
+   assert(!rr_tci_samples_to_float(&pcm,pcm_out,4));
    float scratch[4]={0};
    uint8_t nanbuf[]={0,0,192,127,0,0,128,63};
    rr_tci_stream_t s={.type=RR_TCI_IQ_STREAM,.format=RR_TCI_FLOAT32,
