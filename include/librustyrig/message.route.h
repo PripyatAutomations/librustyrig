@@ -25,6 +25,13 @@ bool rr_audio_route_message_trunk_pin(const rr_audio_route_addon_t *node,
  * add-on cables. Pins linked to ICs stay in the document but are not
  * executable here until an IC MESSAGE runtime adapter is installed.
  * The caller owns the graph; no network callbacks are attached. */
+/* Return true only if a saved remote trunk is wired to an appropriate
+ * local MESSAGE source/sink on this host, is configured for exactly the
+ * authenticated opposite node and endpoint, and has no implied authority.
+ * Both hosts must separately stage, lock, and Apply their own documents. */
+bool rr_audio_route_message_peer_ready(const rr_audio_route_document_t *doc,
+      const char *authenticated_peer_uuid,const char *endpoint,
+      bool incoming);
 rr_audio_graph_t *rr_audio_route_document_message_graph(
                                       const rr_audio_route_document_t *doc);
 #endif
