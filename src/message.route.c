@@ -143,6 +143,23 @@ bool rr_audio_route_message_block_ready(const rr_audio_route_document_t *doc,
    }
    return false;
 }
+bool rr_audio_route_trunk_peer_ready(const rr_audio_route_document_t *doc,
+              const char *peer,const char *endpoint,bool incoming) {
+   if(!doc || !peer || !endpoint ||
+      !g_uuid_string_is_valid(peer) ||
+      doc->addon_count>RR_AUDIO_ROUTE_MAX_ADDONS)return false;
+   for(unsigned i=0;i<doc->addon_count;i++) {
+      const rr_audio_route_addon_t *node=&doc->addons[i];
+      rr_message_trunk_t t={0};
+      if(!rr_audio_route_message_trunk_config(node,&t,NULL) ||
+         g_ascii_strcasecmp(t.remote_node,peer) ||
+         strcmp(t.endpoint,endpoint))continue;
+      if(rr_audio_route_message_block_ready(doc,node->id,incoming) ||
+         rr_audio_route_remote_pcm_block_ready(doc,node->id,incoming))
+         return true;
+   }
+   return false;
+}
 bool rr_audio_route_message_peer_ready(const rr_audio_route_document_t *doc,
       const char *peer,const char *endpoint,bool incoming) {
    if(!doc || !peer || !endpoint ||
