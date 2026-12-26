@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* Deterministic two-rrserver graph/mesh boundary simulation. The real
- * authenticated link is separately integration-tested by rrserver. */
+/* Deterministic two-rrserver graph/mesh boundary simulation. This does NOT
+ * replace an authenticated multi-node integration test. */
 #include <librustyrig/message.trunk.h>
 #include <assert.h>
 #include <string.h>
