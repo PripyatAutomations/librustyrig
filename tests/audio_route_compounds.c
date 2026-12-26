@@ -178,6 +178,40 @@ static void generator_properties_test(void) {
    g_free(doc);
    g_free(decoded);
 }
+static void trunk_common_snapshot_test(void) {
+   rr_audio_route_document_t *doc=g_new0(rr_audio_route_document_t,1);
+   rr_audio_route_document_t *copy=g_new0(rr_audio_route_document_t,1);
+   assert(doc && copy);
+   rr_audio_route_document_init(doc);
+   unsigned i=0;
+   assert(rr_audio_route_trunk_add(doc,1,90.,80.,&i));
+   assert(rr_audio_route_trunk_select(doc,i,1,0));
+   assert(doc->trunks[i].switch_common_face==1u);
+   g_strlcpy(doc->trunks[i].switch_common_node,"soundcard:alsa:default",
+             sizeof(doc->trunks[i].switch_common_node));
+   doc->trunks[i].switch_common_pin=2u;
+   doc->trunks[i].switch_rate_hz=44100u;
+   g_strlcpy(doc->trunks[i].switch_cv_source,"cv.generator",
+             sizeof(doc->trunks[i].switch_cv_source));
+   doc->trunks[i].switch_cv_pin=3u;
+   doc->trunks[i].switch_cv_face=0u;
+   char *saved=rr_audio_route_document_format(doc);
+   assert(saved);
+   char reason[256]={0};
+   assert(rr_audio_route_document_parse(saved,copy,reason,sizeof(reason)));
+   const rr_audio_route_trunk_t *t=&copy->trunks[i];
+   assert(t->switch_mode==1u && t->switch_selected==0u);
+   assert(t->switch_common_face==1u && t->switch_common_pin==2u);
+   assert(!strcmp(t->switch_common_node,"soundcard:alsa:default"));
+   assert(t->switch_cv_face==0u && t->switch_cv_pin==3u);
+   assert(!strcmp(t->switch_cv_source,"cv.generator"));
+   assert(t->switch_rate_hz==44100u);
+   assert(rr_audio_route_trunk_select(copy,i,0,0));
+   assert(!copy->trunks[i].switch_common_node[0]);
+   assert(!copy->trunks[i].switch_cv_source[0]);
+   assert(!copy->trunks[i].switch_rate_hz);
+   g_free(saved);g_free(copy);g_free(doc);
+}
 static void trunk_switch_snapshot_test(void) {
    rr_audio_route_document_t *doc=g_new0(rr_audio_route_document_t,1);
    rr_audio_route_document_t *restored=g_new0(rr_audio_route_document_t,1);
@@ -253,6 +287,7 @@ static void trunk_switch_snapshot_test(void) {
 int main(void) {
    provisioned_rig_transport_test();
    trunk_switch_snapshot_test();
+   trunk_common_snapshot_test();
    generator_properties_test();
    /* Built-in typed codec pages use the same launch strings as headless
     * fwdsp. Definitions must stay named exactly as [pipelines] keys. */
