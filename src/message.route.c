@@ -44,6 +44,19 @@ bool rr_audio_route_message_trunk_pin(const rr_audio_route_addon_t *node,
    if(rate)*rate=0;
    return true;
 }
+bool rr_audio_route_message_local_pin(const rr_audio_route_addon_t *node,
+                                      const char *pin,bool output,
+                                      uint32_t *signal,uint32_t *rate) {
+   if(!node || !pin || !memchr(node->state,0,sizeof(node->state)) ||
+      *node->state)return false;
+   bool source=!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_SOURCE_PLUGIN);
+   bool sink=!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_SINK_PLUGIN);
+   if((!source && !sink) || output!=source ||
+      strcmp(pin,source?"MESSAGE OUT":"MESSAGE IN"))return false;
+   if(signal)*signal=RR_AG_SIGNAL_MESSAGE;
+   if(rate)*rate=0;
+   return true;
+}
 static const rr_audio_route_addon_t *addon(const rr_audio_route_document_t *doc,
                                            const char *id) {
    for(unsigned i=0;i<doc->addon_count;i++)
@@ -60,20 +73,35 @@ rr_audio_graph_t *rr_audio_route_document_message_graph(
       const rr_audio_route_addon_t *node=&doc->addons[i];
       rr_message_trunk_t binding={0};
       bool output=false;
-      if(!kind(node,NULL))continue;
-      if(!rr_audio_route_message_trunk_config(node,&binding,&output) ||
-         !rr_message_graph_add_block(graph,node->id,
-            output?RR_MSG_REMOTE_TRUNK_IN:RR_MSG_REMOTE_TRUNK_OUT))
-         goto fail;
+      if(kind(node,NULL)) {
+         if(!rr_audio_route_message_trunk_config(node,&binding,&output) ||
+            !rr_message_graph_add_block(graph,node->id,
+               output?RR_MSG_REMOTE_TRUNK_IN:RR_MSG_REMOTE_TRUNK_OUT))
+            goto fail;
+      } else if(!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_SOURCE_PLUGIN) ||
+                !strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_SINK_PLUGIN)) {
+         output=!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_SOURCE_PLUGIN);
+         if(!rr_audio_route_message_local_pin(node,
+              output?"MESSAGE OUT":"MESSAGE IN",output,NULL,NULL) ||
+            !rr_audio_graph_add_node(graph,node->id,
+              output?RR_AG_SOURCE:RR_AG_SINK) ||
+            !rr_audio_graph_port_register_named(graph,node->id,
+              RR_MSG_PORT_MESSAGE,RR_AG_SIGNAL_MESSAGE,output,0,FALSE,
+              output?"MESSAGE OUT":"MESSAGE IN"))
+            goto fail;
+      }
    }
    for(unsigned i=0;i<doc->ic_link_count;i++) {
       const rr_audio_route_ic_link_t *link=&doc->ic_links[i];
       const rr_audio_route_addon_t *a=addon(doc,link->source);
       const rr_audio_route_addon_t *b=addon(doc,link->target);
-      if(!a || !b || !kind(a,NULL) || !kind(b,NULL))continue;
-      if(!rr_audio_route_message_trunk_pin(a,link->source_pin,true,NULL,NULL) ||
-         !rr_audio_route_message_trunk_pin(b,link->target_pin,false,NULL,NULL) ||
-         !rr_audio_graph_port_connect(graph,link->source,RR_MSG_PORT_MESSAGE,
+      if(!a || !b)continue;
+      bool from=rr_audio_route_message_trunk_pin(a,link->source_pin,true,NULL,NULL) ||
+                rr_audio_route_message_local_pin(a,link->source_pin,true,NULL,NULL);
+      bool to=rr_audio_route_message_trunk_pin(b,link->target_pin,false,NULL,NULL) ||
+              rr_audio_route_message_local_pin(b,link->target_pin,false,NULL,NULL);
+      if(!from || !to)continue; /* non-MESSAGE IC paths are owned elsewhere */
+      if(!rr_audio_graph_port_connect(graph,link->source,RR_MSG_PORT_MESSAGE,
                                 link->target,RR_MSG_PORT_MESSAGE,NULL))
          goto fail;
    }
