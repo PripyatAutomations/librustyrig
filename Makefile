@@ -163,8 +163,17 @@ test-tci-iq: $(LIB)
 		-lm -o build/test-tci-iq
 	./build/test-tci-iq
 
+# Catch stale/partial build manifests before users hit undefined MESSAGE
+# routing symbols while linking the complete shared graph.
+.PHONY: check-message-linkage
+check-message-linkage: $(LIB)
+	@for symbol in rr_audio_route_message_trunk_config rr_audio_route_message_trunk_pin rr_audio_route_document_message_graph; do \
+		nm -D --defined-only "$(LIB)" | grep -Eq "[[:space:]]$symbol$" || \
+		  { echo "Missing exported MESSAGE symbol: $symbol (rebuild librustyrig)" >&2; exit 1; }; \
+	done
+
 .PHONY: test-message-route
-test-message-route: $(LIB)
+test-message-route: check-message-linkage
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Wall -Wextra -Werror -Iinclude $(GRAPH_CFLAGS) \
 		tests/message.route.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) \
