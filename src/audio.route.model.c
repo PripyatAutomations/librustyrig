@@ -2120,7 +2120,9 @@ bool rr_audio_route_trunk_select(rr_audio_route_document_t *doc,
       return false;
    }
    rr_audio_route_trunk_t *t = &doc->trunks[index];
-   if (mode && t->compound_page) {
+   /* A selection always addresses an existing, stable circuit. 0 is Off.
+    * Preserve ordinary trunk behavior for mode 0. */
+   if (mode && (t->compound_page || selected > t->circuits)) {
       return false;
    }
    t->switch_mode = mode;
@@ -3046,7 +3048,8 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
           t->face_control_count>RR_AUDIO_ROUTE_COMPOUND_MAX_CONTROLS ||
           (!t->compound_page && t->face_control_count) ||
            t->switch_mode > 2u || (t->switch_mode && t->compound_page) ||
-           t->switch_selected > RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS) {
+           (t->switch_selected > RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS ||
+            (t->switch_mode && t->switch_selected > t->circuits))) {
          g_key_file_unref(kf);
          return NULL;
       }
@@ -4468,7 +4471,8 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
              t->face_control_count>RR_AUDIO_ROUTE_COMPOUND_MAX_CONTROLS ||
              (!t->compound_page && t->face_control_count) ||
            t->switch_mode > 2u || (t->switch_mode && t->compound_page) ||
-           t->switch_selected > RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS) {
+           (t->switch_selected > RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS ||
+            (t->switch_mode && t->switch_selected > t->circuits))) {
             if (error && error_size)
                g_snprintf(error, error_size, "Invalid PCM graph (trunk %u: invalid id, label or page)", i);
             ok = false;
