@@ -13,12 +13,14 @@ static bool token(const char *s,size_t min,size_t max) {
    return true;
 }
 static bool valid(const rr_rpc_message_t *m) {
-   if(!m || !g_uuid_string_is_valid(m->correlation) ||
+   if(!m || !memchr(m->correlation,0,sizeof(m->correlation)) ||
+      !memchr(m->method,0,sizeof(m->method)) ||
+      !g_uuid_string_is_valid(m->correlation) ||
       !m->expires_utc_ms || !token(m->method,1,RR_RPC_MAX_METHOD) ||
       (m->reply && strcmp(m->method,"ok") && strcmp(m->method,"error")))
       return false;
-   size_t len=strnlen(m->body,sizeof(m->body));
-   return len<sizeof(m->body) && g_utf8_validate(m->body,len,NULL);
+   const char *end=memchr(m->body,0,sizeof(m->body));
+   return end && g_utf8_validate(m->body,(gssize)(end-m->body),NULL);
 }
 bool rr_rpc_message_encode(const rr_rpc_message_t *m,
                            char out[RR_RPC_MAX_WIRE+1u]) {
