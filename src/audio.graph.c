@@ -420,6 +420,12 @@ bool rr_audio_graph_port_disconnect(rr_audio_graph_t *g, guint64 wire_id) {
 }
 /* A host chooses its scheduler and validates each sink; a connection by
  * itself cannot authorize PTT, GPIO, filesystem or network operations. */
+/* Bound synchronous MESSAGE fan-out recursion. RPC request/reply wiring
+ * intentionally permits opposite directions, but a callback must not
+ * recursively flood the control thread on a malformed feedback graph.
+ * Network adapters MUST still enforce remote correlation/TTL separately. */
+static GPrivate rr_ag_message_depth=G_PRIVATE_INIT(NULL);
+#define RR_AG_MESSAGE_MAX_DISPATCH_DEPTH 16u
 gsize rr_audio_graph_port_emit(const rr_audio_graph_t *g,
                               const char *source, guint32 source_socket,
                               guint32 signal_type, const void *payload,
@@ -439,6 +445,12 @@ gsize rr_audio_graph_port_emit(const rr_audio_graph_t *g,
       &g_array_index(g->typed_ports, rr_ag_view_port_t, (guint)p);
    if (!port->output || port->signal_type != signal_type)
       return 0;
+   guint depth=0;
+   if(signal_type==RR_AG_SIGNAL_MESSAGE) {
+      depth=GPOINTER_TO_UINT(g_private_get(&rr_ag_message_depth));
+      if(depth>=RR_AG_MESSAGE_MAX_DISPATCH_DEPTH)return 0;
+      g_private_set(&rr_ag_message_depth,GUINT_TO_POINTER(depth+1u));
+   }
    gsize delivered = 0;
    for (guint i = 0; i < g->typed_wires->len; i++) {
       const rr_ag_view_typed_wire_t *wire =
@@ -453,6 +465,8 @@ gsize rr_audio_graph_port_emit(const rr_audio_graph_t *g,
          break;
       delivered++;
    }
+   if(signal_type==RR_AG_SIGNAL_MESSAGE)
+      g_private_set(&rr_ag_message_depth,GUINT_TO_POINTER(depth));
    return delivered;
 }
 
