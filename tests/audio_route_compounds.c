@@ -210,6 +210,25 @@ static void trunk_switch_snapshot_test(void) {
       assert(rr_audio_route_trunk_circuit_active(&restored->trunks[index],i));
    assert(!rr_audio_route_trunk_select(restored,index,1,4));
    assert(!rr_audio_route_trunk_select(restored,index,2,4));
+   /* A real PCM route (RR_SIGNAL_PCM=3) passes only through the
+    * selected circuit; unrelated cables and ordinary trunks pass. */
+   for(unsigned k=0;k<3;k++) {
+      rr_audio_route_trunk_circuit_t *c=&restored->trunks[index].channel[k];
+      c->type=3u;
+      g_snprintf(c->source,sizeof(c->source),"src.%u",k);
+      strcpy(c->destination,"sink.pcm");
+      c->source_pin=k;
+      c->destination_pin=0u;
+   }
+   assert(rr_audio_route_trunk_select(restored,index,1,2));
+   assert(!rr_audio_route_trunk_pcm_link_active(restored,"src.0",0,"sink.pcm",0));
+   assert(rr_audio_route_trunk_pcm_link_active(restored,"src.1",1,"sink.pcm",0));
+   assert(!rr_audio_route_trunk_pcm_link_active(restored,"src.2",2,"sink.pcm",0));
+   assert(rr_audio_route_trunk_pcm_link_active(restored,"unrelated",0,"sink.pcm",0));
+   assert(rr_audio_route_trunk_select(restored,index,1,0));
+   assert(!rr_audio_route_trunk_pcm_link_active(restored,"src.1",1,"sink.pcm",0));
+   assert(rr_audio_route_trunk_select(restored,index,0,0));
+   assert(rr_audio_route_trunk_pcm_link_active(restored,"src.1",1,"sink.pcm",0));
    assert(rr_audio_route_trunk_select(restored,index,1,1));
    assert(rr_audio_route_trunk_circuit_active(&restored->trunks[index],0));
    assert(!rr_audio_route_trunk_circuit_active(&restored->trunks[index],1));
