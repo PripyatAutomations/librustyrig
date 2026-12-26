@@ -213,6 +213,12 @@ typedef struct {
     * 2=one input to N outputs. 0 selection means Off.
     * A/B page ownership and stable channel identities never change. */
    unsigned switch_mode, switch_selected;
+   /* One shared CV owner: either face may expose SELECT, but only one
+    * source may drive it. Empty source leaves dropdown/scripts in control.
+    * PCM rate is pinned by the first known connected PCM endpoint. */
+   char switch_cv_source[128];
+   unsigned switch_cv_pin, switch_cv_face;
+   unsigned switch_rate_hz;
    unsigned compound_page;  /* 0=ordinary trunk, else B-side child page ID */
    unsigned compound_shape; /* outer A-side silhouette, 0..11 */
    unsigned face_control_count;
