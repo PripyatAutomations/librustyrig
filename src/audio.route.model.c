@@ -1321,6 +1321,81 @@ bool rr_audio_route_tone_valid(const rr_audio_route_tone_t *tone) {
           rr_audio_tone_detector_config_valid(44100, tone->frequency_hz, tone->tolerance_hz, tone->threshold_dbfs, tone->purity) &&
           rr_audio_tone_detector_config_valid(48000, tone->frequency_hz, tone->tolerance_hz, tone->threshold_dbfs, tone->purity);
 }
+/* Native switch slots are stable graph identities. A selection changes which
+ * existing cable receives PCM; it never creates or removes a cable. */
+bool rr_audio_route_switch_config(const rr_audio_route_addon_t *node,
+                                  char *direction, unsigned *rate,
+                                  unsigned *selected) {
+   if (!node || strcmp(node->plugin_id, RR_AUDIO_ROUTE_SWITCH_PLUGIN)) {
+      return false;
+   }
+   char d = 0, tail = 0;
+   unsigned r = 0, slot = 0;
+   if (sscanf(node->state, "%c:%u:%u%c", &d, &r, &slot, &tail) != 3 ||
+       (d != 'I' && d != 'O') ||
+       (r != 16000 && r != 44100 && r != 48000) ||
+       slot > RR_AUDIO_ROUTE_SWITCH_CHANNELS) {
+      return false;
+   }
+   if (direction) *direction = d;
+   if (rate) *rate = r;
+   if (selected) *selected = slot;
+   return true;
+}
+bool rr_audio_route_switch_select(rr_audio_route_addon_t *node,
+                                  unsigned selected) {
+   char direction = 0;
+   unsigned rate = 0;
+   if (!rr_audio_route_switch_config(node, &direction, &rate, NULL) ||
+       selected > RR_AUDIO_ROUTE_SWITCH_CHANNELS) {
+      return false;
+   }
+   g_snprintf(node->state, sizeof(node->state), "%c:%u:%u",
+              direction, rate, selected);
+   return true;
+}
+bool rr_audio_route_switch_pin(const rr_audio_route_addon_t *node,
+                               const char *pin, bool output,
+                               unsigned *rate, bool *control) {
+   char direction = 0;
+   unsigned hz = 0;
+   if (!pin || !rr_audio_route_switch_config(node, &direction, &hz, NULL)) {
+      return false;
+   }
+   bool cv = !output && !strcmp(pin, "SELECT");
+   bool pcm = false;
+   if (direction == 'O') {
+      if (!output) {
+         pcm = !strcmp(pin, "IN");
+      } else {
+         unsigned number = 0;
+         char extra = 0;
+         pcm = sscanf(pin, "OUT%u%c", &number, &extra) == 1 &&
+               number >= 1 && number <= RR_AUDIO_ROUTE_SWITCH_CHANNELS;
+      }
+   } else if (output) {
+      pcm = !strcmp(pin, "OUT");
+   } else {
+      unsigned number = 0;
+      char extra = 0;
+      pcm = sscanf(pin, "IN%u%c", &number, &extra) == 1 &&
+            number >= 1 && number <= RR_AUDIO_ROUTE_SWITCH_CHANNELS;
+   }
+   if (!pcm && !cv) return false;
+   if (rate) *rate = cv ? 0 : hz;
+   if (control) *control = cv;
+   return true;
+}
+static const rr_audio_route_addon_t *document_switch(
+   const rr_audio_route_document_t *doc, const char *id) {
+   for (unsigned i = 0; doc && id && i < doc->addon_count; i++) {
+      if (!strcmp(doc->addons[i].id, id) &&
+          rr_audio_route_switch_config(&doc->addons[i], NULL, NULL, NULL)) {
+         return &doc->addons[i];
+      }
+   }
+   return NULL;
+}
 /* Unknown add-on types may be stored, but never gain execution authority
  * from a snapshot. Validation is deliberately independent of loaded modules. */
 static bool document_addon_valid(const rr_audio_route_addon_t *node) {
@@ -1330,6 +1405,8 @@ static bool document_addon_valid(const rr_audio_route_addon_t *node) {
        !memchr(node->state, 0, sizeof(node->state)) ||
        !isfinite(node->x) || !isfinite(node->y) ||
        !g_utf8_validate(node->state,-1,NULL)) return false;
+   if (!strcmp(node->plugin_id, RR_AUDIO_ROUTE_SWITCH_PLUGIN) &&
+       !rr_audio_route_switch_config(node, NULL, NULL, NULL)) return false;
    bool segment_start=true;
    for (const unsigned char *p=(const unsigned char *)node->id; *p; p++) {
       if(*p=='.') {
