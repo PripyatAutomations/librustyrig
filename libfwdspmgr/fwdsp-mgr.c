@@ -120,6 +120,15 @@ void fwdsp_set_named_encoded_output_callback(fwdsp_named_encoded_output_cb callb
    named_encoded_output = callback;
    named_encoded_user = user;
 }
+bool fwdsp_codec_set_encoded_callback(const char codec[5],
+      const char *identity,fwdsp_named_encoded_output_cb callback,void *user) {
+   if(!codec || strlen(codec)!=4u || !identity || !*identity)return false;
+   struct fwdsp_subproc *sp=fwdsp_find_channel_instance(codec,true,identity);
+   if(!sp || !sp->local_lifetime)return false;
+   sp->encoded_output=callback;
+   sp->encoded_output_data=callback?user:NULL;
+   return true;
+}
 void fwdsp_set_encoded_output_callback(fwdsp_encoded_output_cb callback, void *user_data) {
    client_encoded_output = callback;
    client_encoded_user = user_data;
@@ -562,8 +571,11 @@ static void fwdsp_replay_named_tx_headers(struct fwdsp_subproc *sp,
              sp->channel_uuid,codec,pos,sp->stream_headers_len);
          return;
       }
-      named_encoded_output(sp->channel_uuid,codec,sp->stream_headers+pos,
-                           length,true,named_encoded_user);
+      fwdsp_named_encoded_output_cb cb=sp->encoded_output?
+         sp->encoded_output:named_encoded_output;
+      void *ctx=sp->encoded_output?sp->encoded_output_data:named_encoded_user;
+      if(cb)cb(sp->channel_uuid,codec,sp->stream_headers+pos,
+               length,true,ctx);
       pos+=length;
       bytes+=length;
       count++;
@@ -823,7 +835,11 @@ static void fwdsp_parse_read(struct fwdsp_io_conn *ctx) {
                char codec[5] = {0};
                memcpy(codec, ctx->sp->pl_id, 4);
                if (ctx->sp->local_lifetime && ctx->sp->channel_uuid[0]) {
-                  if (named_encoded_output) {
+                  fwdsp_named_encoded_output_cb named_cb=
+                     ctx->sp->encoded_output?ctx->sp->encoded_output:named_encoded_output;
+                  void *named_context=ctx->sp->encoded_output?
+                     ctx->sp->encoded_output_data:named_encoded_user;
+                  if (named_cb) {
                      /* A warm encoder can retain Ogg/FLAC setup state while
                       * the media stream changes. Replay only for this
                       * channel, before any fresh encoded payload. */
@@ -846,7 +862,7 @@ static void fwdsp_parse_read(struct fwdsp_io_conn *ctx) {
                                ctx->sp->channel_uuid,codec,
                                (long)ctx->sp->process.pid);
                      }
-                     named_encoded_output(ctx->sp->channel_uuid, codec, ctx->recv->data + FWDSP_FRAME_HEADER_SIZE, frame_len, is_header, named_encoded_user);
+                     named_cb(ctx->sp->channel_uuid, codec, ctx->recv->data + FWDSP_FRAME_HEADER_SIZE, frame_len, is_header, named_context);
                   }
                } else if (client_encoded_output) {
                   client_encoded_output(codec, ctx->recv->data + FWDSP_FRAME_HEADER_SIZE, frame_len, is_header, client_encoded_user);
