@@ -85,6 +85,11 @@ bool rr_audio_route_message_trunk_pin(const rr_audio_route_addon_t *node,
  * Both hosts must separately stage, lock, and Apply their own documents. */
 /* Check the ACTUAL saved block and its own local MESSAGE cable.
  * Prevent another block with the same peer+endpoint from authorizing it. */
+/* A Remote Trunk Pair can be audio-only. Check the *actual* saved
+ * PCM L/R cable for this block (not a same-peer sibling). Input is the
+ * outbound media direction; output is the inbound media direction. */
+bool rr_audio_route_remote_pcm_block_ready(
+      const rr_audio_route_document_t *doc,const char *block_id,bool incoming);
 bool rr_audio_route_message_block_ready(const rr_audio_route_document_t *doc,
      const char *block_id,bool incoming);
 bool rr_audio_route_message_peer_ready(const rr_audio_route_document_t *doc,
