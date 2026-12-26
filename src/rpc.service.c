@@ -62,7 +62,8 @@ bool rr_rpc_service_dispatch(rr_rpc_service_registry_t *r,
       char data[RR_RPC_MAX_WIRE+1u]={0};
       success=e->handler(origin,request->method,request->body,
                          data,sizeof(data),e->user);
-      if(success && g_utf8_validate(data,-1,NULL)) {
+      if(success && memchr(data,0,sizeof(data)) &&
+         g_utf8_validate(data,-1,NULL)) {
          g_strlcpy(reply->body,data,sizeof(reply->body));
       } else success=false;
    }
