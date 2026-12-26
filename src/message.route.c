@@ -12,6 +12,10 @@ static bool kind(const rr_audio_route_addon_t *node,bool *output) {
       if(output)*output=false;
       return true;
    }
+   if(!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN)) {
+      if(output)*output=true; /* Both lanes; the pin determines direction. */
+      return true;
+   }
    return false;
 }
 bool rr_audio_route_message_trunk_config(const rr_audio_route_addon_t *node,
@@ -29,6 +33,7 @@ bool rr_audio_route_message_trunk_config(const rr_audio_route_addon_t *node,
    rr_message_trunk_t binding={0};
    if(!rr_message_trunk_configure(&binding,node->id,peer,sep+1))
       return false;
+   binding.paired=!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN);
    if(out)*out=binding;
    if(output)*output=source;
    return true;
@@ -37,8 +42,9 @@ bool rr_audio_route_message_trunk_pin(const rr_audio_route_addon_t *node,
                                       const char *pin,bool output,
                                       uint32_t *signal,uint32_t *rate) {
    bool source=false;
-   if(!pin || !rr_audio_route_message_trunk_config(node,NULL,&source) ||
-      output!=source ||
+   rr_message_trunk_t binding={0};
+   if(!pin || !rr_audio_route_message_trunk_config(node,&binding,&source) ||
+      (!binding.paired && output!=source) ||
       strcmp(pin,output?"MESSAGE OUT":"MESSAGE IN"))return false;
    if(signal)*signal=RR_AG_SIGNAL_MESSAGE;
    if(rate)*rate=0;
@@ -107,6 +113,7 @@ rr_audio_graph_t *rr_audio_route_document_message_graph(
       if(kind(node,NULL)) {
          if(!rr_audio_route_message_trunk_config(node,&binding,&output) ||
             !rr_message_graph_add_block(graph,node->id,
+               binding.paired?RR_MSG_REMOTE_TRUNK_PAIR:
                output?RR_MSG_REMOTE_TRUNK_IN:RR_MSG_REMOTE_TRUNK_OUT))
             goto fail;
       } else if(!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_SOURCE_PLUGIN) ||
@@ -132,7 +139,11 @@ rr_audio_graph_t *rr_audio_route_document_message_graph(
       bool to=rr_audio_route_message_trunk_pin(b,link->target_pin,false,NULL,NULL) ||
               rr_audio_route_message_local_pin(b,link->target_pin,false,NULL,NULL);
       if(!from || !to)continue; /* non-MESSAGE IC paths are owned elsewhere */
-      if(!rr_audio_graph_port_connect(graph,link->source,RR_MSG_PORT_MESSAGE,
+      const rr_audio_route_addon_t *src=addon(doc,link->source);
+      const guint32 from_pin=src &&
+          !strcmp(src->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN)?
+          RR_MSG_PORT_PAIR_OUT:RR_MSG_PORT_MESSAGE;
+      if(!rr_audio_graph_port_connect(graph,link->source,from_pin,
                                 link->target,RR_MSG_PORT_MESSAGE,NULL))
          goto fail;
    }
