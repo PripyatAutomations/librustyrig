@@ -32,6 +32,30 @@ int main(void) {
    assert(rr_tci_stream_header(&s,packet));
    assert(rr_tci_stream_parse(packet,RR_TCI_HEADER_SIZE,&decoded));
    assert(decoded.type==RR_TCI_TX_CHRONO && decoded.payload_samples==0);
+   /* Packet framing is independent of graph authority and PTT. */
+   const float mono_pcm[]={-1.f,0.f,1.f};
+   uint8_t tx[RR_TCI_HEADER_SIZE+12]={0};
+   size_t tx_size=rr_tci_tx_audio_packet(2,48000,1,mono_pcm,3,
+                                       tx,sizeof(tx));
+   assert(tx_size==RR_TCI_HEADER_SIZE+6);
+   assert(rr_tci_stream_parse(tx,tx_size,&decoded));
+   assert(decoded.type==RR_TCI_TX_AUDIO_STREAM &&
+          decoded.receiver==2 && decoded.sample_rate==48000 &&
+          decoded.channels==1 && decoded.payload_samples==3);
+   assert(tx[RR_TCI_HEADER_SIZE]==1 && tx[RR_TCI_HEADER_SIZE+1]==128);
+   assert(tx[RR_TCI_HEADER_SIZE+2]==0 &&
+          tx[RR_TCI_HEADER_SIZE+3]==0);
+   assert(tx[RR_TCI_HEADER_SIZE+4]==255 &&
+          tx[RR_TCI_HEADER_SIZE+5]==127);
+   assert(!rr_tci_tx_audio_packet(2,44100,1,mono_pcm,3,tx,sizeof(tx)));
+   assert(!rr_tci_tx_audio_packet(8,48000,1,mono_pcm,3,tx,sizeof(tx)));
+   assert(!rr_tci_tx_audio_packet(2,48000,1,mono_pcm,3,tx,64));
+   const float stereo_pcm[]={-1.f,1.f};
+   tx_size=rr_tci_tx_audio_packet(0,48000,2,stereo_pcm,1,
+                                  tx,sizeof(tx));
+   assert(tx_size==RR_TCI_HEADER_SIZE+4 &&
+          rr_tci_stream_parse(tx,tx_size,&decoded));
+   assert(decoded.channels==2 && decoded.length==2);
    puts("TCI protocol codec OK");
    return 0;
 }
