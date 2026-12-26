@@ -132,9 +132,9 @@ test-graph-rename: $(LIB)
 .PHONY: test-tci
 test-tci:
 	@mkdir -p build
-	$(CC) $(CPPFLAGS) $(CFLAGS) -D_GNU_SOURCE -std=gnu11 -Wall -Wextra -Werror -Iinclude src/tci.c tests/tci.c -o build/test-tci
+	$(CC) $(CPPFLAGS) $(CFLAGS) -D_GNU_SOURCE -std=gnu11 -Wall -Wextra -Werror -Iinclude src/tci.c tests/tci.c -lm -o build/test-tci
 	./build/test-tci
-	$(CC) $(CPPFLAGS) $(CFLAGS) -D_GNU_SOURCE -std=gnu11 -Wall -Wextra -Werror -Iinclude src/tci.c src/tci.session.c tests/tci.session.c -o build/test-tci-session
+	$(CC) $(CPPFLAGS) $(CFLAGS) -D_GNU_SOURCE -std=gnu11 -Wall -Wextra -Werror -Iinclude src/tci.c src/tci.session.c tests/tci.session.c -lm -o build/test-tci-session
 	./build/test-tci-session
 	$(CC) $(CPPFLAGS) $(CFLAGS) -D_GNU_SOURCE -std=gnu11 -Wall -Wextra -Werror -Iinclude tests/tci.role.c -o build/test-tci-role
 	./build/test-tci-role
