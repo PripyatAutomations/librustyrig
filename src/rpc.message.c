@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include <librustyrig/rpc.message.h>
 #include <glib.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 static bool token(const char *s,size_t min,size_t max) {
@@ -52,8 +53,9 @@ bool rr_rpc_message_decode(const char *input,size_t len,rr_rpc_message_t *m) {
    for(size_t i=0;i<sizes[1];i++)
       if(!g_ascii_isdigit(timestamp[i]))return false;
    char *tail=NULL;
+   errno=0;
    temp.expires_utc_ms=g_ascii_strtoull(timestamp,&tail,10);
-   if(!tail || *tail || !temp.expires_utc_ms)return false;
+   if(errno==ERANGE || !tail || *tail || !temp.expires_utc_ms)return false;
    memcpy(temp.method,parts[2],sizes[2]);
    size_t body_len=(size_t)(end-p);
    if(body_len>=sizeof(temp.body))return false;
