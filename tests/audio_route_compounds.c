@@ -222,7 +222,7 @@ static void trunk_switch_snapshot_test(void) {
    assert(index==0 && !doc->trunks[index].switch_mode);
    doc->trunks[index].circuits=3;
    for(unsigned i=0;i<3;i++) {
-      doc->trunks[index].channel[i].type=1;
+      doc->trunks[index].channel[i].type=3; /* PCM selector circuits */
       doc->trunks[index].channel[i].direction=1;
    }
    assert(rr_audio_route_trunk_select(doc,index,2,3));
