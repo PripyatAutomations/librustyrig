@@ -435,6 +435,12 @@ bool rr_audio_route_trunk_select_cv(rr_audio_route_document_t *doc,
                                    unsigned index, double volts);
 bool rr_audio_route_trunk_circuit_active(const rr_audio_route_trunk_t *trunk,
                                          unsigned circuit);
+/* Evaluate a resolved, saved PCM terminal-to-terminal cable. Ordinary
+ * trunks are transparent; selector circuits gate their matching route.
+ * An unrelated direct graph cable is not affected. */
+bool rr_audio_route_trunk_pcm_link_active(const rr_audio_route_document_t *doc,
+   const char *source, unsigned source_pin,
+   const char *destination, unsigned destination_pin);
 bool rr_audio_route_compound_page(rr_audio_route_document_t *doc,
    unsigned parent_page, const char *name,
    const char *const *block_ids, size_t block_count,
