@@ -34,4 +34,11 @@ bool rr_tci_command_parse(const char *text,size_t size,rr_tci_command_t *out);
 size_t rr_tci_command_format(const rr_tci_command_t *cmd,char *out,size_t cap);
 bool rr_tci_stream_parse(const void *data,size_t size,rr_tci_stream_t *out);
 bool rr_tci_stream_header(const rr_tci_stream_t *in,uint8_t header[RR_TCI_HEADER_SIZE]);
+/* Serialize one graph-provided interleaved F32 PCM batch as TCI TX audio.
+ * The rig worker must independently verify authorization, PTT, and a
+ * connected TX graph cable before invoking this pure format converter.
+ * Returns packet bytes (header + little-endian S16 payload), or 0. */
+size_t rr_tci_tx_audio_packet(unsigned receiver,unsigned sample_rate,
+                             unsigned channels,const float *samples,
+                             size_t frames,uint8_t *packet,size_t capacity);
 #endif
