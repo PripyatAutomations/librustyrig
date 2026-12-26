@@ -44,6 +44,17 @@ bool rr_remote_audio_profile_set_trunk(
 /* Payload bitrate only: 16-bit linear samples, excluding IP/TLS/WS and
  * codec/header overhead; both streams must be counted independently. */
 unsigned rr_remote_audio_pcm_kbps(const rr_remote_audio_profile_t *profile);
+/* Exact codec mapping to installed fwdsp pipeline IDs. A NULL result
+ * means PCM passthrough (or audio OFF), requiring no codec worker.
+ * These are pipeline IDs, not a capability grant or running session. */
+const char *rr_remote_audio_fwdsp_codec_id(
+                 const rr_remote_audio_profile_t *profile);
+/* Both sites must agree before any implicit worker/media session can start;
+ * there is never an unannounced resampling or codec fallback. */
+bool rr_remote_audio_profiles_compatible(
+                 const rr_remote_audio_profile_t *local,
+                 const rr_remote_audio_profile_t *remote);
+
 bool rr_audio_route_message_trunk_config(const rr_audio_route_addon_t *node,
                                          rr_message_trunk_t *out,
                                          bool *output);
