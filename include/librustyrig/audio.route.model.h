@@ -209,6 +209,10 @@ typedef struct {
    double x[2], y[2];
    unsigned circuits;
    rr_audio_route_trunk_circuit_t channel[RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS];
+   /* 0=ordinary paired trunk, 1=N inputs to one output,
+    * 2=one input to N outputs. 0 selection means Off.
+    * A/B page ownership and stable channel identities never change. */
+   unsigned switch_mode, switch_selected;
    unsigned compound_page;  /* 0=ordinary trunk, else B-side child page ID */
    unsigned compound_shape; /* outer A-side silhouette, 0..11 */
    unsigned face_control_count;
@@ -421,6 +425,12 @@ bool rr_audio_route_trunk_move(rr_audio_route_document_t *doc, unsigned index, u
 bool rr_audio_route_trunk_remove(rr_audio_route_document_t *doc, unsigned index);
 /* Pair-wide description; edits are graph metadata and never change PCM flow. */
 bool rr_audio_route_trunk_set_label(rr_audio_route_document_t *doc, unsigned index, const char *label);
+/* Switches reuse the trunk's serialized circuits; changing selection never
+ * mutates an existing connection, end ownership or pin identity. */
+bool rr_audio_route_trunk_select(rr_audio_route_document_t *doc, unsigned index,
+                                  unsigned mode, unsigned selected);
+bool rr_audio_route_trunk_circuit_active(const rr_audio_route_trunk_t *trunk,
+                                         unsigned circuit);
 bool rr_audio_route_compound_page(rr_audio_route_document_t *doc,
    unsigned parent_page, const char *name,
    const char *const *block_ids, size_t block_count,
