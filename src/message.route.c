@@ -25,15 +25,28 @@ bool rr_audio_route_message_trunk_config(const rr_audio_route_addon_t *node,
       !memchr(node->id,0,sizeof(node->id)) || !*node->id)
       return false;
    const char *sep=strchr(node->state,'|');
-   if(!sep || strchr(sep+1,'|') || (size_t)(sep-node->state)!=36u)
+   if(!sep || (size_t)(sep-node->state)!=36u)return false;
+   const char *audio=strchr(sep+1,'|');
+   const bool paired=!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN);
+   if((audio && !paired) || (audio && strchr(audio+1,'|')))
       return false;
-   char peer[37];
+   char peer[37],endpoint[65];
+   const size_t endpoint_length=audio?(size_t)(audio-sep-1):
+                                    strlen(sep+1);
+   if(!endpoint_length || endpoint_length>=sizeof(endpoint))return false;
    memcpy(peer,node->state,36);
    peer[36]=0;
+   memcpy(endpoint,sep+1,endpoint_length);
+   endpoint[endpoint_length]=0;
    rr_message_trunk_t binding={0};
-   if(!rr_message_trunk_configure(&binding,node->id,peer,sep+1))
+   if(!rr_message_trunk_configure(&binding,node->id,peer,endpoint))
       return false;
-   binding.paired=!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN);
+   if(paired) {
+      rr_remote_audio_profile_t profile={0};
+      if(!rr_remote_audio_profile_from_trunk(node,&profile))
+         return false;
+   }
+   binding.paired=paired;
    if(out)*out=binding;
    if(output)*output=source;
    return true;
