@@ -313,6 +313,7 @@ static void tci_native_graph_cables_test(void) {
    g_strlcpy(iq.target_pin,"IQ IN",sizeof(iq.target_pin));
    assert(rr_audio_route_document_ic_link_put(doc,&iq,error,sizeof(error)));
    assert(rr_audio_route_document_tci_waterfall(doc,uuid));
+   assert(rr_audio_route_document_tci_iq_connected(doc,uuid));
    rr_audio_route_ic_link_t invalid=rx;
    g_strlcpy(invalid.source_pin,"RX Z",sizeof(invalid.source_pin));
    assert(!rr_audio_route_document_ic_link_put(doc,&invalid,error,sizeof(error)));
@@ -322,11 +323,14 @@ static void tci_native_graph_cables_test(void) {
    assert(rr_audio_route_document_parse(serialized,saved,error,sizeof(error)));
    assert(saved->ic_link_count==3);
    assert(rr_audio_route_document_tci_waterfall(saved,uuid));
+   assert(rr_audio_route_document_tci_iq_connected(saved,uuid));
    assert(rr_audio_route_document_tci_rx_channel(saved,uuid,0));
    assert(rr_audio_route_document_tci_tx_channel(saved,uuid,1));
    assert(!rr_audio_route_document_tci_rx_channel(saved,uuid,1));
    assert(rr_audio_route_document_ic_link_remove(saved,&rx));
    assert(!rr_audio_route_document_tci_rx_channel(saved,uuid,0));
+   assert(rr_audio_route_document_ic_link_remove(saved,&iq));
+   assert(!rr_audio_route_document_tci_iq_connected(saved,uuid));
    g_free(serialized);g_free(saved);g_free(doc);
 }
 int main(void) {
