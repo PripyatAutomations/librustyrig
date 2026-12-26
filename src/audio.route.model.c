@@ -2144,6 +2144,29 @@ bool rr_audio_route_trunk_select_cv(rr_audio_route_document_t *doc,
    if (selected > t->circuits) selected=0u;
    return rr_audio_route_trunk_select(doc,index,t->switch_mode,selected);
 }
+bool rr_audio_route_trunk_pcm_link_active(const rr_audio_route_document_t *doc,
+   const char *source, unsigned source_pin,
+   const char *destination, unsigned destination_pin) {
+   if (!doc || !source || !destination) return false;
+   /* Multiple selector pairs may share a physical source/sink. One
+    * matching active path is sufficient; ordinary trunks do not gate. */
+   bool matches=false;
+   for (unsigned i=0;i<doc->trunk_count;i++) {
+      const rr_audio_route_trunk_t *t=&doc->trunks[i];
+      if (!t->switch_mode) continue;
+      for (unsigned k=0;k<t->circuits;k++) {
+         const rr_audio_route_trunk_circuit_t *ch=&t->channel[k];
+         if (ch->type!=1u || !*ch->source || !*ch->destination ||
+             strcmp(ch->source,source) ||
+             strcmp(ch->destination,destination) ||
+             ch->source_pin!=source_pin ||
+             ch->destination_pin!=destination_pin) continue;
+         matches=true;
+         if(rr_audio_route_trunk_circuit_active(t,k)) return true;
+      }
+   }
+   return !matches;
+}
 bool rr_audio_route_trunk_circuit_active(const rr_audio_route_trunk_t *trunk,
                                          unsigned circuit) {
    return trunk && circuit < trunk->circuits &&
