@@ -56,6 +56,44 @@ bool rr_remote_audio_profiles_compatible(
           a->codec==b->codec && a->rate_hz==b->rate_hz &&
           a->channels==b->channels;
 }
+bool rr_remote_audio_profile_offer(const rr_remote_audio_profile_t *p,
+                                   char *out,size_t capacity) {
+   if(!out || capacity<16u || !rr_remote_audio_profile_valid(p))return false;
+   int n=g_snprintf(out,capacity,"%s,%u,%u",
+         rr_remote_audio_codec_name(p->codec),p->rate_hz,p->channels);
+   return n>0 && (size_t)n<capacity;
+}
+bool rr_remote_audio_profile_parse_offer(const char *wire,
+                                         rr_remote_audio_profile_t *out) {
+   if(!wire || !out || strlen(wire)>48u)return false;
+   const char *first=strchr(wire,',');
+   if(!first || first==wire || !strchr(first+1,','))return false;
+   const char *second=strchr(first+1,',');
+   if(strchr(second+1,','))return false;
+   rr_remote_audio_profile_t profile={0};
+   bool found=false;
+   size_t len=(size_t)(first-wire);
+   for(unsigned i=0;i<G_N_ELEMENTS(names);i++)
+      if(strlen(names[i])==len && !strncmp(names[i],wire,len)) {
+         profile.codec=(rr_remote_audio_codec_t)i;
+         found=true;
+         break;
+      }
+   if(!found)return false;
+   for(const char *q=first+1;q<second;q++)
+      if(!g_ascii_isdigit(*q))return false;
+   if(second==first+1 || !second[1])return false;
+   for(const char *q=second+1;*q;q++)
+      if(!g_ascii_isdigit(*q))return false;
+   profile.rate_hz=(unsigned)g_ascii_strtoull(first+1,NULL,10);
+   profile.channels=(unsigned)g_ascii_strtoull(second+1,NULL,10);
+   if(!rr_remote_audio_profile_valid(&profile))return false;
+   char canonical[64];
+   if(!rr_remote_audio_profile_offer(&profile,canonical,sizeof(canonical)) ||
+      strcmp(canonical,wire))return false;
+   *out=profile;
+   return true;
+}
 bool rr_remote_audio_profile_from_trunk(const rr_audio_route_addon_t *addon,
                                          rr_remote_audio_profile_t *profile) {
    if(!addon || !profile ||
