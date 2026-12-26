@@ -2127,6 +2127,12 @@ bool rr_audio_route_trunk_select(rr_audio_route_document_t *doc,
    }
    t->switch_mode = mode;
    t->switch_selected = mode ? selected : 0u;
+   if (!mode) {
+      t->switch_cv_source[0]=0;
+      t->switch_cv_pin=0;
+      t->switch_cv_face=0;
+      t->switch_rate_hz=0;
+   }
    return true;
 }
 /* Eurorack SELECT: 0..10 V represents the integer circuit number.
@@ -3088,7 +3094,12 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
           (!t->compound_page && t->face_control_count) ||
            t->switch_mode > 2u || (t->switch_mode && t->compound_page) ||
            (t->switch_selected > RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS ||
-            (t->switch_mode && t->switch_selected > t->circuits))) {
+            (t->switch_mode && t->switch_selected > t->circuits)) ||
+           (t->switch_cv_source[0] && (!t->switch_mode ||
+              t->switch_cv_face>1u ||
+              !memchr(t->switch_cv_source,0,sizeof(t->switch_cv_source)))) ||
+           (t->switch_rate_hz && t->switch_rate_hz!=16000u &&
+              t->switch_rate_hz!=44100u && t->switch_rate_hz!=48000u)) {
          g_key_file_unref(kf);
          return NULL;
       }
@@ -3099,6 +3110,13 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
       if (t->switch_mode) {
          g_key_file_set_integer(kf, group, "switch_mode", (int)t->switch_mode);
          g_key_file_set_integer(kf, group, "switch_selected", (int)t->switch_selected);
+         if(t->switch_cv_source[0]) {
+            g_key_file_set_string(kf,group,"switch_cv_source",t->switch_cv_source);
+            g_key_file_set_integer(kf,group,"switch_cv_pin",(gint)t->switch_cv_pin);
+            g_key_file_set_integer(kf,group,"switch_cv_face",(gint)t->switch_cv_face);
+         }
+         if(t->switch_rate_hz)
+            g_key_file_set_integer(kf,group,"switch_rate_hz",(gint)t->switch_rate_hz);
       }
       if (t->compound_page) {
          g_key_file_set_integer(kf,group,"compound_page",(gint)t->compound_page);
@@ -3871,7 +3889,7 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
             const gboolean has_label=g_key_file_has_key(kf,group,"label",NULL);
             const gboolean has_compound=g_key_file_has_key(kf,group,"compound_page",NULL);
             const gboolean has_shape=g_key_file_has_key(kf,group,"compound_shape",NULL);
-            const char *keys[12]={"id","page0","page1","x0","y0","x1","y1"};
+            const char *keys[16]={"id","page0","page1","x0","y0","x1","y1"};
             size_t key_count=7;
             if (has_label) keys[key_count++]="label";
             if (has_compound) {
@@ -3884,7 +3902,19 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
                keys[key_count++]="switch_mode";
                keys[key_count++]="switch_selected";
             }
-            if (has_compound!=has_shape || has_switch!=has_selection ||
+            const gboolean has_cv=g_key_file_has_key(kf,group,"switch_cv_source",NULL);
+            const gboolean has_cv_pin=g_key_file_has_key(kf,group,"switch_cv_pin",NULL);
+            const gboolean has_cv_face=g_key_file_has_key(kf,group,"switch_cv_face",NULL);
+            const gboolean has_rate=g_key_file_has_key(kf,group,"switch_rate_hz",NULL);
+            if(has_cv) {
+               keys[key_count++]="switch_cv_source";
+               keys[key_count++]="switch_cv_pin";
+               keys[key_count++]="switch_cv_face";
+            }
+            if(has_rate) keys[key_count++]="switch_rate_hz";
+            if(has_cv!=has_cv_pin || has_cv!=has_cv_face ||
+                (has_cv && !has_switch) ||
+                has_compound!=has_shape || has_switch!=has_selection ||
                 !document_group_keys(kf,group,keys,key_count)) {
                ok = false;
                break;
@@ -3902,6 +3932,14 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
                g_key_file_get_integer(kf,group,"switch_mode",&e) : 0;
             gint switch_selected=has_selection && !e ?
                g_key_file_get_integer(kf,group,"switch_selected",&e) : 0;
+            gchar *cv_source=has_cv && !e ?
+               g_key_file_get_string(kf,group,"switch_cv_source",&e):NULL;
+            gint cv_pin=has_cv && !e ?
+               g_key_file_get_integer(kf,group,"switch_cv_pin",&e):0;
+            gint cv_face=has_cv && !e ?
+               g_key_file_get_integer(kf,group,"switch_cv_face",&e):0;
+            gint switch_rate=has_rate && !e ?
+               g_key_file_get_integer(kf,group,"switch_rate_hz",&e):0;
             gint compound_page=has_compound && !e ?
                g_key_file_get_integer(kf,group,"compound_page",&e) : 0;
             gint compound_shape=has_compound && !e ?
@@ -3918,7 +3956,12 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
             else if (switch_mode<0 || switch_mode>2 ||
                      switch_selected<0 ||
                      switch_selected>(gint)RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS ||
-                     (switch_mode && has_compound))
+                     (switch_mode && has_compound) ||
+                     (has_cv && (!cv_source || !*cv_source ||
+                          strlen(cv_source)>=128 || cv_pin<0 ||
+                          cv_face<0 || cv_face>1)) ||
+                     (switch_rate!=0 && switch_rate!=16000 &&
+                          switch_rate!=44100 && switch_rate!=48000))
                reason = "invalid trunk switch configuration";
             else if (has_compound && (compound_page!=page1 ||
                       page0==page1 || compound_shape<0 || compound_shape>11))
@@ -3939,6 +3982,11 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
                t->page[1] = (unsigned)page1;
                t->switch_mode=(unsigned)switch_mode;
                t->switch_selected=(unsigned)switch_selected;
+               if(cv_source) g_strlcpy(t->switch_cv_source,cv_source,
+                                      sizeof(t->switch_cv_source));
+               t->switch_cv_pin=(unsigned)cv_pin;
+               t->switch_cv_face=(unsigned)cv_face;
+               t->switch_rate_hz=(unsigned)switch_rate;
                t->compound_page=(unsigned)compound_page;
                t->compound_shape=(unsigned)compound_shape;
                t->x[0] = x0;
@@ -4511,7 +4559,12 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
              (!t->compound_page && t->face_control_count) ||
            t->switch_mode > 2u || (t->switch_mode && t->compound_page) ||
            (t->switch_selected > RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS ||
-            (t->switch_mode && t->switch_selected > t->circuits))) {
+            (t->switch_mode && t->switch_selected > t->circuits)) ||
+           (t->switch_cv_source[0] && (!t->switch_mode ||
+              t->switch_cv_face>1u ||
+              !memchr(t->switch_cv_source,0,sizeof(t->switch_cv_source)))) ||
+           (t->switch_rate_hz && t->switch_rate_hz!=16000u &&
+              t->switch_rate_hz!=44100u && t->switch_rate_hz!=48000u)) {
             if (error && error_size)
                g_snprintf(error, error_size, "Invalid PCM graph (trunk %u: invalid id, label or page)", i);
             ok = false;
