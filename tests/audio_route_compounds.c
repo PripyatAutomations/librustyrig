@@ -216,6 +216,14 @@ static void trunk_switch_snapshot_test(void) {
    assert(!rr_audio_route_trunk_circuit_active(&restored->trunks[index],2));
    assert(rr_audio_route_trunk_select(restored,index,1,0));
    assert(!rr_audio_route_trunk_circuit_active(&restored->trunks[index],0));
+   assert(rr_audio_route_trunk_select_cv(restored,index,1.49));
+   assert(restored->trunks[index].switch_selected==1u);
+   assert(rr_audio_route_trunk_select_cv(restored,index,2.51));
+   assert(restored->trunks[index].switch_selected==3u);
+   assert(rr_audio_route_trunk_select_cv(restored,index,9.0));
+   assert(restored->trunks[index].switch_selected==0u);
+   assert(!rr_audio_route_trunk_select_cv(restored,index,-1.0));
+   assert(!rr_audio_route_trunk_select_cv(restored,index,11.0));
    assert(!rr_audio_route_trunk_select(restored,index,3,1));
    assert(!rr_audio_route_trunk_select(restored,index,1,
                                        RR_AUDIO_ROUTE_TRUNK_MAX_CIRCUITS+1));
