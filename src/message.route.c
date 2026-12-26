@@ -101,6 +101,22 @@ static const rr_audio_route_addon_t *addon(const rr_audio_route_document_t *doc,
       if(!strcmp(doc->addons[i].id,id))return &doc->addons[i];
    return NULL;
 }
+bool rr_audio_route_remote_pcm_block_ready(
+      const rr_audio_route_document_t *doc,const char *id,bool incoming) {
+   if(!doc || !id || doc->addon_count>RR_AUDIO_ROUTE_MAX_ADDONS ||
+      doc->ic_link_count>RR_AUDIO_ROUTE_MAX_IC_LINKS)return false;
+   const rr_audio_route_addon_t *trunk=addon(doc,id);
+   if(!trunk || strcmp(trunk->plugin_id,
+                      RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN))return false;
+   for(unsigned i=0;i<doc->ic_link_count;i++) {
+      const rr_audio_route_ic_link_t *link=&doc->ic_links[i];
+      if(strcmp(incoming?link->source:link->target,id))continue;
+      const char *pin=incoming?link->source_pin:link->target_pin;
+      if(rr_audio_route_remote_pcm_pin(trunk,pin,incoming,NULL,NULL))
+         return true;
+   }
+   return false;
+}
 bool rr_audio_route_message_block_ready(const rr_audio_route_document_t *doc,
      const char *block_id,bool incoming) {
    if(!doc || !block_id ||
