@@ -297,7 +297,7 @@ bool rr_audio_graph_port_register_named(rr_audio_graph_t *g, const char *node,
    if (index < 0 || (label && (strlen(label) >= sizeof(((rr_ag_view_port_t *)0)->label) ||
                                   !g_utf8_validate(label, -1, NULL))) ||
        !socket_id || signal_type < RR_SIGNAL_BOOL ||
-       signal_type > RR_SIGNAL_REAL || g->typed_ports->len >= RR_AUDIO_GRAPH_MAX_TYPED_PORTS ||
+       (signal_type > RR_SIGNAL_REAL && signal_type != RR_AG_SIGNAL_MESSAGE) || g->typed_ports->len >= RR_AUDIO_GRAPH_MAX_TYPED_PORTS ||
        typed_port_lookup(g, (guint)index, socket_id) >= 0 ||
        (rate_hz && (rate_hz < 8000 || rate_hz > 192000)) ||
        (signal_type != RR_SIGNAL_PCM && rate_hz))
@@ -421,7 +421,10 @@ gsize rr_audio_graph_port_emit(const rr_audio_graph_t *g,
                               gsize bytes, rr_audio_graph_typed_receive_fn receive,
                               void *user) {
    if (!g || !receive || !payload || !bytes ||
-       signal_type < RR_SIGNAL_BOOL || signal_type > RR_SIGNAL_REAL)
+       signal_type < RR_SIGNAL_BOOL || (signal_type > RR_SIGNAL_REAL && signal_type != RR_AG_SIGNAL_MESSAGE))
+      return 0;
+   if (signal_type == RR_AG_SIGNAL_MESSAGE &&
+       bytes > RR_AG_MESSAGE_MAX_BYTES)
       return 0;
    gint node = lookup(g, source);
    if (node < 0) return 0;
