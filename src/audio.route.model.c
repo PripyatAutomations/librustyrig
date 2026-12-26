@@ -1529,7 +1529,6 @@ static bool ic_link_native_port(const rr_audio_route_document_t *doc,
          if(rate)*rate=0; /* Negotiated by the live TCI media worker. */
          return true;
       }
-      if(!strcmp(node,uuid))continue;
       /* The 48 kHz/HQ mixer ports are already executable. Accept exact
        * matching L/R ports; unconnected lanes never receive TCI PCM. */
       for(unsigned ch=0;ch<2;ch++) {
