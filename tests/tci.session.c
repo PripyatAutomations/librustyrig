@@ -16,6 +16,14 @@ int main(void) {
           r.frequency_hz==0 && r.receiver==0);
    assert(decode("trx:0,true,tci;",&r)==RR_TCI_REQUEST_TRX);
    assert(r.transmit);
+   assert(decode("audio_stream_sample_type:int16;",&r)==RR_TCI_AUDIO_FORMAT);
+   assert(r.value==0);
+   assert(decode("audio_stream_sample_type:FLOAT32;",&r)==RR_TCI_AUDIO_FORMAT);
+   assert(r.value==3);
+   assert(decode("audio_stream_sample_type:3;",&r)==RR_TCI_AUDIO_FORMAT);
+   assert(r.value==3);
+   assert(decode("audio_stream_sample_type:invalid;",&r)==RR_TCI_INVALID);
+   assert(r.value==0);
    assert(decode("audio_stream_channels:3;",&r)==RR_TCI_INVALID);
    assert(!r.transmit && r.operation==RR_TCI_NOOP && r.value==0);
    assert(decode("unknown_extension:1;",&r)==RR_TCI_NOOP);
