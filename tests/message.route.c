@@ -80,6 +80,7 @@ int main(void) {
    assert(!rr_audio_route_document_ic_link_put(d,&loop,error,sizeof(error)));
    local_source.state[0]='x';
    assert(!rr_audio_route_document_addon_put(d,&local_source));
+   local_source.state[0]='\0'; /* Restore the valid fixture for the duplex graph. */
    rr_audio_route_document_t *duplex=g_new0(rr_audio_route_document_t,1);
    assert(duplex);
    rr_audio_route_document_init(duplex);
