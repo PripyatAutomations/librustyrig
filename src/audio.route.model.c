@@ -2125,6 +2125,8 @@ bool rr_audio_route_trunk_select(rr_audio_route_document_t *doc,
    if (mode && (t->compound_page || selected > t->circuits)) {
       return false;
    }
+   if(mode && !t->switch_mode)
+      t->switch_common_face=mode==1u?1u:0u;
    t->switch_mode = mode;
    t->switch_selected = mode ? selected : 0u;
    if (!mode) {
@@ -2132,6 +2134,9 @@ bool rr_audio_route_trunk_select(rr_audio_route_document_t *doc,
       t->switch_cv_pin=0;
       t->switch_cv_face=0;
       t->switch_rate_hz=0;
+      t->switch_common_node[0]=0;
+      t->switch_common_pin=0;
+      t->switch_common_face=0;
    }
    return true;
 }
@@ -3099,7 +3104,11 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
               t->switch_cv_face>1u ||
               !memchr(t->switch_cv_source,0,sizeof(t->switch_cv_source)))) ||
            (t->switch_rate_hz && t->switch_rate_hz!=16000u &&
-              t->switch_rate_hz!=44100u && t->switch_rate_hz!=48000u)) {
+              t->switch_rate_hz!=44100u && t->switch_rate_hz!=48000u) ||
+           (t->switch_mode && t->switch_common_face>1u) ||
+           (t->switch_common_node[0] &&
+              (!t->switch_mode ||
+               !memchr(t->switch_common_node,0,sizeof(t->switch_common_node))))) {
          g_key_file_unref(kf);
          return NULL;
       }
@@ -3117,6 +3126,14 @@ char *rr_audio_route_document_format(const rr_audio_route_document_t *doc) {
          }
          if(t->switch_rate_hz)
             g_key_file_set_integer(kf,group,"switch_rate_hz",(gint)t->switch_rate_hz);
+         g_key_file_set_integer(kf,group,"switch_common_face",
+                                (gint)t->switch_common_face);
+         if(t->switch_common_node[0]) {
+            g_key_file_set_string(kf,group,"switch_common_node",
+                                  t->switch_common_node);
+            g_key_file_set_integer(kf,group,"switch_common_pin",
+                                   (gint)t->switch_common_pin);
+         }
       }
       if (t->compound_page) {
          g_key_file_set_integer(kf,group,"compound_page",(gint)t->compound_page);
@@ -3889,7 +3906,7 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
             const gboolean has_label=g_key_file_has_key(kf,group,"label",NULL);
             const gboolean has_compound=g_key_file_has_key(kf,group,"compound_page",NULL);
             const gboolean has_shape=g_key_file_has_key(kf,group,"compound_shape",NULL);
-            const char *keys[16]={"id","page0","page1","x0","y0","x1","y1"};
+            const char *keys[19]={"id","page0","page1","x0","y0","x1","y1"};
             size_t key_count=7;
             if (has_label) keys[key_count++]="label";
             if (has_compound) {
@@ -3912,7 +3929,21 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
                keys[key_count++]="switch_cv_face";
             }
             if(has_rate) keys[key_count++]="switch_rate_hz";
-            if(has_cv!=has_cv_pin || has_cv!=has_cv_face ||
+            const gboolean has_common_face=
+               g_key_file_has_key(kf,group,"switch_common_face",NULL);
+            const gboolean has_common=
+               g_key_file_has_key(kf,group,"switch_common_node",NULL);
+            const gboolean has_common_pin=
+               g_key_file_has_key(kf,group,"switch_common_pin",NULL);
+            if(has_common_face) keys[key_count++]="switch_common_face";
+            if(has_common) {
+               keys[key_count++]="switch_common_node";
+               keys[key_count++]="switch_common_pin";
+            }
+            if(has_common!=has_common_pin ||
+                (has_common && !has_switch) ||
+                (has_common_face && !has_switch) ||
+                has_cv!=has_cv_pin || has_cv!=has_cv_face ||
                 (has_cv && !has_switch) ||
                 has_compound!=has_shape || has_switch!=has_selection ||
                 !document_group_keys(kf,group,keys,key_count)) {
@@ -3940,6 +3971,13 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
                g_key_file_get_integer(kf,group,"switch_cv_face",&e):0;
             gint switch_rate=has_rate && !e ?
                g_key_file_get_integer(kf,group,"switch_rate_hz",&e):0;
+            gchar *common_node=has_common && !e?
+               g_key_file_get_string(kf,group,"switch_common_node",&e):NULL;
+            gint common_pin=has_common && !e?
+               g_key_file_get_integer(kf,group,"switch_common_pin",&e):0;
+            gint common_face=has_common_face && !e?
+               g_key_file_get_integer(kf,group,"switch_common_face",&e):
+               (switch_mode==1?1:0);
             gint compound_page=has_compound && !e ?
                g_key_file_get_integer(kf,group,"compound_page",&e) : 0;
             gint compound_shape=has_compound && !e ?
@@ -3961,7 +3999,10 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
                           strlen(cv_source)>=128 || cv_pin<0 ||
                           cv_face<0 || cv_face>1)) ||
                      (switch_rate!=0 && switch_rate!=16000 &&
-                          switch_rate!=44100 && switch_rate!=48000))
+                          switch_rate!=44100 && switch_rate!=48000) ||
+                     (has_common && (!common_node || !*common_node ||
+                         strlen(common_node)>=128 || common_pin<0)) ||
+                     common_face<0 || common_face>1)
                reason = "invalid trunk switch configuration";
             else if (has_compound && (compound_page!=page1 ||
                       page0==page1 || compound_shape<0 || compound_shape>11))
@@ -3987,6 +4028,10 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
                t->switch_cv_pin=(unsigned)cv_pin;
                t->switch_cv_face=(unsigned)cv_face;
                t->switch_rate_hz=(unsigned)switch_rate;
+               if(common_node) g_strlcpy(t->switch_common_node,common_node,
+                                         sizeof(t->switch_common_node));
+               t->switch_common_pin=(unsigned)common_pin;
+               t->switch_common_face=(unsigned)common_face;
                t->compound_page=(unsigned)compound_page;
                t->compound_shape=(unsigned)compound_shape;
                t->x[0] = x0;
@@ -3997,6 +4042,7 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
             }
             g_free(label);
             g_free(cv_source);
+            g_free(common_node);
             g_free(id);
             g_clear_error(&e);
             continue;
@@ -4565,7 +4611,11 @@ bool rr_audio_route_document_parse(const char *text, rr_audio_route_document_t *
               t->switch_cv_face>1u ||
               !memchr(t->switch_cv_source,0,sizeof(t->switch_cv_source)))) ||
            (t->switch_rate_hz && t->switch_rate_hz!=16000u &&
-              t->switch_rate_hz!=44100u && t->switch_rate_hz!=48000u)) {
+              t->switch_rate_hz!=44100u && t->switch_rate_hz!=48000u) ||
+           (t->switch_mode && t->switch_common_face>1u) ||
+           (t->switch_common_node[0] &&
+              (!t->switch_mode ||
+               !memchr(t->switch_common_node,0,sizeof(t->switch_common_node))))) {
             if (error && error_size)
                g_snprintf(error, error_size, "Invalid PCM graph (trunk %u: invalid id, label or page)", i);
             ok = false;
