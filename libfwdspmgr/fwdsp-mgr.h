@@ -31,6 +31,11 @@ void fwdsp_set_encoded_output_callback(fwdsp_encoded_output_cb callback, void *u
 /* Named local TX encoders never emit through the legacy focus-selected callback. */
 typedef void (*fwdsp_named_encoded_output_cb)(const char *identity, const char codec[5], const void *data, size_t len, bool setup, void *user);
 void fwdsp_set_named_encoded_output_callback(fwdsp_named_encoded_output_cb callback, void *user);
+/* Bind a single locally owned codec encoder to an independent consumer.
+ * A trunk must never replace rrclient's existing global TX callback.
+ * Unbind (NULL) before worker teardown. Call on the fwdsp core thread. */
+bool fwdsp_codec_set_encoded_callback(const char codec[5],
+      const char *identity,fwdsp_named_encoded_output_cb callback,void *user);
 /* Replay cached codec setup packets when a TX media channel becomes ready. */
 void fwdsp_replay_client_tx_headers(const char codec[5]);
 
@@ -134,6 +139,8 @@ struct fwdsp_subproc {
    volatile gint native_ready; /* RRREADY1 PLAYING received over child stderr. */
    fwdsp_processor_output_cb processor_output;
    void *processor_output_data;
+   fwdsp_named_encoded_output_cb encoded_output;
+   void *encoded_output_data;
    fwdsp_proc_stats_t stats;
 };
 
