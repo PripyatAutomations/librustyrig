@@ -1,0 +1,23 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+#ifndef LIBRUSTYRIG_MESSAGE_ROUTE_H
+#define LIBRUSTYRIG_MESSAGE_ROUTE_H
+#include <librustyrig/audio.route.model.h>
+#include <librustyrig/message.trunk.h>
+/* Native Remote Trunks are ordinary revisioned add-on nodes. Their
+ * configuration is stable intent, not a live connection or permission.
+ * State: "<remote-node-uuid>|<endpoint>" (both mandatory). */
+#define RR_AUDIO_ROUTE_MESSAGE_TRUNK_IN_PLUGIN "rustyrig.message.trunk.in"
+#define RR_AUDIO_ROUTE_MESSAGE_TRUNK_OUT_PLUGIN "rustyrig.message.trunk.out"
+bool rr_audio_route_message_trunk_config(const rr_audio_route_addon_t *node,
+                                         rr_message_trunk_t *out,
+                                         bool *output);
+bool rr_audio_route_message_trunk_pin(const rr_audio_route_addon_t *node,
+                                      const char *pin,bool output,
+                                      uint32_t *signal,uint32_t *rate);
+/* Bounded headless graph projection of ONLY committed native MESSAGE
+ * add-on cables. Pins linked to ICs stay in the document but are not
+ * executable here until an IC MESSAGE runtime adapter is installed.
+ * The caller owns the graph; no network callbacks are attached. */
+rr_audio_graph_t *rr_audio_route_document_message_graph(
+                                      const rr_audio_route_document_t *doc);
+#endif
