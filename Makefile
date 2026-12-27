@@ -25,7 +25,7 @@ else ifeq ($(DARWIN_HOST),Darwin)
 # Shared graph and native fwdsp subprocess both serve client and server.
 all: $(LIB) libfwdspmgr.0.dylib fwdsp-worker
 else
-all: $(LIB) libfwdspmgr.so fwdsp-worker
+all: $(LIB) libfwdspmgr.so fwdsp-worker build/plugins/rrblock-utility-dsp-0.1.0.so
 endif
 
 build/iq.o: src/iq.c include/librustyrig/iq.h
@@ -99,15 +99,20 @@ test-utility-plugin: $(LIB)
 	./build/test-utility-plugin $(CURDIR)/build/utility-dsp.so
 endif
 
+# The first native provider is shipped as an inactive candidate. Existing
+# inline utility DSP remains authoritative until safe live swap is implemented.
+ifeq ($(MSYSTEM)$(DARWIN_HOST),)
+build/plugins/rrblock-utility-dsp-0.1.0.so: plugins/utility-dsp.c include/librustyrig/block.plugin.h $(LIB)
+	@mkdir -p build/plugins
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared -Iinclude $(GRAPH_CFLAGS) \
+		-o $@ $< -L. -l:$(LIB) $(GRAPH_LIBS) -lm
+endif
+
 # Versioned candidate name. Runtime discovery scans a trusted directory
 # and sorts semantic versions, so graph files never pin a DSO filename.
 .PHONY: test-utility-discovery
 ifeq ($(MSYSTEM)$(DARWIN_HOST),)
-test-utility-discovery: $(LIB)
-	@mkdir -p build/plugins
-	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared -Iinclude $(GRAPH_CFLAGS) \
-		-o build/plugins/rrblock-utility-dsp-0.1.0.so plugins/utility-dsp.c \
-		-L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
+test-utility-discovery: $(LIB) build/plugins/rrblock-utility-dsp-0.1.0.so
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(GRAPH_CFLAGS) \
 		-o build/test-utility-discovery tests/utility_discovery.c \
 		-L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
@@ -395,6 +400,7 @@ install: all
 else ifeq ($(DARWIN_HOST),Darwin)
 install: all
 	install -Dm755 $(LIB) "$(DESTDIR)$(LIBDIR)/$(LIB)"
+	install -Dm755 build/plugins/rrblock-utility-dsp-0.1.0.so "$(DESTDIR)$(LIBDIR)/rustyrig/blocks/rrblock-utility-dsp-0.1.0.so"
 	ln -sfn $(LIB) "$(DESTDIR)$(LIBDIR)/librustyrig.dylib"
 	install -Dm755 libfwdspmgr.0.dylib "$(DESTDIR)$(LIBDIR)/libfwdspmgr.0.dylib"
 	ln -sfn libfwdspmgr.0.dylib "$(DESTDIR)$(LIBDIR)/libfwdspmgr.dylib"
