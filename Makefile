@@ -123,10 +123,17 @@ endif
 ifeq ($(MSYSTEM)$(DARWIN_HOST),)
 test-utility-migration: $(LIB) build/plugins/rrblock-utility-dsp-0.1.0.so
 	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared -Iinclude $(GRAPH_CFLAGS) \
+		-o build/test-utility-migration-probe.so tests/utility_migration_probe.c \
+		-L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(GRAPH_CFLAGS) \
 		-o build/test-utility-migration tests/utility_migration.c \
 		-L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
-	./build/test-utility-migration $(CURDIR)/build/plugins/rrblock-utility-dsp-0.1.0.so
+	./build/test-utility-migration $(CURDIR)/build/plugins/rrblock-utility-dsp-0.1.0.so \
+		$(CURDIR)/build/test-utility-migration-probe.so
+
+# Linux packages must test all candidate provider stages before shipping.
+check test: test-utility-plugin test-utility-discovery test-utility-migration
 endif
 
 .PHONY: test-addon-loader
