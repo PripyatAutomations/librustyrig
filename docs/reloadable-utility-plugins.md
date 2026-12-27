@@ -44,13 +44,36 @@ without altering the running graph.
 
 On Linux run `make test-utility-discovery`. It compiles a separately
 loadable `build/plugins/rrblock-utility-dsp-0.1.0.so` and exercises both
-discovery and staging. The candidate is intentionally **not** installed or
-automatically loaded by a running client/server yet.
+discovery and staging. The Linux package now installs this candidate in
+`$(LIBDIR)/rustyrig/blocks` for metadata discovery, but it is **not**
+activated or connected to any running DSP block.
 
 A production implementation should grant only administrator-managed
 module directories, create a new immutable versioned file for each update,
 and never overwrite a loaded library inode. Filesystem access controls and
 deployment signature/trust policy remain an explicit hardening task.
+
+## Stage 3: startup inventory and graph settings Rescan (landed)
+
+Client GTK graph initialization calls `rr_block_plugin_catalog_rescan()`
+at startup. The server independently scans during startup after logger
+initialization. Both use the system library's default `rustyrig/blocks`
+directory; an administrator can set the absolute `RR_BLOCK_PLUGIN_DIR`
+environment variable to override it.
+
+Local graph Settings offers **Rescan Plugins**. The Remote graph Settings
+offers **Rescan Plugins (This Client)**: this is deliberately labeled
+local-only and does not falsely claim to discover server-side modules.
+The server performs its own startup scan; an authenticated remote inventory
+rescan RPC remains to be implemented.
+
+Scans only enumerate regular, non-symlink files matching
+`rrblock-<slug>-<major>.<minor>.<patch>.<platform extension>`.
+They sort by slug and descending numeric version and publish a
+refcount-safe metadata snapshot. They do not `dlopen` a candidate, alter
+current registrations, or touch graph instances. Count and file list
+are available through `block.plugin.discovery.h`; clients can rescan
+without restarting the application.
 
 ## Required host integration before enabling Reload
 
