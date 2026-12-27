@@ -711,6 +711,55 @@ static void autonotch_test(void) {
  * into silence.  The next broadband PCM frame must be forwarded. */
 /* At 120 the detector removes only its narrow tone. A separate audio
  * frequency must survive; disabling detection restores the original PCM. */
+/* HQ uses the same 20 ms spectral cadence and 50 Hz bins as LQ.
+ * Exercise irregular frame sizes, native 44.1/48 kHz IIR coefficients,
+ * off-bin acquisition and non-target speech preservation. */
+static void autonotch_native_hq_test(void) {
+   for (unsigned index=0; index<2; index++) {
+      const unsigned rate=index ? 48000u : 44100u;
+      const unsigned window=rate/50u;
+      rr_audio_autonotch_t n;
+      assert(rr_audio_autonotch_init_rate(&n,rate));
+      assert(n.sample_rate==rate && n.window_size==window);
+      float input[960],output[960];
+      double rejected_before=0.,rejected_after=0.;
+      double retained_before=0.,retained_after=0.;
+      unsigned long long cursor=0;
+      /* 90 windows = 1.8 seconds, delivered in irregular chunks. */
+      for(unsigned w=0;w<90;w++) {
+         unsigned done=0;
+         while(done<window) {
+            unsigned count=MIN((unsigned)(73u+(w%7u)*29u),window-done);
+            for(unsigned i=0;i<count;i++) {
+               const double t=(double)(cursor+i)/rate;
+               input[i]=.22f*sinf((float)(6.283185307179586*975.*t))+
+                        .018f*sinf((float)(6.283185307179586*430.*t));
+            }
+            rr_audio_autonotch_process(&n,input,output,count,60.f);
+            if(w>=75)for(unsigned i=0;i<count;i++) {
+               const double t=(double)(cursor+i)/rate;
+               const double target=sin(6.283185307179586*975.*t);
+               const double speech=sin(6.283185307179586*430.*t);
+               rejected_before+=input[i]*target;
+               rejected_after+=output[i]*target;
+               retained_before+=input[i]*speech;
+               retained_after+=output[i]*speech;
+               assert(isfinite(output[i]));
+            }
+            cursor+=count;
+            done+=count;
+         }
+      }
+      assert(n.active_count && fabsf(n.frequency_hz-975.f)<30.f);
+      assert(rejected_before>0. && fabs(rejected_after/rejected_before)<.3);
+      assert(retained_before>0. && retained_after/retained_before>.75 &&
+             retained_after/retained_before<1.25);
+      /* The 20ms clock is independent of the chunk boundary. */
+      assert(n.window_count==0);
+   }
+   rr_audio_autonotch_t invalid;
+   assert(!rr_audio_autonotch_init_rate(&invalid,22050));
+}
 static void autonotch_hard_cut_test(void) {
    rr_audio_autonotch_t notch;
    rr_audio_autonotch_init(&notch);
@@ -848,6 +897,7 @@ int main(void) {
    shared_stereo_comfort_test();
    limiter_test();
    autonotch_test();
+   autonotch_native_hq_test();
    autonotch_hard_cut_test();
    autonotch_corrupt_state_failopen_test();
    puts("PASS: audio gate, squelch, A/B switch, speech and adaptive CW notch");
