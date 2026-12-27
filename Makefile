@@ -58,7 +58,7 @@ build/directory.normalize.public.o: src/directory.normalize.public.c include/lib
 
 GRAPH_PKGS := glib-2.0 gio-2.0 gthread-2.0 gmodule-2.0 librustyaxe librustyscript
 GRAPH_OBJS := build/graph/block.plugin.discovery.o build/graph/message.audio.o build/graph/message.route.o build/graph/rpc.service.o build/graph/message.trunk.o build/graph/rpc.message.o build/graph/message.graph.o build/graph/tci.o build/graph/tci.session.o build/graph/tci.graph.o build/graph/tci.iq.o build/graph/tci.spectrum.o build/graph/gr.worker.o build/graph/compound.graph.o build/graph/addon.o build/graph/block.properties.o build/graph/audio.rate.transition.o build/graph/audio.rate.compile.o build/graph/audio.rate.plan.o build/graph/audio.graph.o build/graph/audio.route.model.o build/graph/audio.pulse-profiles.o build/graph/control.graph.codec.o build/graph/midi.o build/graph/midi.graph.o build/graph/audio.engine.o build/graph/audio.processors.o build/graph/script.host.o build/graph/script.audio.o build/graph/script.sequence.o
-GRAPH_CFLAGS = $(shell $(PKG_CONFIG) --cflags $(GRAPH_PKGS))
+GRAPH_CFLAGS = $(shell $(PKG_CONFIG) --cflags $(GRAPH_PKGS)) -DRR_BLOCK_PLUGIN_DEFAULT_DIR='"$(LIBDIR)/rustyrig/blocks"'
 GRAPH_LIBS = $(shell $(PKG_CONFIG) --libs $(GRAPH_PKGS))
 
 build/graph/%.o: src/%.c Makefile
