@@ -156,7 +156,7 @@ static const rr_block_plugin_api_v1_t api={
    .abi_version=RR_BLOCK_PLUGIN_ABI_VERSION,
    .struct_size=sizeof(rr_block_plugin_api_v1_t),
    .provider_id="rr-core:utility-dsp",
-   .provider_version="0.1",
+   .provider_version="0.1.0",
    .classes=classes,.class_count=sizeof(classes)/sizeof(classes[0]),
    .create=utility_create,.process=utility_process,
    .set_number=utility_set,.get_number=utility_get,
