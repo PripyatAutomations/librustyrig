@@ -729,7 +729,8 @@ static void autonotch_native_hq_test(void) {
       for(unsigned w=0;w<90;w++) {
          unsigned done=0;
          while(done<window) {
-            unsigned count=MIN((unsigned)(73u+(w%7u)*29u),window-done);
+            unsigned count=73u+(w%7u)*29u;
+            if(count>window-done)count=window-done;
             for(unsigned i=0;i<count;i++) {
                const double t=(double)(cursor+i)/rate;
                input[i]=.22f*sinf((float)(6.283185307179586*975.*t))+
