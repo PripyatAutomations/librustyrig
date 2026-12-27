@@ -765,6 +765,9 @@ void rr_audio_autonotch_process(rr_audio_autonotch_t *n,const float *in,float *o
     * the narrow notched signal. Never zero the broadband PCM sample:
     * speech and other frequencies must continue through the filter. */
    const float dry=depth>=120.f?0.f:powf(10.f,-depth/20.f);
+   /* Never evaluate exponentials for each PCM sample/track. */
+   const float attack=1.f-expf(-99.99f/(float)n->sample_rate);
+   const float release=1.f-expf(-28.5f/(float)n->sample_rate);
    for(size_t i=0;i<frames;i++) {
       const float input=isfinite(in[i]) ? bounded(in[i],-1.f,1.f) : 0.f;
       n->window[n->window_count++]=input;
@@ -779,9 +782,6 @@ void rr_audio_autonotch_process(rr_audio_autonotch_t *n,const float *in,float *o
          if(t->hold_frames) t->hold_frames--;
          const bool enabled=(t->mode==1 ? n->cw_enabled : n->carrier_enabled);
          const float target=t->hold_frames && enabled && depth>0.f ? 1.f:0.f;
-         /* The historic 16 kHz fades are approximately 10/35 ms. */
-         const float attack=1.f-expf(-99.99f/(float)n->sample_rate);
-         const float release=1.f-expf(-28.5f/(float)n->sample_rate);
          t->blend+=(target-t->blend)*(target>t->blend ? attack:release);
          if(t->blend<.00001f) continue;
          /* A bad coefficient/history must never poison every subsequent
