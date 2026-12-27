@@ -41,7 +41,22 @@ int main(int argc,char **argv) {
    assert(best && !error);
    assert(rr_block_plugin_stage_api(best)->class_count==4);
    rr_block_plugin_stage_close(best);
+   /* Scanning native plug-ins must be read-only and available without
+    * loading anything into the running graph. */
+   GPtrArray *inventory=rr_block_plugin_discover_all(dir);
+   assert(inventory && inventory->len==2);
+   const rr_block_plugin_inventory_item_t *item=g_ptr_array_index(inventory,0);
+   assert(item && !strcmp(item->slug,"utility-dsp") && item->major==9);
+   g_ptr_array_unref(inventory);
+   assert(g_setenv("RR_BLOCK_PLUGIN_DIR",dir,TRUE));
+   assert(rr_block_plugin_catalog_rescan()==2);
+   assert(rr_block_plugin_catalog_count()==2);
+   GPtrArray *snapshot=rr_block_plugin_catalog_snapshot();
+   assert(snapshot && snapshot->len==2);
+   g_ptr_array_unref(snapshot);
    assert(g_unlink(newer)==0);
+   assert(rr_block_plugin_catalog_rescan()==1);
+   g_unsetenv("RR_BLOCK_PLUGIN_DIR");
    g_free(newer);
    g_ptr_array_unref(found);
    found=rr_block_plugin_discover(dir,"../bad");
