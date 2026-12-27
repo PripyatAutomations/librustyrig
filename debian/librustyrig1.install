@@ -1,2 +1,3 @@
 usr/lib/*/librustyrig.so.1
 usr/lib/*/libfwdspmgr.so.0
+usr/lib/*/rustyrig/blocks/rrblock-utility-dsp-*.so
