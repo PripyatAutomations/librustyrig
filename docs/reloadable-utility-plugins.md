@@ -21,6 +21,37 @@ on Linux to build it as a DSO and exercise all four processors plus
 state round trips. **This stage does not hot-reload running graph nodes.**
 It also intentionally does not install the DSO into the user's live graph.
 
+## Stage 2: versioned discovery and inactive staging (landed)
+
+The shared library now includes `block.plugin.discovery.h` and
+`src/block.plugin.discovery.c`. A configured, trusted native module directory
+uses the filename convention:
+
+```
+rrblock-utility-dsp-0.1.0.so
+rrblock-utility-dsp-0.2.0.so
+rrblock-utility-dsp-1.0.0.so
+```
+
+The platform extension is obtained from `G_MODULE_SUFFIX`; extensions
+may differ on macOS and Windows. Discovery accepts only strict numeric
+three-component versions and regular non-symlink files. Discovery does **not**
+execute module code. `rr_block_plugin_stage_best()` tries candidates in
+descending version order, checks the versioned ABI, unique class/port
+descriptors, expected provider ID and filename/version agreement, then returns
+a pinned, **inactive** provider generation. Invalid candidates are rejected
+without altering the running graph.
+
+On Linux run `make test-utility-discovery`. It compiles a separately
+loadable `build/plugins/rrblock-utility-dsp-0.1.0.so` and exercises both
+discovery and staging. The candidate is intentionally **not** installed or
+automatically loaded by a running client/server yet.
+
+A production implementation should grant only administrator-managed
+module directories, create a new immutable versioned file for each update,
+and never overwrite a loaded library inode. Filesystem access controls and
+deployment signature/trust policy remain an explicit hardening task.
+
 ## Required host integration before enabling Reload
 
 1. Add a provider manager in librustyrig with an explicit trusted module path,
