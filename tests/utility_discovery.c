@@ -25,6 +25,11 @@ int main(int argc,char **argv) {
       assert(p);api->destroy(p);
    }
    rr_block_plugin_stage_close(stage);
+   rr_block_plugin_stage_t *best=rr_block_plugin_stage_best(
+      dir,"utility-dsp","rr-core:utility-dsp",&error);
+   assert(best && !error);
+   assert(rr_block_plugin_stage_api(best)->class_count==4);
+   rr_block_plugin_stage_close(best);
    g_ptr_array_unref(found);
    found=rr_block_plugin_discover(dir,"../bad");
    assert(found && !found->len);
