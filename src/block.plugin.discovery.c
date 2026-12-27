@@ -117,6 +117,41 @@ rr_block_plugin_stage_t *rr_block_plugin_stage_open(
    stage->module=m;stage->api=entry(RR_BLOCK_PLUGIN_ABI_VERSION);
    return stage;
 }
+rr_block_plugin_stage_t *rr_block_plugin_stage_best(
+   const char *directory,const char *slug,
+   const char *expected_provider,char **error_message) {
+   if(error_message)*error_message=NULL;
+   GPtrArray *candidates=rr_block_plugin_discover(directory,slug);
+   rr_block_plugin_stage_t *best=NULL;
+   char *last_error=NULL;
+   for(guint i=0;i<candidates->len;i++) {
+      const rr_block_plugin_candidate_t *c=g_ptr_array_index(candidates,i);
+      char *error=NULL;
+      rr_block_plugin_stage_t *stage=rr_block_plugin_stage_open(
+         c->path,expected_provider,&error);
+      if(stage) {
+         /* Version in the filename and the provider descriptor must
+          * agree. Rejected candidates are never published. */
+         char *version=g_strdup_printf("%u.%u.%u",c->major,c->minor,c->patch);
+         if(!strcmp(stage->api->provider_version,version))
+            best=stage;
+         else {
+            rr_block_plugin_stage_close(stage);
+            g_free(error);
+            error=g_strdup("Provider version does not match module filename");
+         }
+         g_free(version);
+      }
+      if(best) {g_free(error);break;}
+      g_free(last_error);last_error=error;
+   }
+   if(!best && error_message)
+      *error_message=last_error ? g_strdup(last_error) :
+         g_strdup("No compatible versioned block provider found");
+   g_free(last_error);
+   g_ptr_array_unref(candidates);
+   return best;
+}
 const rr_block_plugin_api_v1_t *rr_block_plugin_stage_api(
    const rr_block_plugin_stage_t *stage) {return stage?stage->api:NULL;}
 void rr_block_plugin_stage_close(rr_block_plugin_stage_t *stage) {
