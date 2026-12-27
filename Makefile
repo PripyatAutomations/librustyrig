@@ -84,6 +84,21 @@ librustyrig.so: $(LIB)
 endif
 endif
 
+# Candidate reloadable inline DSP provider. Do not install or use it for
+# active graph execution until the host's quiescent swap transaction lands.
+# Linux test target: compile the plugin as a separately loadable DSO and
+# validate its four types and state round trip independently of the UI.
+ifeq ($(MSYSTEM)$(DARWIN_HOST),)
+.PHONY: test-utility-plugin
+test-utility-plugin: $(LIB)
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared -Iinclude $(GRAPH_CFLAGS) \
+		-o build/utility-dsp.so plugins/utility-dsp.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(GRAPH_CFLAGS) \
+		-o build/test-utility-plugin tests/utility_plugin.c $(GRAPH_LIBS) -lm
+	./build/test-utility-plugin $(CURDIR)/build/utility-dsp.so
+endif
+
 .PHONY: test-addon-loader
 test-addon-loader: $(LIB)
 	@mkdir -p build
