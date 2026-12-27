@@ -410,7 +410,6 @@ install: all
 else ifeq ($(DARWIN_HOST),Darwin)
 install: all
 	install -Dm755 $(LIB) "$(DESTDIR)$(LIBDIR)/$(LIB)"
-	install -Dm755 build/plugins/rrblock-utility-dsp-0.1.0.so "$(DESTDIR)$(LIBDIR)/rustyrig/blocks/rrblock-utility-dsp-0.1.0.so"
 	ln -sfn $(LIB) "$(DESTDIR)$(LIBDIR)/librustyrig.dylib"
 	install -Dm755 libfwdspmgr.0.dylib "$(DESTDIR)$(LIBDIR)/libfwdspmgr.0.dylib"
 	ln -sfn libfwdspmgr.0.dylib "$(DESTDIR)$(LIBDIR)/libfwdspmgr.dylib"
@@ -423,6 +422,7 @@ install: all librustyrig.so
 	@set -e; for header in libfwdspmgr/*.h fwdsp/default-pipelines.h; do install -Dm644 "$$header" "$(DESTDIR)$(PREFIX)/include/$$header"; done
 	install -Dm755 fwdsp-worker "$(DESTDIR)$(PREFIX)/libexec/rustyrig/fwdsp"
 	install -Dm755 $(LIB) "$(DESTDIR)$(LIBDIR)/$(LIB)"
+	install -Dm755 build/plugins/rrblock-utility-dsp-0.1.0.so "$(DESTDIR)$(LIBDIR)/rustyrig/blocks/rrblock-utility-dsp-0.1.0.so"
 	ln -sfn $(LIB) "$(DESTDIR)$(LIBDIR)/librustyrig.so"
 endif
 	@set -eu; for h in include/librustyrig/*.h; do \
