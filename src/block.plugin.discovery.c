@@ -45,8 +45,6 @@ GPtrArray *rr_block_plugin_discover(const char *directory,const char *slug) {
       if(!g_str_has_prefix(name,prefix))continue;
       const char *p=name+strlen(prefix),*end;
       guint major,minor,patch;
-      if(!parse_version(p,&major,&end) || *end!='.')continue;
-      if(!parse_version(end+1,&minor,&end) || *end!='.')continue;
       if(!parse_version(p,&major,&end) || *end!='.' ||
          !parse_version(end+1,&minor,&end) || *end!='.' ||
          !parse_version(end+1,&patch,&end))continue;
