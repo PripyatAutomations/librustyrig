@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <stdio.h>
 
 #if defined(_WIN32)
 #define RR_PLUGIN_EXPORT __declspec(dllexport)
@@ -42,7 +43,7 @@ static const rr_block_plugin_port_v1_t notch_ports[]={
    {"output.detect",RR_BLOCK_PLUGIN_BOOLEAN,true,1}
 };
 static const rr_block_plugin_class_v1_t classes[]={
-   {"rr-core:dsp/beep-buster","Beep Buster",notch_ports,5,16000,16000},
+   {"rr-core:dsp/beep-buster","Beep Buster",notch_ports,5,16000,48000},
    {"rr-core:dsp/speech-detector","Speech Detector",speech_ports,4,16000,48000},
    {"rr-core:audio/squelch","Squelch",gate_ports,3,16000,48000},
    {"rr-core:audio/cng","Comfort Noise Generator",gate_ports,3,16000,48000}
@@ -53,7 +54,7 @@ static void *utility_create(const char *type, const rr_block_plugin_instance_v1_
       (cfg->rate!=16000 && cfg->rate!=44100 && cfg->rate!=48000))
       return NULL;
    char kind=0;
-   if(!strcmp(type,classes[0].type_id) && cfg->rate==16000)kind='F';
+   if(!strcmp(type,classes[0].type_id))kind='F';
    else if(!strcmp(type,classes[1].type_id))kind='V';
    else if(!strcmp(type,classes[2].type_id))kind='S';
    else if(!strcmp(type,classes[3].type_id))kind='C';
@@ -68,7 +69,10 @@ static void *utility_create(const char *type, const rr_block_plugin_instance_v1_
    u->sensitivity=5.f;
    rr_audio_inline_gate_init(&u->gate,cfg->rate,1,0xBED00001u);
    rr_speech_detector_init(&u->vad,cfg->rate);
-   rr_audio_autonotch_init(&u->notch);
+   if(!rr_audio_autonotch_init_rate(&u->notch,cfg->rate)) {
+      free(u);
+      return NULL;
+   }
    if(kind=='S')rr_audio_squelch_set(&u->gate.gate,.6f,.4f);
    if(kind=='C') {
       u->gate.comfort_enabled=true;
@@ -112,8 +116,35 @@ static bool utility_set(void *instance,const char *name,double value) {
       u->reduction_db=(float)value;
    else if(!strcmp(name,"sensitivity") && u->kind=='F' && value>=0. && value<=10.)
       u->sensitivity=(float)value;
-   else if(!strcmp(name,"bypass") && u->kind=='F' && (value==0. || value==1.))
-      u->bypass=value!=0.;
+   else if(!strcmp(name,"bypass") && u->kind=='F' && (value==0. || value==1.)) {
+      const bool next=value!=0.;
+      if(next && !u->bypass) {
+         /* Preserve user settings but do not reacquire from stale PCM. */
+         rr_audio_autonotch_t *n=&u->notch;
+         for(unsigned i=0;i<RR_AUDIO_AUTONOTCH_TRACKS;i++)
+            memset(&n->tracks[i],0,sizeof(n->tracks[i]));
+         n->window_count=n->active_count=0;
+         n->hold_frames=0;
+         n->frequency_hz=n->candidate_hz=n->steady_hz=n->blend=0.f;
+      }
+      u->bypass=next;
+   }
+   else if(!strcmp(name,"cw_enabled") && u->kind=='F' && (value==0. || value==1.))
+      u->notch.cw_enabled=value!=0.;
+   else if(!strcmp(name,"carrier_enabled") && u->kind=='F' && (value==0. || value==1.))
+      u->notch.carrier_enabled=value!=0.;
+   else if(!strcmp(name,"cw_tail_ms") && u->kind=='F' && value>=100. && value<=30000.)
+      u->notch.cw_tail_ms=u->notch.hold_ms=(float)value;
+   else if(!strcmp(name,"carrier_tail_ms") && u->kind=='F' && value>=1000. && value<=120000.)
+      u->notch.carrier_tail_ms=(float)value;
+   else if(!strcmp(name,"cw_detect_ms") && u->kind=='F' && value>=40. && value<=2000.)
+      u->notch.cw_detect_ms=(float)value;
+   else if(!strcmp(name,"carrier_detect_ms") && u->kind=='F' && value>=100. && value<=10000.)
+      u->notch.carrier_detect_ms=(float)value;
+   else if(!strcmp(name,"max_cw") && u->kind=='F' && value>=0. && value<=4. && floor(value)==value)
+      u->notch.max_cw=(unsigned)value;
+   else if(!strcmp(name,"max_carriers") && u->kind=='F' && value>=0. && value<=2. && floor(value)==value)
+      u->notch.max_carriers=(unsigned)value;
    else if(!strcmp(name,"threshold") && u->kind=='V' && value>=0. && value<=1.)
       u->threshold=(float)value;
    else if(!strcmp(name,"level_db") && u->kind=='C' && value>=-100. && value<=-18.)
@@ -129,6 +160,21 @@ static bool utility_get(const void *instance,const char *name,double *out) {
    else if(!strcmp(name,"reduction_db") && u->kind=='F')*out=u->reduction_db;
    else if(!strcmp(name,"sensitivity") && u->kind=='F')*out=u->sensitivity;
    else if(!strcmp(name,"bypass") && u->kind=='F')*out=u->bypass;
+   else if(u->kind=='F' && !strcmp(name,"notch_count"))*out=u->notch.active_count;
+   else if(u->kind=='F' && !strcmp(name,"notch_hz"))*out=u->notch.frequency_hz;
+   else if(u->kind=='F' && !strncmp(name,"track.",6)) {
+      unsigned slot=0;
+      char property[24],extra=0;
+      if(sscanf(name+6,"%u.%23[a-z_] %c",&slot,property,&extra)!=2 ||
+         slot>=RR_AUDIO_AUTONOTCH_TRACKS)return false;
+      const rr_audio_notch_track_t *t=&u->notch.tracks[slot];
+      if(!strcmp(property,"hz"))*out=t->hz;
+      else if(!strcmp(property,"blend"))*out=t->blend;
+      else if(!strcmp(property,"hold_frames"))*out=t->hold_frames;
+      else if(!strcmp(property,"mode"))*out=t->mode;
+      else if(!strcmp(property,"observed"))*out=t->observed;
+      else return false;
+   }
    else if(!strcmp(name,"threshold") && u->kind=='V')*out=u->threshold;
    else if(!strcmp(name,"level_db") && u->kind=='C')*out=u->level_db;
    else return false;
@@ -156,7 +202,7 @@ static const rr_block_plugin_api_v1_t api={
    .abi_version=RR_BLOCK_PLUGIN_ABI_VERSION,
    .struct_size=sizeof(rr_block_plugin_api_v1_t),
    .provider_id="rr-core:utility-dsp",
-   .provider_version="0.1.0",
+   .provider_version="0.2.0",
    .classes=classes,.class_count=sizeof(classes)/sizeof(classes[0]),
    .create=utility_create,.process=utility_process,
    .set_number=utility_set,.get_number=utility_get,
