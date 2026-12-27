@@ -10,8 +10,8 @@ int main(int argc,char **argv) {
    GPtrArray *found=rr_block_plugin_discover(dir,"utility-dsp");
    assert(found && found->len==1);
    rr_block_plugin_candidate_t *c=g_ptr_array_index(found,0);
-   assert(c->major==0 && c->minor==1 && c->patch==0);
-   assert(g_str_has_suffix(c->path,"rrblock-utility-dsp-0.1.0.so"));
+   assert(c->major==0 && c->minor==2 && c->patch==0);
+   assert(g_str_has_suffix(c->path,"rrblock-utility-dsp-0.2.0.so"));
    char *error=NULL;
    rr_block_plugin_stage_t *bad=rr_block_plugin_stage_open(c->path,"wrong-provider",&error);
    assert(!bad && error);g_free(error);
@@ -26,7 +26,7 @@ int main(int argc,char **argv) {
    }
    rr_block_plugin_stage_close(stage);
    /* A newer filename with stale provider metadata must not displace
-    * the real compatible 0.1.0 candidate. */
+    * the real compatible 0.2.0 candidate. */
    char *newer=g_build_filename(dir,"rrblock-utility-dsp-9.0.0.so",NULL);
    char *bytes=NULL;gsize bytes_len=0;
    assert(g_file_get_contents(c->path,&bytes,&bytes_len,NULL));
