@@ -439,15 +439,14 @@ const char *rr_speech_level_name(rr_speech_level_t level) {
    }
 }
 
-/* Spectral acquisition every 20 ms (16 kHz mono, Hann window).
+/* Spectral acquisition every 20 ms (16/44.1/48 kHz mono, Hann window).
  * Six independent tracks with separate CW and continuous-carrier tails.
  * Retain inactive tracks for 120s: two familiar-pitch windows reacquire
  * immediately, without retaining the old notch indefinitely. */
-#define AN_RATE 16000u
-#define AN_WIN 320u
+#define AN_WIN_BASE 320u
 #define AN_HISTORY_WINDOWS 6000u
-static void autonotch_coeff(rr_audio_notch_track_t *t,float hz) {
-   const float omega=6.283185307179586f*hz/(float)AN_RATE;
+static void autonotch_coeff(rr_audio_notch_track_t *t,float hz,unsigned rate) {
+   const float omega=6.283185307179586f*hz/(float)rate;
    /* A slightly wider pole spacing covers real-world chirp/drift without
     * ducking the surrounding audio. Notch depth is still set by the
     * reduction control, not the filter bandwidth. */
@@ -462,16 +461,18 @@ static void autonotch_coeff(rr_audio_notch_track_t *t,float hz) {
  * the IIR history and let the beeps leak through during each reacquisition.
  * Limit the step and retain finite filter history; the existing fail-open
  * guard still retires a track if its IIR becomes unstable. */
-static void autonotch_follow(rr_audio_notch_track_t *t,float hz) {
+static void autonotch_follow(rr_audio_notch_track_t *t,float hz,unsigned rate) {
    const float delta=bounded(hz-t->hz,-4.f,4.f);
    if(fabsf(delta)<1.5f) return;
    const float z1=t->z1,z2=t->z2;
-   autonotch_coeff(t,t->hz+delta);
+   autonotch_coeff(t,t->hz+delta,rate);
    t->z1=z1;t->z2=z2;
 }
-void rr_audio_autonotch_init(rr_audio_autonotch_t *n) {
-   if (!n) return;
+bool rr_audio_autonotch_init_rate(rr_audio_autonotch_t *n,unsigned rate) {
+   if (!n || (rate!=16000 && rate!=44100 && rate!=48000)) return false;
    memset(n,0,sizeof(*n));
+   n->sample_rate=rate;
+   n->window_size=rate/50u; /* exactly 20 ms at each supported clock */
    n->cw_enabled=true;
    n->carrier_enabled=true;
    n->cw_tail_ms=n->hold_ms=8000.f;
@@ -481,10 +482,14 @@ void rr_audio_autonotch_init(rr_audio_autonotch_t *n) {
    n->max_cw=4;
    n->max_carriers=2;
    n->sensitivity=5.f;
-   for(unsigned i=0;i<AN_WIN;i++)
-      n->hann[i]=.5f-.5f*cosf(6.283185307179586f*i/(AN_WIN-1));
+   for(unsigned i=0;i<n->window_size;i++)
+      n->hann[i]=.5f-.5f*cosf(6.283185307179586f*i/(n->window_size-1));
    for(unsigned bin=7;bin<=60;bin++)
-      n->goertzel_coeff[bin]=2.f*cosf(6.283185307179586f*bin/AN_WIN);
+      n->goertzel_coeff[bin]=2.f*cosf(6.283185307179586f*bin/n->window_size);
+   return true;
+}
+void rr_audio_autonotch_init(rr_audio_autonotch_t *n) {
+   (void)rr_audio_autonotch_init_rate(n,16000);
 }
 static void autonotch_seen(rr_audio_autonotch_t *n,float hz,bool strong,float peak_power) {
    rr_audio_notch_track_t *t=NULL;
@@ -541,11 +546,11 @@ static void autonotch_seen(rr_audio_autonotch_t *n,float hz,bool strong,float pe
                           t->age_windows<AN_HISTORY_WINDOWS && !t->hold_frames;
    if(!t->hz || fabsf(t->hz-hz)>16.f || t->age_windows>=AN_HISTORY_WINDOWS) {
       memset(t,0,sizeof(*t));
-      autonotch_coeff(t,hz);
+      autonotch_coeff(t,hz,n->sample_rate);
    }
    /* Slowly track the nuisance pitch instead of leaving a narrow fixed
     * notch behind as it drifts. A new candidate is already centered. */
-   if(t->hold_frames && t->mode) autonotch_follow(t,hz);
+   if(t->hold_frames && t->mode) autonotch_follow(t,hz,n->sample_rate);
    if(remembered) t->history_reacquire=true;
    t->observed=true;
    t->age_windows=0;
@@ -594,22 +599,24 @@ static void autonotch_seen(rr_audio_autonotch_t *n,float hz,bool strong,float pe
       t->history_reacquire=false;
       t->mode=mode;
       const float tail=mode==1 ? n->cw_tail_ms : n->carrier_tail_ms;
-      t->hold_frames=(unsigned)(16.f*bounded(tail,100.f,120000.f));
+      t->hold_frames=(unsigned)((n->sample_rate/1000.f)*bounded(tail,100.f,120000.f));
    }
 }
 static void autonotch_detect(rr_audio_autonotch_t *n) {
    float powers[61]={0.f};
    float total=0.f;
-   float weighted[AN_WIN];
-   for(unsigned i=0;i<AN_WIN;i++)
+   float weighted[RR_AUDIO_AUTONOTCH_WINDOW_MAX];
+   for(unsigned i=0;i<n->window_size;i++)
       weighted[i]=n->window[i]*n->hann[i];
    for(unsigned bin=7;bin<=60;bin++) {
       const float coeff=n->goertzel_coeff[bin];
       float q0=0.f,q1=0.f,q2=0.f;
-      for(unsigned i=0;i<AN_WIN;i++) {
+      for(unsigned i=0;i<n->window_size;i++) {
          q0=weighted[i]+coeff*q1-q2;q2=q1;q1=q0;
       }
-      powers[bin]=fmaxf(0.f,q1*q1+q2*q2-coeff*q1*q2);
+      /* Keep detector absolute power floors identical to 16k behavior. */
+      const float normalization=(float)AN_WIN_BASE/(float)n->window_size;
+      powers[bin]=fmaxf(0.f,q1*q1+q2*q2-coeff*q1*q2)*normalization*normalization;
       total+=powers[bin];
    }
    for(unsigned i=0;i<RR_AUDIO_AUTONOTCH_TRACKS;i++) {
@@ -761,7 +768,7 @@ void rr_audio_autonotch_process(rr_audio_autonotch_t *n,const float *in,float *o
    for(size_t i=0;i<frames;i++) {
       const float input=isfinite(in[i]) ? bounded(in[i],-1.f,1.f) : 0.f;
       n->window[n->window_count++]=input;
-      if(n->window_count==AN_WIN) {
+      if(n->window_count==n->window_size) {
          autonotch_detect(n);
          n->window_count=0;
       }
@@ -772,7 +779,10 @@ void rr_audio_autonotch_process(rr_audio_autonotch_t *n,const float *in,float *o
          if(t->hold_frames) t->hold_frames--;
          const bool enabled=(t->mode==1 ? n->cw_enabled : n->carrier_enabled);
          const float target=t->hold_frames && enabled && depth>0.f ? 1.f:0.f;
-         t->blend+=(target-t->blend)*(target>t->blend ? .00623f:.00178f);
+         /* The historic 16 kHz fades are approximately 10/35 ms. */
+         const float attack=1.f-expf(-99.99f/(float)n->sample_rate);
+         const float release=1.f-expf(-28.5f/(float)n->sample_rate);
+         t->blend+=(target-t->blend)*(target>t->blend ? attack:release);
          if(t->blend<.00001f) continue;
          /* A bad coefficient/history must never poison every subsequent
           * PCM frame. Retire the offending track and pass the original
