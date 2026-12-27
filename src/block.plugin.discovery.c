@@ -66,6 +66,106 @@ GPtrArray *rr_block_plugin_discover(const char *directory,const char *slug) {
    g_ptr_array_sort(out,compare_candidates);
    return out;
 }
+/* The inventory is metadata only. A scanned file is NOT an installed
+ * executable callback or a valid provider until stage_open succeeds. */
+static GMutex catalog_lock;
+static GPtrArray *catalog;
+static void inventory_free(gpointer data) {
+   rr_block_plugin_inventory_item_t *item=data;
+   if(!item)return;
+   g_free(item->slug);
+   g_free(item->path);
+   g_free(item);
+}
+static gint compare_inventory(gconstpointer ap,gconstpointer bp) {
+   const rr_block_plugin_inventory_item_t *a=*(rr_block_plugin_inventory_item_t * const *)ap;
+   const rr_block_plugin_inventory_item_t *b=*(rr_block_plugin_inventory_item_t * const *)bp;
+   int slug=g_strcmp0(a->slug,b->slug);
+   if(slug)return slug;
+   if(a->major!=b->major)return a->major>b->major?-1:1;
+   if(a->minor!=b->minor)return a->minor>b->minor?-1:1;
+   if(a->patch!=b->patch)return a->patch>b->patch?-1:1;
+   return g_strcmp0(a->path,b->path);
+}
+GPtrArray *rr_block_plugin_discover_all(const char *directory) {
+   GPtrArray *items=g_ptr_array_new_with_free_func(inventory_free);
+   if(!directory || !g_path_is_absolute(directory))return items;
+   GDir *d=g_dir_open(directory,0,NULL);
+   if(!d)return items;
+   const char *name;
+   char *suffix=g_strdup_printf(".%s",G_MODULE_SUFFIX);
+   while((name=g_dir_read_name(d))) {
+      if(!g_str_has_prefix(name,"rrblock-") || !g_str_has_suffix(name,suffix))
+         continue;
+      size_t length=strlen(name)-strlen(suffix);
+      char *stem=g_strndup(name+8,length-8);
+      char *separator=strrchr(stem,'-');
+      if(!separator || separator==stem) {g_free(stem);continue;}
+      *separator++='\0';
+      if(!slug_valid(stem)) {g_free(stem);continue;}
+      const char *end=separator;
+      guint major,minor,patch;
+      gboolean valid=parse_version(end,&major,&end) && *end=='.';
+      if(valid)valid=parse_version(end+1,&minor,&end) && *end=='.';
+      if(valid)valid=parse_version(end+1,&patch,&end) && !*end;
+      if(!valid) {g_free(stem);continue;}
+      char *full=g_build_filename(directory,name,NULL);
+      if(g_file_test(full,G_FILE_TEST_IS_SYMLINK) ||
+         !g_file_test(full,G_FILE_TEST_IS_REGULAR)) {
+         g_free(full);g_free(stem);continue;
+      }
+      rr_block_plugin_inventory_item_t *item=g_new0(rr_block_plugin_inventory_item_t,1);
+      item->slug=stem;item->path=full;
+      item->major=major;item->minor=minor;item->patch=patch;
+      g_ptr_array_add(items,item);
+   }
+   g_free(suffix);
+   g_dir_close(d);
+   g_ptr_array_sort(items,compare_inventory);
+   return items;
+}
+char *rr_block_plugin_default_directory(void) {
+   const char *custom=g_getenv("RR_BLOCK_PLUGIN_DIR");
+   if(custom && g_path_is_absolute(custom))return g_strdup(custom);
+#ifdef RR_BLOCK_PLUGIN_DEFAULT_DIR
+   return g_strdup(RR_BLOCK_PLUGIN_DEFAULT_DIR);
+#else
+   return g_strdup("/usr/lib/rustyrig/blocks");
+#endif
+}
+guint rr_block_plugin_catalog_rescan(void) {
+   char *directory=rr_block_plugin_default_directory();
+   GPtrArray *fresh=rr_block_plugin_discover_all(directory);
+   g_free(directory);
+   g_mutex_lock(&catalog_lock);
+   GPtrArray *old=catalog;
+   catalog=fresh;
+   guint count=fresh->len;
+   g_mutex_unlock(&catalog_lock);
+   if(old)g_ptr_array_unref(old);
+   return count;
+}
+guint rr_block_plugin_catalog_count(void) {
+   g_mutex_lock(&catalog_lock);
+   guint count=catalog?catalog->len:0;
+   g_mutex_unlock(&catalog_lock);
+   return count;
+}
+GPtrArray *rr_block_plugin_catalog_snapshot(void) {
+   GPtrArray *copy=g_ptr_array_new_with_free_func(inventory_free);
+   g_mutex_lock(&catalog_lock);
+   for(guint i=0;catalog && i<catalog->len;i++) {
+      const rr_block_plugin_inventory_item_t *source=g_ptr_array_index(catalog,i);
+      rr_block_plugin_inventory_item_t *item=g_new0(rr_block_plugin_inventory_item_t,1);
+      item->slug=g_strdup(source->slug);
+      item->path=g_strdup(source->path);
+      item->major=source->major;item->minor=source->minor;item->patch=source->patch;
+      g_ptr_array_add(copy,item);
+   }
+   g_mutex_unlock(&catalog_lock);
+   return copy;
+}
+
 static gboolean validate_api(const rr_block_plugin_api_v1_t *api,const char *expected) {
    if(!api || api->abi_version!=RR_BLOCK_PLUGIN_ABI_VERSION ||
       api->struct_size!=sizeof(*api) || !api->provider_id ||
