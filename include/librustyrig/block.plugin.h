@@ -53,6 +53,10 @@ typedef struct {
    /* Real-time safe: no blocking, allocation or graph mutation. */
    bool (*process)(void *instance, const float *in, float *out,
                    size_t frames, float control);
+   /* Normal graph property writes occur on the owner/control thread,
+    * never concurrently with process(); the host serializes commits. */
+   bool (*set_number)(void *instance, const char *property, double value);
+   bool (*get_number)(const void *instance, const char *property, double *value);
    bool (*save_state)(const void *instance, rr_block_plugin_state_v1_t *state);
    bool (*load_state)(void *instance, const rr_block_plugin_state_v1_t *state);
    void (*destroy)(void *instance);
