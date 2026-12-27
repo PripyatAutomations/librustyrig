@@ -13,6 +13,20 @@ typedef struct {
    guint major,minor,patch;
 } rr_block_plugin_candidate_t;
 GPtrArray *rr_block_plugin_discover(const char *directory,const char *slug);
+/* Read-only inventory of all versioned native module filenames. The scan
+ * NEVER dlopens modules; a separate explicit stage operation validates ABI.
+ * Paths are resolved from RR_BLOCK_PLUGIN_DIR if absolute, otherwise the
+ * compiled system plugin directory. Caller owns each returned array. */
+typedef struct {
+   char *slug, *path;
+   guint major, minor, patch;
+} rr_block_plugin_inventory_item_t;
+GPtrArray *rr_block_plugin_discover_all(const char *directory);
+char *rr_block_plugin_default_directory(void);
+guint rr_block_plugin_catalog_rescan(void);
+guint rr_block_plugin_catalog_count(void);
+GPtrArray *rr_block_plugin_catalog_snapshot(void);
+
 /* Stage a discovered candidate without connecting it to a live graph.
  * Stage is pinned until released; a live graph MUST first drain callbacks,
  * migrate instances and atomically commit its generation. */
