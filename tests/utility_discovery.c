@@ -25,11 +25,24 @@ int main(int argc,char **argv) {
       assert(p);api->destroy(p);
    }
    rr_block_plugin_stage_close(stage);
+   /* A newer filename with stale provider metadata must not displace
+    * the real compatible 0.1.0 candidate. */
+   char *newer=g_build_filename(dir,"rrblock-utility-dsp-9.0.0.so",NULL);
+   char *bytes=NULL;gsize bytes_len=0;
+   assert(g_file_get_contents(c->path,&bytes,&bytes_len,NULL));
+   assert(g_file_set_contents(newer,bytes,(gssize)bytes_len,NULL));
+   g_free(bytes);
+   GPtrArray *ranked=rr_block_plugin_discover(dir,"utility-dsp");
+   assert(ranked->len==2);
+   assert(((rr_block_plugin_candidate_t *)g_ptr_array_index(ranked,0))->major==9);
+   g_ptr_array_unref(ranked);
    rr_block_plugin_stage_t *best=rr_block_plugin_stage_best(
       dir,"utility-dsp","rr-core:utility-dsp",&error);
    assert(best && !error);
    assert(rr_block_plugin_stage_api(best)->class_count==4);
    rr_block_plugin_stage_close(best);
+   assert(g_unlink(newer)==0);
+   g_free(newer);
    g_ptr_array_unref(found);
    found=rr_block_plugin_discover(dir,"../bad");
    assert(found && !found->len);
