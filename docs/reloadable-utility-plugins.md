@@ -75,6 +75,30 @@ current registrations, or touch graph instances. Count and file list
 are available through `block.plugin.discovery.h`; clients can rescan
 without restarting the application.
 
+## Stage 4: replacement preparation with rollback (landed)
+
+`block.plugin.migrate.h` provides a host-side, **off-audio-thread**
+migration planner. Given a pinned old provider, a staged replacement, and
+the existing block instances, it validates matching provider and stable
+port types/directions/channels and supported rates. It saves bounded
+per-instance state and creates fully restored replacement instances.
+
+The old instances remain untouched until the graph owner explicitly
+adopts them with `rr_block_plugin_migration_take()`. A failed prepare
+discards every staged replacement; no graph state is changed. Run
+`make test-utility-migration` on Linux for a small smoke test.
+
+**Not yet provided:** a graph-owned quiescence barrier, callback drain,
+atomic swap, or safe retirement of old loaded module generations. It would
+be unsafe to call `take()` on a live graph without those mechanisms.
+Versioned discovery is not equivalent to live DSP reload.
+
+The new Remote graph **Rescan Plugins (Server)** button sends
+`block-plugins-rescan` through the normal owner-scoped admin channel.
+Server authorization requires owner/superadmin, and the response includes
+module names and versions but never absolute server paths. No modules
+execute during this scan, and the existing DSP graph is unchanged.
+
 ## Required host integration before enabling Reload
 
 1. Add a provider manager in librustyrig with an explicit trusted module path,
