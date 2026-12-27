@@ -103,10 +103,11 @@ float rr_speech_detector_process(rr_speech_detector_t *vad, const float *mono, s
 rr_speech_level_t rr_speech_level(float score);
 const char *rr_speech_level_name(rr_speech_level_t level);
 
-/* Mono 16 kHz adaptive notch bank: up to six independent narrow tones.
- * Detection lives at 20ms cadence; the per-sample IIR and fade are real-time
- * safe (no allocations, locks, or GUI calls). */
+/* Mono adaptive notch bank for 16/44.1/48 kHz: up to six narrow tones.
+ * Detection runs at 20 ms intervals with 50 Hz spectral bins at every rate.
+ * The per-sample IIR/fades are allocation-free and real-time safe. */
 #define RR_AUDIO_AUTONOTCH_TRACKS 6
+#define RR_AUDIO_AUTONOTCH_WINDOW_MAX 960u
 typedef struct {
    float hz, b0, b1, b2, a1, a2, z1, z2, blend, peak_power;
    bool history_reacquire;
@@ -116,10 +117,11 @@ typedef struct {
    bool observed;
 } rr_audio_notch_track_t;
 typedef struct {
-   float window[320];
+   float window[RR_AUDIO_AUTONOTCH_WINDOW_MAX];
    /* Prepared once at init; never evaluate trig functions from the PCM
     * acquisition callback's 20 ms detection loop. */
-   float hann[320];
+   float hann[RR_AUDIO_AUTONOTCH_WINDOW_MAX];
+   unsigned sample_rate, window_size;
    float goertzel_coeff[61];
    unsigned window_count;
    unsigned candidate_bin, candidate_frames; /* legacy diagnostic fields */
@@ -137,7 +139,8 @@ typedef struct {
    rr_audio_notch_track_t tracks[RR_AUDIO_AUTONOTCH_TRACKS];
    unsigned active_count;
 } rr_audio_autonotch_t;
-void rr_audio_autonotch_init(rr_audio_autonotch_t *notch);
+void rr_audio_autonotch_init(rr_audio_autonotch_t *notch); /* 16 kHz compatibility */
+bool rr_audio_autonotch_init_rate(rr_audio_autonotch_t *notch, unsigned rate);
 void rr_audio_autonotch_process(rr_audio_autonotch_t *notch, const float *in, float *out, size_t frames, float reduction_db);
 
 /* Narrow tone detector. Mono normalized PCM; no allocations or I/O.
