@@ -57,7 +57,7 @@ build/directory.normalize.public.o: src/directory.normalize.public.c include/lib
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags glib-2.0 librustyaxe) -fPIC -c -o $@ $<
 
 GRAPH_PKGS := glib-2.0 gio-2.0 gthread-2.0 gmodule-2.0 librustyaxe librustyscript
-GRAPH_OBJS := build/graph/message.audio.o build/graph/message.route.o build/graph/rpc.service.o build/graph/message.trunk.o build/graph/rpc.message.o build/graph/message.graph.o build/graph/tci.o build/graph/tci.session.o build/graph/tci.graph.o build/graph/tci.iq.o build/graph/tci.spectrum.o build/graph/gr.worker.o build/graph/compound.graph.o build/graph/addon.o build/graph/block.properties.o build/graph/audio.rate.transition.o build/graph/audio.rate.compile.o build/graph/audio.rate.plan.o build/graph/audio.graph.o build/graph/audio.route.model.o build/graph/audio.pulse-profiles.o build/graph/control.graph.codec.o build/graph/midi.o build/graph/midi.graph.o build/graph/audio.engine.o build/graph/audio.processors.o build/graph/script.host.o build/graph/script.audio.o build/graph/script.sequence.o
+GRAPH_OBJS := build/graph/block.plugin.discovery.o build/graph/message.audio.o build/graph/message.route.o build/graph/rpc.service.o build/graph/message.trunk.o build/graph/rpc.message.o build/graph/message.graph.o build/graph/tci.o build/graph/tci.session.o build/graph/tci.graph.o build/graph/tci.iq.o build/graph/tci.spectrum.o build/graph/gr.worker.o build/graph/compound.graph.o build/graph/addon.o build/graph/block.properties.o build/graph/audio.rate.transition.o build/graph/audio.rate.compile.o build/graph/audio.rate.plan.o build/graph/audio.graph.o build/graph/audio.route.model.o build/graph/audio.pulse-profiles.o build/graph/control.graph.codec.o build/graph/midi.o build/graph/midi.graph.o build/graph/audio.engine.o build/graph/audio.processors.o build/graph/script.host.o build/graph/script.audio.o build/graph/script.sequence.o
 GRAPH_CFLAGS = $(shell $(PKG_CONFIG) --cflags $(GRAPH_PKGS))
 GRAPH_LIBS = $(shell $(PKG_CONFIG) --libs $(GRAPH_PKGS))
 
@@ -97,6 +97,21 @@ test-utility-plugin: $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(GRAPH_CFLAGS) \
 		-o build/test-utility-plugin tests/utility_plugin.c $(GRAPH_LIBS) -lm
 	./build/test-utility-plugin $(CURDIR)/build/utility-dsp.so
+endif
+
+# Versioned candidate name. Runtime discovery scans a trusted directory
+# and sorts semantic versions, so graph files never pin a DSO filename.
+.PHONY: test-utility-discovery
+ifeq ($(MSYSTEM)$(DARWIN_HOST),)
+test-utility-discovery: $(LIB)
+	@mkdir -p build/plugins
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared -Iinclude $(GRAPH_CFLAGS) \
+		-o build/plugins/rrblock-utility-dsp-0.1.0.so plugins/utility-dsp.c \
+		-L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(GRAPH_CFLAGS) \
+		-o build/test-utility-discovery tests/utility_discovery.c \
+		-L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
+	./build/test-utility-discovery $(CURDIR)/build/plugins
 endif
 
 .PHONY: test-addon-loader
