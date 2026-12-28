@@ -1,6 +1,8 @@
 librustyrig (1.2.0-1) unstable; urgency=medium
 
   * Coordinate the v1.2.0 RustyRig split-source release.
+  * Replace the native built-in PCM engine with patchbay module dispatch.
+  * Move the white-box mixer tests with the provider; keep shared API tests.
 
  -- Pripyat Automations <dangerousdevices@istabpeople.com>  Sat, 26 Dec 2026 09:00:00 +0000
 

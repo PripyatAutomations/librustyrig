@@ -2,13 +2,13 @@ Source: librustyrig
 Section: libs
 Priority: optional
 Maintainer: Pripyat Automations <dangerousdevices@istabpeople.com>
-Build-Depends: debhelper-compat (= 13), make, gcc, pkg-config, libglib2.0-dev, librustyscript-dev, librustyaxe-dev (>= 0.2.10), librrprotocol-dev (>= 0.2.6-1), libgstreamer1.0-dev, libgstreamer-plugins-base1.0-dev, libasound2-dev [linux-any]
+Build-Depends: debhelper-compat (= 13), make, gcc, pkg-config, librustyrig-patchbay-dev (>= 0.1.2), librustyrig-patchbay-audio (>= 0.1.2), libglib2.0-dev, librustyscript-dev, librustyaxe-dev (>= 0.2.10), librrprotocol-dev (>= 0.2.6-1), libgstreamer1.0-dev, libgstreamer-plugins-base1.0-dev, libasound2-dev [linux-any]
 Standards-Version: 4.7.2
 Homepage: https://github.com/PripyatAutomations/librustyrig
 
 Package: librustyrig1
 Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends}
+Depends: librustyrig-patchbay-core (>= 0.1.2), librustyrig-patchbay-audio (>= 0.1.2), ${shlibs:Depends}, ${misc:Depends}
 Replaces: rustyrig-fwdsp (<< 1.1.0~split3)
 Description: RustyRig shared native application support library
  Reusable shared helper library for RustyRig clients, servers and plugins.
@@ -16,7 +16,7 @@ Description: RustyRig shared native application support library
 Package: librustyrig-dev
 Architecture: any
 Section: libdevel
-Depends: librustyrig1 (= ${binary:Version}), libglib2.0-dev, libsqlite3-dev, librustyscript-dev, librrprotocol-dev (>= 0.2.6-1), librustyaxe-dev (>= 0.2.10), ${misc:Depends}
+Depends: librustyrig1 (= ${binary:Version}), librustyrig-patchbay-dev (>= 0.1.2), libglib2.0-dev, libsqlite3-dev, librustyscript-dev, librrprotocol-dev (>= 0.2.6-1), librustyaxe-dev (>= 0.2.10), ${misc:Depends}
 Replaces: rustyrig-fwdsp (<< 1.1.0~split3), rustyrig-fwdsp-dev (<< 1.1.0~split3)
 Description: RustyRig native application development SDK
  Public headers and pkg-config metadata for the common RustyRig library.

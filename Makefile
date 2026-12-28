@@ -56,9 +56,9 @@ build/directory.normalize.public.o: src/directory.normalize.public.c include/lib
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags glib-2.0 librustyaxe) -fPIC -c -o $@ $<
 
-GRAPH_PKGS := glib-2.0 gio-2.0 gthread-2.0 gmodule-2.0 librustyaxe librustyscript
+GRAPH_PKGS := glib-2.0 gio-2.0 gthread-2.0 gmodule-2.0 librustyaxe librustyscript librustyrig-patchbay
 GRAPH_OBJS := build/graph/block.plugin.migrate.o build/graph/block.plugin.discovery.o build/graph/message.audio.o build/graph/message.route.o build/graph/rpc.service.o build/graph/message.trunk.o build/graph/rpc.message.o build/graph/message.graph.o build/graph/tci.o build/graph/tci.session.o build/graph/tci.graph.o build/graph/tci.iq.o build/graph/tci.spectrum.o build/graph/gr.worker.o build/graph/compound.graph.o build/graph/addon.o build/graph/block.properties.o build/graph/audio.rate.transition.o build/graph/audio.rate.compile.o build/graph/audio.rate.plan.o build/graph/audio.graph.o build/graph/audio.route.model.o build/graph/audio.pulse-profiles.o build/graph/control.graph.codec.o build/graph/midi.o build/graph/midi.graph.o build/graph/audio.engine.o build/graph/audio.processors.o build/graph/script.host.o build/graph/script.audio.o build/graph/script.sequence.o
-GRAPH_CFLAGS = $(shell $(PKG_CONFIG) --cflags $(GRAPH_PKGS)) -DRR_BLOCK_PLUGIN_DEFAULT_DIR='"$(LIBDIR)/rustyrig/blocks"'
+GRAPH_CFLAGS = $(shell $(PKG_CONFIG) --cflags $(GRAPH_PKGS)) -DRR_PB_ENGINE_MODULE_DIR='"$(shell $(PKG_CONFIG) --variable=moduledir librustyrig-patchbay)"' -DRR_BLOCK_PLUGIN_DEFAULT_DIR='"$(LIBDIR)/rustyrig/blocks"'
 GRAPH_LIBS = $(shell $(PKG_CONFIG) --libs $(GRAPH_PKGS))
 
 build/graph/%.o: src/%.c Makefile
@@ -361,8 +361,6 @@ check test: test-message-audio test-message-pair test-message-route test-message
 	./build/test-iq
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-aprs-kiss tests/aprs_kiss.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
 	./build/test-aprs-kiss
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) -o build/test-audio-engine-buffer tests/audio_engine_buffer.c $(GRAPH_LIBS) -lm
-	./build/test-audio-engine-buffer
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) -o build/test-audio-fanout tests/audio_fanout.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
 	./build/test-audio-fanout
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) -o build/test-audio-rate-plan tests/audio_rate_plan.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
