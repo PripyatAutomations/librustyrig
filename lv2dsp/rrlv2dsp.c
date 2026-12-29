@@ -573,15 +573,20 @@ int main(int argc,char **argv) {
    fflush(stderr);
    ready=true;
    bool running=true,paused=false;
+   const bool synth=(first==count);
+   const gint64 period_us=20000;
+   gint64 next_tick_us=g_get_monotonic_time()+period_us;
    uint8_t pcm[LV2D_MAX_FRAME],produced[LV2D_MAX_FRAME];
    while(running) {
       struct pollfd fds[2]={{.fd=STDIN_FILENO,.events=POLLIN},
                              {.fd=control_fd,.events=POLLIN}};
-      /* No public PCM IN: synthesizer clocks itself at 20 ms. The
-       * supervisor owns external transport but must not manufacture a
-       * dummy graph socket just to make a MIDI instrument run. */
-      const bool synth=(first==count);
-      int got=poll(fds,control_fd>=0?2:1,synth?20:-1);
+      /* A monotonic deadline prevents continuous MIDI/CV traffic from
+       * resetting the instrument clock and starving all audio output. */
+      const gint64 now=g_get_monotonic_time();
+      const int wait_ms=synth?
+         (next_tick_us<=now?0:
+          (int)MIN(20,(next_tick_us-now+999)/1000)):-1;
+      int got=poll(fds,control_fd>=0?2:1,wait_ms);
       if(got<0){if(errno==EINTR)continue;break;}
       if(control_fd>=0 && (fds[1].revents&(POLLERR|POLLHUP|POLLNVAL)))
          break;
@@ -605,11 +610,18 @@ int main(int argc,char **argv) {
             break;
          }
          if(read_full(STDIN_FILENO,pcm,bytes)!=1)break;
-         if(synth)continue; /* Startup preroll is not the instrument clock. */
-      } else if(synth && got==0) {
+         if(synth)bytes=0; /* Drain preroll, but use our own clock. */
+      }
+      if(synth && g_get_monotonic_time()>=next_tick_us) {
          bytes=(rate/50u)*sizeof(int16_t);
          memset(pcm,0,bytes);
-      } else {
+         next_tick_us+=period_us;
+         /* Missed deadlines do not create an uncontrolled catch-up burst. */
+         if(next_tick_us<g_get_monotonic_time())
+            next_tick_us=g_get_monotonic_time()+period_us;
+      } else if(synth) {
+         continue;
+      } else if(!(fds[0].revents&POLLIN)) {
          if(fds[0].revents&(POLLERR|POLLHUP|POLLNVAL))break;
          continue;
       }
