@@ -64,29 +64,40 @@ requirement for future public API names.
 
 ### Native LV2 executable
 
-`rrlv2dsp --list` lists the installed plugins' canonical LV2 URIs using
-Lilv. A native page stores `lv2:<canonical URI>`, **not** `lv2:<GStreamer
-factory>`. The initial recipe is a versioned, bounded string:
+`rrlv2dsp --list` lists installed plugins' canonical LV2 URIs using Lilv.
+A native LV2 page stores `lv2:<canonical URI>`, not a GStreamer factory.
+
+The versioned worker recipe is a **complete, explicit serial chain**:
 
 ```text
-lv2v1|48000|effect|http%3A%2F%2Fexample.org%2Fplugin%23id
+lv2v2|48000|2|equalizer|urn%3Aexample%3Aeq|compressor|urn%3Aexample%3Acompressor
 ```
 
-The fields are sample rate, stable internal element ID and percent-encoded
-canonical LV2 URI. `libfwdspmgr/lv2.recipe.h` validates and emits this
-without loading plugin code. `rrlv2dsp` independently resolves the URI,
-validates required features and audio/control ports, then instantiates
-the plugin. It converts S16LE mono at the process boundary to the LV2
-host's float processing buffers.
+The fields are PCM rate, effect count, then pairs of stable internal block
+ID and percent-encoded canonical LV2 URI in **execution order**. The pure
+compiler in `libfwdspmgr/lv2.recipe.h` follows saved `src → sink`
+cables rather than editor insertion order, requires one public IN and one
+public OUT, rejects disconnected/cyclic/branched layouts, and validates
+every typed PCM pin and clock. Maximum 16 effects and 1023 bytes of
+serialized recipe. This is prerelease v2; the old experimental v1 format
+is intentionally not supported.
 
-**Initial executable limitation:** exactly one LV2 plugin per IC process,
-one mono audio input and one mono output, plus scalar ControlPorts. Plugins
-requiring additional host features or Atom/MIDI/event ports, multi-channel
-plugins, and multi-plugin native LV2 chains must fail closed. The planned
-next phase adds an inner-graph multi-plugin schedule and typed taps while
-keeping **one worker per IC placement**, not one worker per effect.
-This first stage is POSIX-oriented; Windows spawning requires a verified
-native build and binary transport before claiming support.
+`rrlv2dsp` validates each plugin and its required host features *before*
+reporting READY, instantiates each plugin with Lilv, and connects its
+float audio input/output buffers in the compiled order. Framed S16LE mono
+crosses the subprocess boundary only once per chain, not once per effect.
+Numeric control packets address an **individual effect's stable node ID**
+and its LV2 port symbol, so similarly named controls on adjacent effects
+do not collide. Pause suppresses output; shutdown retires all effects.
+
+**Current restrictions:** a linear mono chain with exactly one audio input
+and output per effect, scalar ControlPorts, and explicit 16/44.1/48 kHz
+PCM contract. Branched graphs, multiple independent taps, stereo,
+Atom/MIDI/CV/event ports, plugin-required host features, state snapshots
+and seamless multi-generation replacement remain unsupported. Plugins
+requiring those features fail before READY. One process belongs to each
+*placed IC*, regardless of the number of effects inside. This stage is
+POSIX-oriented; Windows requires separate validation.
 
 ## Modem subprocess boundary
 
@@ -145,8 +156,8 @@ Specific backends may additionally use out-of-process transports.
 7. On disconnect, shutdown or crash: stop publication, retire the process,
    record errors and clean up outstanding input frames.
 
-Some steps remain TODO for server-side LV2 activation, native multi-plugin
-chains, state snapshot/restore and generic hot replacement. Those should
+Some steps remain TODO for server-side LV2 activation, branched native LV2 graphs and taps,
+state snapshot/restore and generic hot replacement. Those should
 not be confused with the existence of `rrlv2dsp` source.
 
 `make test` includes pure LV2 recipe validation. No automatic build/CI is
