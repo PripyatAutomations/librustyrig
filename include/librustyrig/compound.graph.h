@@ -168,7 +168,10 @@ bool rr_compound_graph_unexpose(rr_compound_graph_t *graph,
    const char *internal_node, const char *internal_port);
 
 /* A promoted property is a forwarding alias, not a duplicate property
- * value or schema. Ask the ultimate provider for its typed descriptor. */
+ * value or schema. Ask the ultimate provider for its typed descriptor.
+ * Specialized LV2/GStreamer/GNU Radio pages may expose controls on their
+ * own native provider nodes; the worker host must bind these aliases to the
+ * corresponding instance-private controls. No worker is launched here. */
 bool rr_compound_graph_expose_property(rr_compound_graph_t *graph,
    const char *external_property, const char *internal_node,
    const char *internal_property);
