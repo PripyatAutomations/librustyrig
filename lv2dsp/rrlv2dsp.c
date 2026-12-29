@@ -12,6 +12,7 @@
 #include <libfwdspmgr/fwdsp-mgr.h>
 #include <libfwdspmgr/lv2.recipe.h>
 #include <libfwdspmgr/lv2-midi-short.h>
+#include <libfwdspmgr/lv2-aux-frame.h>
 #include <glib.h>
 #include <errno.h>
 #include <math.h>
@@ -34,6 +35,8 @@ typedef struct {
    float value,held_value,min,max;
    bool writable,has_min,has_max;
    bool cv_input,cv_output;
+   bool aux_emitted;
+   double aux_previous;
    float *cv_samples; /* LV2 CVPort is audio-rate, not a scalar ControlPort */
 } lv2d_port_t;
 typedef struct {
@@ -104,6 +107,47 @@ static bool frame_write(const uint8_t *data,uint32_t bytes) {
                  (uint8_t)(bytes>>8),(uint8_t)bytes};
    return write_full(STDOUT_FILENO,h,4) &&
           write_full(STDOUT_FILENO,data,bytes);
+}
+/* Frame bit is scoped to native processor stdout; PCM stays separate. */
+static bool aux_frame_write(const rr_lv2_aux_frame_t *event) {
+   if(!rr_lv2_aux_valid(event))return false;
+   const uint32_t frame=(uint32_t)sizeof(*event)|FWDSP_FRAME_STREAM_HEADER;
+   uint8_t h[4]={(uint8_t)(frame>>24),(uint8_t)(frame>>16),
+                 (uint8_t)(frame>>8),(uint8_t)frame};
+   return write_full(STDOUT_FILENO,h,sizeof(h)) &&
+          write_full(STDOUT_FILENO,event,sizeof(*event));
+}
+static bool lv2_aux_emit_cv(lv2d_effect_t *effect,lv2d_port_t *p) {
+   if(!effect || !p || !p->cv_output || !p->symbol)return true;
+   const double value=p->cv_samples[0];
+   if(!isfinite(value) || (p->aux_emitted && p->aux_previous==value))
+      return true;
+   rr_lv2_aux_frame_t event={.magic=RR_LV2_AUX_MAGIC,
+                              .type=RR_LV2_AUX_CV,.cv_value=value};
+   g_strlcpy(event.node,effect->id,sizeof(event.node));
+   g_strlcpy(event.port,p->symbol,sizeof(event.port));
+   if(!aux_frame_write(&event))return false;
+   p->aux_emitted=true;p->aux_previous=value;
+   return true;
+}
+static bool lv2_aux_emit_midi(lv2d_effect_t *effect,LV2_URID midi_type) {
+   if(!effect || effect->midi_out<0 || !effect->atom_output)return true;
+   const LV2_Atom_Sequence *seq=(const LV2_Atom_Sequence *)effect->atom_output;
+   if(seq->atom.size<sizeof(seq->body) ||
+      seq->atom.size>LV2D_MIDI_BUFFER-sizeof(LV2_Atom))return false;
+   LV2_ATOM_SEQUENCE_FOREACH(seq,entry) {
+      if(entry->body.type!=midi_type)continue;
+      const uint8_t *bytes=(const uint8_t *)(entry+1);
+      if(!rr_lv2_midi_short_valid(bytes,entry->body.size))continue;
+      rr_lv2_aux_frame_t event={.magic=RR_LV2_AUX_MAGIC,
+                                .type=RR_LV2_AUX_MIDI,
+                                .midi_length=(uint8_t)entry->body.size};
+      g_strlcpy(event.node,effect->id,sizeof(event.node));
+      g_strlcpy(event.port,effect->midi_out_symbol,sizeof(event.port));
+      memcpy(event.midi,bytes,event.midi_length);
+      if(!aux_frame_write(&event))return false;
+   }
+   return true;
 }
 static bool decimal(const char *s,unsigned long *value) {
    if(!s || !*s)return false;
@@ -312,7 +356,7 @@ static lv2d_port_t *cv_port(lv2d_effect_t *effect,
    if(!effect || !g_str_has_prefix(pin,"cv:"))return NULL;
    for(unsigned i=0;i<effect->port_count;i++) {
       lv2d_port_t *p=&effect->ports[i];
-      if(p->symbol && p->writable==input &&
+      if(p->symbol && (input?p->cv_input:p->cv_output) &&
          !strcmp(p->symbol,pin+3))return p;
    }
    return NULL;
@@ -590,12 +634,21 @@ int main(int argc,char **argv) {
                effect->midi_pending=0;
             }
             lilv_instance_run(effect->instance,batch);
+            for(unsigned j=0;j<effect->port_count;j++)
+               if(effect->ports[j].cv_output &&
+                  !lv2_aux_emit_cv(effect,&effect->ports[j])) {
+                  running=false;break;
+               }
+            if(!running || !lv2_aux_emit_midi(effect,midi_urid)) {
+               running=false;break;
+            }
             for(unsigned a=0;a<aux_count;a++) {
                const lv2d_aux_edge_t *e=&aux[a];
                if(e->from==k && e->type==RR_SIGNAL_MIDI)
                   forward_midi(effect,&effects[e->to],midi_urid);
             }
          }
+         if(!running)break;
          const float *last_output=effects[last].output;
          for(unsigned j=0;j<batch;j++) {
             float v=last_output[j];
@@ -608,7 +661,7 @@ int main(int argc,char **argv) {
          }
          pos+=batch;
       }
-      if(!frame_write(produced,bytes))break;
+      if(!running || !frame_write(produced,bytes))break;
    }
 cleanup:
    if(!ready) {
