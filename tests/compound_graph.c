@@ -531,6 +531,14 @@ int main(void) {
       const char *plugin=domain_type==RR_COMPOUND_PAGE_GNURADIO?
          "gr:blocks_multiply_const_vxx":"lv2:gain";
       assert(rr_compound_graph_add_native(typed,"processor",plugin,provider));
+      /* A specialized IC must publish instance-private plugin controls,
+       * not just PCM endpoints. Reject accidental foreign targets. */
+      assert(rr_compound_graph_expose_property(typed,
+         "GAIN","processor","gain"));
+      assert(!rr_compound_graph_expose_property(typed,
+         "GAIN","processor","other"));
+      assert(!rr_compound_graph_expose_property(typed,
+         "MISSING","absent","gain"));
       assert(rr_compound_graph_add_port(typed,"processor","in",AUDIO,48000,false,false));
       assert(rr_compound_graph_add_port(typed,"processor","out",AUDIO,48000,true,false));
       assert(rr_compound_graph_expose(typed,cat,"IN",false,"processor","in"));
