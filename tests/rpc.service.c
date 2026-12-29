@@ -3,10 +3,12 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <glib.h>
 static unsigned echo_calls;
 static bool allow(const char *origin,const char *method,void *user) {
    (void)method;(void)user;
-   return !strcmp(origin,"12345678-1234-4234-9234-123456789abc");
+   /* Authenticated node UUIDs are case-insensitive identifiers. */
+   return !g_ascii_strcasecmp(origin,"12345678-1234-4234-9234-123456789abc");
 }
 static bool echo(const char *origin,const char *method,const char *in,
                  char *out,size_t cap,void *user) {
