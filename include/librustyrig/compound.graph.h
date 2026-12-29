@@ -68,6 +68,7 @@ typedef struct {
    const char *instance_id, *plugin_id, *provider, *definition_id;
    bool compound;
    double x, y;
+   const char *label; /* per-placement override, not the definition title */
 } rr_compound_node_view_t;
 typedef struct {
    const char *id;
@@ -119,6 +120,9 @@ bool rr_compound_graph_add_instance(rr_compound_graph_t *graph,
  * The parent must be revalidated and revisioned before activation. */
 bool rr_compound_graph_retarget_instance(rr_compound_graph_t *graph,
    const char *instance, const char *definition_id);
+/* Set the face label on this placement alone. Empty removes the override. */
+bool rr_compound_graph_set_instance_label(rr_compound_graph_t *graph,
+   const char *instance, const char *label);
 bool rr_compound_graph_add_port(rr_compound_graph_t *graph,
    const char *native_instance, const char *port_id,
    uint32_t signal_type, uint32_t rate_hz, bool output, bool allow_mix);
