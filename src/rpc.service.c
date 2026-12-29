@@ -77,6 +77,9 @@ bool rr_rpc_service_dispatch(rr_rpc_service_registry_t *r,
    g_hash_table_foreach_remove(r->replays,replay_expired,&now);
    char key[80];
    g_snprintf(key,sizeof(key),"%s|%s",origin,request->correlation);
+   /* UUID spelling may differ between a configured peer and an incoming
+    * authenticated origin. Treat uppercase/lowercase UUIDs identically. */
+   for(size_t i=0;key[i];i++)key[i]=g_ascii_tolower(key[i]);
    replay_t *cached=g_hash_table_lookup(r->replays,key);
    if(cached) {
       if(strcmp(cached->request,check) ||
