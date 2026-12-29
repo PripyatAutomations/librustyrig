@@ -48,6 +48,14 @@ typedef struct {
    char target[RR_COMPOUND_PATH_MAX], input[RR_COMPOUND_NAME_MAX];
    uint32_t signal_type, rate_hz; /* 0 rate means unconstrained */
 } rr_compound_plan_wire_t;
+/* Fully resolved native/opaque-host socket contracts. A one-block IC has
+ * no internal cable to infer its clock from, so every declared pin must be
+ * carried into the execution plan. Paths are qualified per placement. */
+typedef struct {
+   char path[RR_COMPOUND_PATH_MAX], pin[RR_COMPOUND_NAME_MAX];
+   uint32_t signal_type,rate_hz;
+   bool output,allow_mix;
+} rr_compound_plan_port_t;
 
 rr_compound_graph_t *rr_compound_graph_new(void);
 void rr_compound_graph_free(rr_compound_graph_t *graph);
@@ -251,6 +259,9 @@ rr_compound_plan_t *rr_compound_subprocess_plan_build(
    char *error, size_t capacity);
 size_t rr_compound_plan_node_count(const rr_compound_plan_t *plan);
 size_t rr_compound_plan_wire_count(const rr_compound_plan_t *plan);
+size_t rr_compound_plan_port_count(const rr_compound_plan_t *plan);
+const rr_compound_plan_port_t *rr_compound_plan_port(
+   const rr_compound_plan_t *plan,size_t index);
 size_t rr_compound_plan_island_count(const rr_compound_plan_t *plan);
 const rr_compound_plan_node_t *rr_compound_plan_node(const rr_compound_plan_t *plan, size_t index);
 const rr_compound_plan_wire_t *rr_compound_plan_wire(const rr_compound_plan_t *plan, size_t index);
