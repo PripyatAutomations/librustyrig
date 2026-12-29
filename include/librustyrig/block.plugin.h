@@ -16,7 +16,11 @@
 #include <stdint.h>
 #define RR_BLOCK_PLUGIN_ABI_VERSION 1u
 #define RR_BLOCK_PLUGIN_MAX_STATE_BYTES (256u * 1024u)
-#define RR_BLOCK_PLUGIN_MAX_PROCESS_FRAMES 320u
+#define RR_BLOCK_PLUGIN_MAX_PROCESS_FRAMES 960u
+/* This legacy public include and rrpb/block.runtime.h describe the same ABI.
+ * Use a shared definition guard so either header may be included first. */
+#ifndef RR_BLOCK_PLUGIN_ABI_V1_TYPES_DEFINED
+#define RR_BLOCK_PLUGIN_ABI_V1_TYPES_DEFINED 1
 typedef enum {
    RR_BLOCK_PLUGIN_PCM_F32=1,
    RR_BLOCK_PLUGIN_NUMBER=2,
@@ -67,4 +71,5 @@ typedef struct {
  * Validate ABI, callback table, type/port identities and version before use. */
 typedef const rr_block_plugin_api_v1_t *
    (*rr_block_plugin_entry_v1_fn)(uint32_t requested_abi);
+#endif /* RR_BLOCK_PLUGIN_ABI_V1_TYPES_DEFINED */
 #endif
