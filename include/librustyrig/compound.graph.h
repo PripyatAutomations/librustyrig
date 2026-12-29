@@ -148,8 +148,10 @@ char *rr_compound_catalog_unplace_and_remove(
 bool rr_compound_graph_add_port(rr_compound_graph_t *graph,
    const char *native_instance, const char *port_id,
    uint32_t signal_type, uint32_t rate_hz, bool output, bool allow_mix);
-/* Change an existing PCM input's explicit fan-in policy without deleting its
- * stable socket. Disallow disabling mixing while >1 source is connected. */
+/* Change an existing typed input's explicit fan-in policy without
+ * deleting its stable socket. Disallow disabling fan-in while more than
+ * one producer is wired. Combining semantics belong to the chosen
+ * signal executor, never to an implicit type conversion. */
 bool rr_compound_graph_set_input_mix(rr_compound_graph_t *graph,
    const char *instance,const char *port_id,bool allow_mix);
 bool rr_compound_graph_connect(rr_compound_graph_t *graph,
