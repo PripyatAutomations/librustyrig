@@ -103,12 +103,18 @@ bool rr_remote_audio_profile_from_trunk(const rr_audio_route_addon_t *addon,
    if(!a)return false;
    const char *b=strchr(a+1,'|');
    rr_remote_audio_profile_t parsed={0};
-   if(b) {
+   if(b && strcmp(b+1,"secure")) {
       if(strncmp(b+1,"audio=",6))return false;
-      /* The serialized trunk state and the peer offer must obey the same
-       * canonical codec/rate/channel contract. sscanf accepts whitespace,
-       * signs and noncanonical numbers that the offer parser rejects. */
-      if(!rr_remote_audio_profile_parse_offer(b+7,&parsed))return false;
+      const char *end=strchr(b+1,'|');
+      if(end && strcmp(end+1,"secure"))return false;
+      size_t n=end?(size_t)(end-(b+7)):strlen(b+7);
+      if(n>=64u)return false;
+      char offer[64];
+      memcpy(offer,b+7,n);
+      offer[n]=0;
+      /* Parse only the audio offer, not the independently validated
+       * optional trailing secure marker. */
+      if(!rr_remote_audio_profile_parse_offer(offer,&parsed))return false;
    }
    if(!rr_remote_audio_profile_valid(&parsed))return false;
    *profile=parsed;
@@ -126,9 +132,11 @@ bool rr_remote_audio_profile_set_trunk(
    size_t base=second?(size_t)(second-addon->state):strlen(addon->state);
    if(base>=sizeof(addon->state))return false;
    char value[sizeof(addon->state)];
-   int n=g_snprintf(value,sizeof(value),"%.*s|audio=%s,%u,%u",
+   const bool secure=(second && !strcmp(second+1,"secure")) ||
+      (second && g_str_has_suffix(second,"|secure"));
+   int n=g_snprintf(value,sizeof(value),"%.*s|audio=%s,%u,%u%s",
        (int)base,addon->state,rr_remote_audio_codec_name(profile->codec),
-       profile->rate_hz,profile->channels);
+       profile->rate_hz,profile->channels,secure?"|secure":"");
    if(n<0 || (size_t)n>=sizeof(value))return false;
    g_strlcpy(addon->state,value,sizeof(addon->state));
    return true;
