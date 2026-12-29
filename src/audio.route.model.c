@@ -2478,6 +2478,76 @@ bool rr_audio_route_trunk_remove(rr_audio_route_document_t *doc, unsigned index)
    return true;
 }
 
+bool rr_audio_route_compound_unwrap_page(rr_audio_route_document_t *doc,
+   unsigned inside_page,char *error,size_t capacity) {
+   if(error && capacity) *error=0;
+   if(!doc || !rr_audio_route_page_valid(doc,inside_page)) return false;
+   unsigned pair=doc->trunk_count;
+   for(unsigned i=0;i<doc->trunk_count;i++)
+      if(doc->trunks[i].compound_page==inside_page) {
+         if(pair!=doc->trunk_count) {
+            if(error && capacity) g_snprintf(error,capacity,
+               "Multiple IC interfaces own page %u",inside_page);
+            return false;
+         }
+         pair=i;
+      }
+   if(pair==doc->trunk_count) return false;
+   const rr_audio_route_trunk_t *trunk=&doc->trunks[pair];
+   /* A connected public interface cannot disappear without explicit
+    * cable removal and user confirmation. */
+   for(unsigned i=0;i<trunk->circuits;i++)
+      if(trunk->channel[i].source[0] || trunk->channel[i].destination[0] ||
+         trunk->channel[i].direction) {
+         if(error && capacity) g_snprintf(error,capacity,
+            "Disconnect IC interface circuits before converting this page");
+         return false;
+      }
+   char definition[RR_COMPOUND_NAME_MAX];
+   g_snprintf(definition,sizeof(definition),"page.%u",inside_page);
+   for(unsigned i=0;i<doc->addon_count;i++) {
+      const char *ref=rr_audio_route_compound_instance_definition(&doc->addons[i]);
+      if(ref && !strcmp(ref,definition)) {
+         if(error && capacity) g_snprintf(error,capacity,
+            "IC instance %s still references %s; detach or remove it first",
+            doc->addons[i].id,definition);
+         return false;
+      }
+   }
+   rr_compound_catalog_t *catalog=doc->compound_catalog[0] ?
+      rr_compound_catalog_parse(doc->compound_catalog,error,capacity):NULL;
+   if(doc->compound_catalog[0] && !catalog) return false;
+   for(size_t d=0;catalog && d<rr_compound_catalog_definition_count(catalog);d++) {
+      const char *id=rr_compound_catalog_definition_at(catalog,d);
+      const rr_compound_graph_t *graph=rr_compound_catalog_graph(catalog,id);
+      for(size_t n=0;graph && n<rr_compound_graph_node_count(graph);n++) {
+         rr_compound_node_view_t node={0};
+         if(rr_compound_graph_node_at(graph,n,&node) && node.compound &&
+            node.definition_id && !strcmp(node.definition_id,definition)) {
+            if(error && capacity) g_snprintf(error,capacity,
+               "IC definition %s references %s; detach it first",id,definition);
+            rr_compound_catalog_free(catalog);
+            return false;
+         }
+      }
+   }
+   rr_compound_catalog_free(catalog);
+   rr_audio_route_document_t *draft=g_memdup2(doc,sizeof(*doc));
+   if(!draft) return false;
+   memmove(&draft->trunks[pair],&draft->trunks[pair+1],
+      (draft->trunk_count-pair-1)*sizeof(draft->trunks[0]));
+   memset(&draft->trunks[--draft->trunk_count],0,sizeof(draft->trunks[0]));
+   char *serialized=rr_audio_route_document_format(draft);
+   rr_audio_route_document_t *verified=serialized ?
+      g_new0(rr_audio_route_document_t,1):NULL;
+   bool ok=serialized && verified &&
+      rr_audio_route_document_parse(serialized,verified,error,capacity);
+   if(ok) *doc=*draft;
+   else if(error && capacity && !*error)
+      g_snprintf(error,capacity,"IC conversion failed validation; no changes made");
+   g_free(verified);g_free(serialized);g_free(draft);
+   return ok;
+}
 bool rr_audio_route_compound_shape_set(rr_audio_route_document_t *doc,
                                         unsigned index,unsigned shape) {
    if (!doc || index>=doc->trunk_count ||
