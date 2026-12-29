@@ -70,6 +70,36 @@ static rr_compound_graph_t *branches(const rr_compound_catalog_t *cat,
    assert(rr_compound_graph_expose(g,cat,"OUT",true,"join","src"));
    return g;
 }
+/* Same two effects have three independent private connections:
+ * PCM, CV, and MIDI. None of them is a public wire without INSIDE binding. */
+static rr_compound_graph_t *mixed(const rr_compound_catalog_t *cat) {
+   rr_compound_graph_t *g=rr_compound_graph_new();
+   assert(g && rr_compound_graph_set_page_type(g,RR_COMPOUND_PAGE_LV2));
+   for(unsigned i=0;i<2;i++) {
+      const char *id=i?"second":"first";
+      assert(rr_compound_graph_add_native(g,id,
+         "lv2:urn:rustyrig:lv2:test","lv2"));
+      assert(rr_compound_graph_add_port(g,id,"sink",3,48000,false,false));
+      assert(rr_compound_graph_add_port(g,id,"src",3,48000,true,false));
+      assert(rr_compound_graph_add_port(g,id,"cv:gain",RR_SIGNAL_NUMBER,
+                                       0,false,false));
+      if(i)assert(rr_compound_graph_add_port(g,id,"midi",RR_SIGNAL_MIDI,
+                                             0,false,false));
+   }
+   assert(rr_compound_graph_add_port(g,"first","cv:envelope",
+                                    RR_SIGNAL_NUMBER,0,true,false));
+   assert(rr_compound_graph_add_port(g,"first","midi",
+                                    RR_SIGNAL_MIDI,0,true,false));
+   assert(rr_compound_graph_connect(g,cat,"first","src","second","sink"));
+   assert(rr_compound_graph_connect(g,cat,
+      "first","cv:envelope","second","cv:gain"));
+   assert(rr_compound_graph_connect(g,cat,"first","midi","second","midi"));
+   assert(rr_compound_graph_expose(g,cat,"IN",false,"first","sink"));
+   assert(rr_compound_graph_expose(g,cat,"OUT",true,"second","src"));
+   assert(rr_compound_graph_expose(g,cat,"ENVELOPE",true,
+                                   "first","cv:envelope"));
+   return g;
+}
 int main(void) {
    char error[192]={0};
    rr_compound_catalog_t *cat=rr_compound_catalog_new();
@@ -110,6 +140,15 @@ int main(void) {
    assert(!rr_pipeline_compound_lv2_compile(cat,"native.branch.unjoined",
                                             &rate,error,sizeof(error)));
    assert(strstr(error,"invalid graph"));
+
+   assert(rr_compound_catalog_publish(cat,"native.mixed",1,
+      mixed(cat),error,sizeof(error)));
+   recipe=rr_pipeline_compound_lv2_compile(cat,"native.mixed",
+                                            &rate,error,sizeof(error));
+   assert(recipe && rate==48000 &&
+      g_str_has_prefix(recipe,"lv2v4|48000|2|1|0|1|2|"));
+   assert(strstr(recipe,"|0|1|2|") && strstr(recipe,"|0|1|9|"));
+   g_free(recipe);
 
    assert(rr_compound_catalog_publish(cat,"native.unclocked",1,
       one(cat,0,"lv2:http://example.org/plugin#amp"),
