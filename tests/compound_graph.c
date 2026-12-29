@@ -584,6 +584,14 @@ int main(void) {
           strstr(launch,"appsink name=rrn2") &&
           strstr(launch,"rrn0.src ! rrn1.sink") &&
           strstr(launch,"rrn1.src ! rrn2.sink"));
+   char element_name[32]={0};
+   assert(rr_gst_pipeline_element_name(p,"effect",element_name,sizeof(element_name)));
+   assert(!strcmp(element_name,"rrn1"));
+   assert(rr_gst_pipeline_element_name(p,"source",element_name,sizeof(element_name)));
+   assert(!strcmp(element_name,"rrn0"));
+   assert(!rr_gst_pipeline_element_name(p,"unknown",element_name,sizeof(element_name)));
+   assert(!rr_gst_pipeline_element_name(p,"effect",element_name,3));
+   assert(!rr_gst_pipeline_element_name(NULL,"effect",element_name,sizeof(element_name)));
    g_free(launch);
    rr_compound_plan_free(p);
    /* Raw LV2 URIs are not Gst element factories. */
