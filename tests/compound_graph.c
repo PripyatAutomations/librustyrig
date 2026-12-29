@@ -606,6 +606,32 @@ int main(void) {
    assert(saved_gst && rr_compound_graph_import_source(saved_gst) &&
       !strcmp(rr_compound_graph_import_source(saved_gst),
               "appsrc name=rx-src ! volume ! appsink name=hub-sink"));
+   /* Exposed control aliases survive serialization on specialized ICs;
+    * their native targets remain private to each placed worker instance. */
+   for(unsigned kind=RR_COMPOUND_PAGE_GNURADIO;kind<=RR_COMPOUND_PAGE_LV2;kind++) {
+      const char *id=kind==RR_COMPOUND_PAGE_GNURADIO?
+         "user.gr.test":"user.lv2.test";
+      const rr_compound_graph_t *definition=rr_compound_catalog_graph(restored,id);
+      rr_compound_property_view_t alias={0};
+      assert(definition && rr_compound_graph_property_count(definition)==1);
+      assert(rr_compound_graph_property_at(definition,0,&alias));
+      assert(!strcmp(alias.external_id,"GAIN") &&
+             !strcmp(alias.node_id,"processor") &&
+             !strcmp(alias.property_id,"gain"));
+      rr_compound_graph_t *outside=rr_compound_graph_new();
+      assert(outside && rr_compound_graph_add_instance(outside,"one",id));
+      assert(rr_compound_graph_add_instance(outside,"two",id));
+      char native1[RR_COMPOUND_PATH_MAX],native2[RR_COMPOUND_PATH_MAX];
+      char control1[RR_COMPOUND_NAME_MAX],control2[RR_COMPOUND_NAME_MAX];
+      assert(rr_compound_resolve_property(restored,outside,"one","GAIN",
+         native1,sizeof(native1),control1,sizeof(control1)));
+      assert(rr_compound_resolve_property(restored,outside,"two","GAIN",
+         native2,sizeof(native2),control2,sizeof(control2)));
+      assert(!strcmp(native1,"one/processor") &&
+             !strcmp(native2,"two/processor") &&
+             !strcmp(control1,"gain") && !strcmp(control2,"gain"));
+      rr_compound_graph_free(outside);
+   }
    const rr_compound_graph_t *faces=rr_compound_catalog_graph(restored,
       "user.rx.placements");
    rr_compound_node_view_t a_face={0},b_face={0};
