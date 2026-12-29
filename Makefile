@@ -562,7 +562,7 @@ libfwdspmgr.so: libfwdspmgr.so.0
 lv2dsp: rrlv2dsp
 rrlv2dsp: lv2dsp/rrlv2dsp.c libfwdspmgr/fwdsp-mgr.h libfwdspmgr/lv2.recipe.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -I. -Iinclude \
-		$(shell $(PKG_CONFIG) --cflags lilv-0 glib-2.0 librustyaxe) \
+		$(shell $(PKG_CONFIG) --cflags lilv-0 glib-2.0 librustyscript) \
 		-o $@ lv2dsp/rrlv2dsp.c \
 		$(shell $(PKG_CONFIG) --libs lilv-0 glib-2.0 librustyaxe) -lm
 FWDSP_PKGS := gstreamer-1.0 gstreamer-app-1.0 glib-2.0 librustyaxe librrprotocol
