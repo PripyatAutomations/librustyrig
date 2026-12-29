@@ -74,6 +74,14 @@ int main(void) {
    assert(rr_compound_fwdsp_set_property(&instance,cat,"THRESHOLD",-12.));
    assert(sets==1 && !strcmp(element_name,"fx") &&
           !strcmp(property_name,"threshold") && property_value==-12.);
+   /* Changing a shared definition requires a new authorized worker
+    * generation. Never route new aliases into the old running instance. */
+   rr_compound_graph_t *next=rr_compound_graph_clone(
+      rr_compound_catalog_graph(cat,"user.comp"));
+   assert(next && rr_compound_catalog_publish(cat,"user.comp",2,
+      next,error,sizeof(error)));
+   assert(!rr_compound_fwdsp_set_property(&instance,cat,"THRESHOLD",-6.));
+   assert(sets==1);
    assert(!rr_compound_fwdsp_start(&instance,cat,"user.comp","proc.ic_001",
       output,NULL,error,sizeof(error)));
    assert(rr_compound_fwdsp_stop(&instance));
