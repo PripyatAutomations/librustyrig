@@ -767,7 +767,10 @@ char *rr_compound_catalog_unplace_and_remove(
    for(size_t d=0;d<draft->count && ok;d++) {
       definition_t *owner=&draft->defs[d];
       if(!strcmp(owner->id,definition)) continue;
-      rr_compound_graph_t *graph=owner->graph;
+      /* Work on an unpublished copy. A rejected revision may never
+       * modify its currently catalog-owned definition in place. */
+      rr_compound_graph_t *graph=rr_compound_graph_clone(owner->graph);
+      if(!graph) { ok=false;break; }
       bool changed=false;
       for(size_t n=0;n<graph->nodes;) {
          node_t *node=&graph->node[n];
@@ -787,18 +790,20 @@ char *rr_compound_catalog_unplace_and_remove(
          removed++;
          changed=true;
       }
-      if(changed) {
-         rr_compound_graph_t *copy=rr_compound_graph_clone(graph);
-         if(!copy || owner->revision==UINT64_MAX) {
-            rr_compound_graph_free(copy);ok=false;break;
+      if(changed && ok) {
+         if(owner->revision==UINT64_MAX) {
+            ok=false;
+         } else {
+            /* Publish owns graph on success; a failure leaves the original
+             * catalog definition and its revision completely unchanged. */
+            char id[RR_COMPOUND_NAME_MAX];
+            put(id,owner->id);
+            uint64_t revision=owner->revision+1;
+            ok=rr_compound_catalog_publish(draft,id,revision,graph,error,capacity);
+            if(ok) graph=NULL;
          }
-         /* Publish revision through the normal validator. */
-         char id[RR_COMPOUND_NAME_MAX];
-         put(id,owner->id);
-         uint64_t revision=owner->revision+1;
-         ok=rr_compound_catalog_publish(draft,id,revision,copy,error,capacity);
-         if(!ok) rr_compound_graph_free(copy);
       }
+      rr_compound_graph_free(graph);
    }
    if(ok) ok=rr_compound_catalog_remove(draft,definition);
    char *result=ok?rr_compound_catalog_format(draft):NULL;
