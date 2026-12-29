@@ -989,6 +989,45 @@ int main(void) {
    rr_compound_graph_free(blocked_owner);
    rr_compound_catalog_free(blocked_catalog);
 
+   /* Typed native LV2 auxiliary inputs: a NUMBER/CV source is not a
+    * MIDI byte source. The IC must expose each pin explicitly, and only
+    * the exact matching parent cable can authorize delivery. */
+   rr_compound_catalog_t *auxcat=rr_compound_catalog_new();
+   rr_compound_graph_t *auxdef=rr_compound_graph_new();
+   rr_compound_graph_t *auxroot=rr_compound_graph_new();
+   assert(auxcat && auxdef && auxroot);
+   assert(rr_compound_graph_set_page_type(auxdef,RR_COMPOUND_PAGE_LV2));
+   assert(rr_compound_graph_add_native(auxdef,"filter",
+      "lv2:urn:example:filter","lv2"));
+   assert(rr_compound_graph_add_port(auxdef,"filter","sink",3,48000,false,false));
+   assert(rr_compound_graph_add_port(auxdef,"filter","src",3,48000,true,false));
+   assert(rr_compound_graph_add_port(auxdef,"filter","cv:cutoff",2,0,false,false));
+   assert(rr_compound_graph_add_port(auxdef,"filter","midi",9,0,false,false));
+   assert(rr_compound_graph_expose(auxdef,auxcat,"IN",false,"filter","sink"));
+   assert(rr_compound_graph_expose(auxdef,auxcat,"OUT",true,"filter","src"));
+   assert(rr_compound_graph_expose(auxdef,auxcat,"CUTOFF",false,"filter","cv:cutoff"));
+   assert(rr_compound_graph_expose(auxdef,auxcat,"NOTES",false,"filter","midi"));
+   assert(rr_compound_catalog_publish(auxcat,"user.native.aux",1,
+      auxdef,error,sizeof(error)));
+   assert(rr_compound_graph_add_native(auxroot,"control.knob",
+      "rr-core:number","rr-core"));
+   assert(rr_compound_graph_add_port(auxroot,"control.knob","value",2,0,true,false));
+   assert(rr_compound_graph_add_native(auxroot,"midi.keys.ch1",
+      "rr-core:midi","rr-core"));
+   assert(rr_compound_graph_add_port(auxroot,"midi.keys.ch1","midi",9,0,true,false));
+   assert(rr_compound_graph_add_instance(auxroot,"ic_native","user.native.aux"));
+   assert(!rr_compound_graph_connect(auxroot,auxcat,
+      "control.knob","value","ic_native","NOTES"));
+   assert(!rr_compound_graph_connect(auxroot,auxcat,
+      "midi.keys.ch1","midi","ic_native","CUTOFF"));
+   assert(rr_compound_graph_connect(auxroot,auxcat,
+      "control.knob","value","ic_native","CUTOFF"));
+   assert(rr_compound_graph_connect(auxroot,auxcat,
+      "midi.keys.ch1","midi","ic_native","NOTES"));
+   assert(rr_compound_graph_wire_count(auxroot)==2);
+   rr_compound_graph_free(auxroot);
+   rr_compound_catalog_free(auxcat);
+
    rr_compound_catalog_text_free(serialized);
    rr_compound_catalog_free(restored);
    rr_compound_catalog_free(cat);
