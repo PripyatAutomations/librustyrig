@@ -56,7 +56,11 @@ bool rr_rpc_service_register(rr_rpc_service_registry_t *r,
    return true;
 }
 bool rr_rpc_service_unregister(rr_rpc_service_registry_t *r,const char *name) {
-   return r && name && g_hash_table_remove(r->entries,name);
+   if(!r || !name || !g_hash_table_remove(r->entries,name))return false;
+   /* Never replay a response from a removed implementation if a service
+    * with the same method name is registered again. */
+   g_hash_table_remove_all(r->replays);
+   return true;
 }
 bool rr_rpc_service_dispatch(rr_rpc_service_registry_t *r,
       const char *origin,const rr_rpc_message_t *request,
