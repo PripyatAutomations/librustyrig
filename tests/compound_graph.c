@@ -1002,11 +1002,11 @@ int main(void) {
    assert(rr_compound_graph_add_port(auxdef,"filter","sink",3,48000,false,false));
    assert(rr_compound_graph_add_port(auxdef,"filter","src",3,48000,true,false));
    assert(rr_compound_graph_add_port(auxdef,"filter","cv:cutoff",2,0,false,false));
-   assert(rr_compound_graph_add_port(auxdef,"filter","midi",9,0,false,false));
+   assert(rr_compound_graph_add_port(auxdef,"filter","midi:input",9,0,false,false));
    assert(rr_compound_graph_expose(auxdef,auxcat,"IN",false,"filter","sink"));
    assert(rr_compound_graph_expose(auxdef,auxcat,"OUT",true,"filter","src"));
    assert(rr_compound_graph_expose(auxdef,auxcat,"CUTOFF",false,"filter","cv:cutoff"));
-   assert(rr_compound_graph_expose(auxdef,auxcat,"NOTES",false,"filter","midi"));
+   assert(rr_compound_graph_expose(auxdef,auxcat,"NOTES",false,"filter","midi:input"));
    assert(rr_compound_catalog_publish(auxcat,"user.native.aux",1,
       auxdef,error,sizeof(error)));
    assert(rr_compound_graph_add_native(auxroot,"control.knob",
