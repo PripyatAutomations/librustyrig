@@ -23,9 +23,9 @@ ifeq ($(MSYSTEM),UCRT64)
 all: $(LIB) libfwdspmgr.dll fwdsp.exe
 else ifeq ($(DARWIN_HOST),Darwin)
 # Shared graph and native fwdsp subprocess both serve client and server.
-all: $(LIB) libfwdspmgr.0.dylib fwdsp-worker
+all: $(LIB) libfwdspmgr.0.dylib fwdsp-worker $(LV2DSP_TARGET)
 else
-all: $(LIB) libfwdspmgr.so fwdsp-worker build/plugins/rrblock-utility-dsp-0.2.0.so
+all: $(LIB) libfwdspmgr.so fwdsp-worker build/plugins/rrblock-utility-dsp-0.2.0.so $(LV2DSP_TARGET)
 endif
 
 build/iq.o: src/iq.c include/librustyrig/iq.h
@@ -441,6 +441,7 @@ install: all
 	install -Dm755 libfwdspmgr.0.dylib "$(DESTDIR)$(LIBDIR)/libfwdspmgr.0.dylib"
 	ln -sfn libfwdspmgr.0.dylib "$(DESTDIR)$(LIBDIR)/libfwdspmgr.dylib"
 	install -Dm755 fwdsp-worker "$(DESTDIR)$(PREFIX)/libexec/rustyrig/fwdsp"
+	@if [ -x rrlv2dsp ]; then install -Dm755 rrlv2dsp "$(DESTDIR)$(PREFIX)/libexec/rustyrig/rrlv2dsp"; fi
 	@set -e; for header in libfwdspmgr/*.h fwdsp/default-pipelines.h; do install -Dm644 "$$header" "$(DESTDIR)$(PREFIX)/include/$$header"; done
 else
 install: all librustyrig.so
@@ -448,6 +449,7 @@ install: all librustyrig.so
 	ln -sfn libfwdspmgr.so.0 "$(DESTDIR)$(LIBDIR)/libfwdspmgr.so"
 	@set -e; for header in libfwdspmgr/*.h fwdsp/default-pipelines.h; do install -Dm644 "$$header" "$(DESTDIR)$(PREFIX)/include/$$header"; done
 	install -Dm755 fwdsp-worker "$(DESTDIR)$(PREFIX)/libexec/rustyrig/fwdsp"
+	@if [ -x rrlv2dsp ]; then install -Dm755 rrlv2dsp "$(DESTDIR)$(PREFIX)/libexec/rustyrig/rrlv2dsp"; fi
 	install -Dm755 $(LIB) "$(DESTDIR)$(LIBDIR)/$(LIB)"
 	install -Dm755 build/plugins/rrblock-utility-dsp-0.2.0.so "$(DESTDIR)$(LIBDIR)/rustyrig/blocks/rrblock-utility-dsp-0.2.0.so"
 	ln -sfn $(LIB) "$(DESTDIR)$(LIBDIR)/librustyrig.so"
@@ -476,7 +478,7 @@ endif
 
 clean:
 	$(MAKE) -C midi clean
-	rm -rf build librustyrig.so librustyrig.so.1 librustyrig.dylib librustyrig.1.dylib libfwdspmgr.0.dylib libfwdspmgr.dylib libfwdspmgr.so libfwdspmgr.so.0 fwdsp-worker librustyrig.dll librustyrig.dll.a libfwdspmgr.dll libfwdspmgr.dll.a fwdsp.exe
+	rm -rf build librustyrig.so librustyrig.so.1 librustyrig.dylib librustyrig.1.dylib libfwdspmgr.0.dylib libfwdspmgr.dylib libfwdspmgr.so libfwdspmgr.so.0 fwdsp-worker librustyrig.dll librustyrig.dll.a libfwdspmgr.dll libfwdspmgr.dll.a fwdsp.exe rrlv2dsp
 
 world: all
 
@@ -515,6 +517,18 @@ libfwdspmgr.so: libfwdspmgr.so.0
 
 # The FWDSP worker and libfwdspmgr are owned by this shared source package,
 # not the server daemon. The executable retains its existing installation path.
+# Native LV2 is a standalone subprocess: no GStreamer dependency.
+# Install it whenever Lilv is available. Debian's build-deps guarantee this.
+ifneq ($(MSYSTEM),UCRT64)
+LV2DSP_TARGET := $(if $(shell $(PKG_CONFIG) --exists lilv-0 && echo yes),rrlv2dsp,)
+endif
+.PHONY: lv2dsp
+lv2dsp: rrlv2dsp
+rrlv2dsp: lv2dsp/rrlv2dsp.c libfwdspmgr/fwdsp-mgr.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -I. -Iinclude \
+		$(shell $(PKG_CONFIG) --cflags lilv-0 glib-2.0 librustyaxe) \
+		-o $@ lv2dsp/rrlv2dsp.c \
+		$(shell $(PKG_CONFIG) --libs lilv-0 glib-2.0 librustyaxe) -lm
 FWDSP_PKGS := gstreamer-1.0 gstreamer-app-1.0 glib-2.0 librustyaxe librrprotocol
 FWDSP_CFLAGS = $(shell $(PKG_CONFIG) --cflags $(FWDSP_PKGS))
 FWDSP_LIBS = $(shell $(PKG_CONFIG) --libs $(FWDSP_PKGS))
