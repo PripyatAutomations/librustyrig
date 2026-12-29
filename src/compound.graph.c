@@ -633,6 +633,12 @@ rr_compound_plan_t *rr_compound_subprocess_plan_build(
       }
    return plan;
 }
+rr_compound_plan_t *rr_compound_plan_clone(const rr_compound_plan_t *plan) {
+   if(!plan)return NULL;
+   rr_compound_plan_t *copy=malloc(sizeof(*copy));
+   if(copy)memcpy(copy,plan,sizeof(*copy));
+   return copy;
+}
 void rr_compound_plan_free(rr_compound_plan_t *plan) { free(plan); }
 size_t rr_compound_plan_node_count(const rr_compound_plan_t *plan) { return plan?plan->nodes:0; }
 size_t rr_compound_plan_wire_count(const rr_compound_plan_t *plan) { return plan?plan->wires:0; }
