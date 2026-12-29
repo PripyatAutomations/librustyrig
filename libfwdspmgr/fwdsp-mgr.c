@@ -1694,13 +1694,15 @@ bool fwdsp_lv2_processor_cv(const char *processor,const char *element,
    return lv2_control_send(processor,&msg);
 }
 bool fwdsp_lv2_processor_midi(const char *processor,const char *element,
-                             const uint8_t *bytes,size_t count) {
+                             const char *port,const uint8_t *bytes,size_t count) {
    if(!element || !*element || strlen(element)>=FWDSP_RECORD_USER_LEN ||
+      !port || !*port || strlen(port)>=FWDSP_RECORD_ID_LEN ||
       !rr_lv2_midi_short_valid(bytes,count))return false;
    struct fwdsp_control_msg msg={.magic=FWDSP_CTRL_MAGIC,
                                  .type=FWDSP_CTRL_LV2_MIDI,
                                  .value=(uint8_t)count};
    g_strlcpy(msg.record_user,element,sizeof(msg.record_user));
+   g_strlcpy(msg.record_id,port,sizeof(msg.record_id));
    memcpy(msg.record_file,bytes,count);
    return lv2_control_send(processor,&msg);
 }
