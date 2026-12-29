@@ -342,6 +342,7 @@ int main(int argc,char **argv) {
    unsigned rate=0,count=0,edge_count=0,first=0,last=0;
    lv2d_edge_t edges[RR_LV2_EDGE_MAX]={0};
    bool ready=false;
+   lv2d_urid_registry_t registry={0}; /* survives every plugin teardown */
    if(!unpack(recipe,&rate,effects,&count,edges,&edge_count,
               &first,&last))goto cleanup;
    LilvNode *audio=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#AudioPort");
@@ -354,9 +355,8 @@ int main(int argc,char **argv) {
       lilv_node_free(input);lilv_node_free(output);
       goto cleanup;
    }
-   lv2d_urid_registry_t registry={
-      .forward=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL),
-      .reverse=g_ptr_array_new_with_free_func(g_free)};
+   registry.forward=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);
+   registry.reverse=g_ptr_array_new_with_free_func(g_free);
    LV2_URID_Map map={.handle=&registry,.map=lv2d_urid_map};
    LV2_URID_Unmap unmap={.handle=&registry,.unmap=lv2d_urid_unmap};
    LV2_Feature map_feature={.URI=LV2_URID__map,.data=&map};
@@ -377,11 +377,7 @@ int main(int argc,char **argv) {
    lilv_node_free(audio);lilv_node_free(control);lilv_node_free(cv);
    lilv_node_free(input);lilv_node_free(output);
    lilv_node_free(atom);lilv_node_free(midi);
-   if(!valid) {
-      g_hash_table_destroy(registry.forward);
-      g_ptr_array_free(registry.reverse,TRUE);
-      goto cleanup;
-   }
+   if(!valid)goto cleanup;
    fprintf(stderr,"RRREADY1 PLAYING\n");
    fflush(stderr);
    ready=true;
@@ -449,12 +445,15 @@ int main(int argc,char **argv) {
                seq->body.unit=0;
                seq->body.pad=0;
                for(unsigned m=0;m<effect->midi_pending;m++) {
-                  uint8_t packet[sizeof(LV2_Atom_Event)+8]={0};
-                  LV2_Atom_Event *event=(LV2_Atom_Event *)packet;
+                  union {
+                     uint64_t alignment;
+                     uint8_t bytes[sizeof(LV2_Atom_Event)+8];
+                  } packet={0};
+                  LV2_Atom_Event *event=(LV2_Atom_Event *)packet.bytes;
                   event->time.frames=0;
                   event->body.type=midi_urid;
                   event->body.size=effect->midi_lengths[m];
-                  memcpy(packet+sizeof(LV2_Atom_Event),
+                  memcpy(packet.bytes+sizeof(LV2_Atom_Event),
                          effect->midi_bytes[m],effect->midi_lengths[m]);
                   (void)lv2_atom_sequence_append_event(seq,LV2D_MIDI_BUFFER,event);
                }
@@ -476,16 +475,16 @@ int main(int argc,char **argv) {
       }
       if(!frame_write(produced,bytes))break;
    }
-   if(ready) {
-      g_hash_table_destroy(registry.forward);
-      g_ptr_array_free(registry.reverse,TRUE);
-   }
 cleanup:
    if(!ready) {
       fprintf(stderr,"RRFAIL1 PLAYING\n");
       fflush(stderr);
    }
    for(unsigned i=0;i<RR_LV2_CHAIN_MAX;i++)effect_free(&effects[i]);
+   /* Plugins can use the URID features during deactivate/free: release
+    * the map only AFTER every instance has fully shut down. */
+   if(registry.forward)g_hash_table_destroy(registry.forward);
+   if(registry.reverse)g_ptr_array_free(registry.reverse,TRUE);
    g_free(effects);
    lilv_world_free(world);
    return ready?0:2;
