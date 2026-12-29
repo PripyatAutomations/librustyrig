@@ -17,7 +17,9 @@ typedef struct rr_compound_catalog rr_compound_catalog_t;
 typedef struct rr_compound_plan rr_compound_plan_t;
 /* A page is one execution domain. Graph pages can host a subprocess
  * compound through its public interface only; neither Gst nor GR primitives
- * are legal on ordinary routing pages. */
+ * are legal on ordinary routing pages. GSTREAMER pages accept both native Gst
+ * elements and LV2 elements resolved to Gst factories, in one worker graph.
+ * Legacy LV2-only pages are preserved for stored-catalog compatibility. */
 typedef enum {
    RR_COMPOUND_PAGE_GRAPH = 0,
    RR_COMPOUND_PAGE_GSTREAMER = 1,
@@ -291,7 +293,9 @@ size_t rr_compound_plan_island_count(const rr_compound_plan_t *plan);
 const rr_compound_plan_node_t *rr_compound_plan_node(const rr_compound_plan_t *plan, size_t index);
 const rr_compound_plan_wire_t *rr_compound_plan_wire(const rr_compound_plan_t *plan, size_t index);
 
-/* Generate a portable GStreamer pipeline for a typed page/compound plan.
+/* Generate a portable GStreamer pipeline for a typed page/compound plan,
+ * including Gst-hosted LV2 elements whose plugin IDs are lv2:<gst-factory>.
+ * Raw LV2 URIs are rejected: the fwdsp registry must resolve them first.
  * Factories and pads are explicit; no implicit links or converters.
  * Pure compilation: does not instantiate GStreamer, open hardware or start
  * an fwdsp worker. The destination host must revalidate its plugin catalog.
