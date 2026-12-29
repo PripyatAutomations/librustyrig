@@ -2,8 +2,14 @@
 #ifndef LIBRUSTYRIG_RPC_SERVICE_H
 #define LIBRUSTYRIG_RPC_SERVICE_H
 #include <librustyrig/rpc.message.h>
-/* Control-thread registry. Network verification and request deduplication
- * MUST happen before dispatch; registrations never grant mesh trust. */
+/* Control-thread registry. Network origin verification MUST happen before
+ * dispatch; registrations never grant mesh trust. This registry also caches
+ * up to 128 authenticated-origin/correlation replies until request expiry.
+ * Identical retries replay that reply without invoking the service again;
+ * changed payloads with a reused correlation ID fail closed. If the cache
+ * fills, new requests are rejected before handler invocation.
+ * This is process-local replay protection, NOT durable exactly-once delivery
+ * across restarts; side-effecting services still need idempotent commands. */
 typedef struct rr_rpc_service_registry rr_rpc_service_registry_t;
 typedef bool (*rr_rpc_service_authorize_fn)(const char *origin,
                          const char *method,void *user);
