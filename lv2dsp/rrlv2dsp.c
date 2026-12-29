@@ -45,6 +45,7 @@ typedef struct {
    float input[LV2D_BLOCK],output[LV2D_BLOCK];
    bool activated;
    int midi_in,midi_out;
+   char *midi_in_symbol,*midi_out_symbol;
    uint8_t *atom_input,*atom_output;
    uint8_t midi_bytes[LV2D_MIDI_PENDING][3];
    uint8_t midi_lengths[LV2D_MIDI_PENDING];
@@ -206,6 +207,8 @@ static void effect_free(lv2d_effect_t *e) {
    }
    g_free(e->atom_input);
    g_free(e->atom_output);
+   g_free(e->midi_in_symbol);
+   g_free(e->midi_out_symbol);
    g_free(e->id);g_free(e->uri);
 }
 static bool effect_load(lv2d_effect_t *e,LilvWorld *world,
@@ -253,11 +256,17 @@ static bool effect_load(lv2d_effect_t *e,LilvWorld *world,
          if(in) {
             if(e->midi_in>=0)return false;
             e->midi_in=(int)i;
+            const LilvNode *sym=lilv_port_get_symbol(plugin,p);
+            e->midi_in_symbol=sym?g_strdup(lilv_node_as_string(sym)):NULL;
+            if(!e->midi_in_symbol)return false;
             e->atom_input=g_malloc0(LV2D_MIDI_BUFFER);
             if(!e->atom_input)return false;
          } else {
             if(e->midi_out>=0)return false;
             e->midi_out=(int)i;
+            const LilvNode *sym=lilv_port_get_symbol(plugin,p);
+            e->midi_out_symbol=sym?g_strdup(lilv_node_as_string(sym)):NULL;
+            if(!e->midi_out_symbol)return false;
             e->atom_output=g_malloc0(LV2D_MIDI_BUFFER);
             if(!e->atom_output)return false;
          }
@@ -316,7 +325,10 @@ static bool aux_validate(lv2d_effect_t *effects,
       const lv2d_aux_edge_t *e=&edges[i];
       if(e->type==RR_SIGNAL_MIDI) {
          if(effects[e->from].midi_out<0 ||
-            effects[e->to].midi_in<0)return false;
+            effects[e->to].midi_in<0 ||
+            strcmp(e->source+5,effects[e->from].midi_out_symbol) ||
+            strcmp(e->target+5,effects[e->to].midi_in_symbol))
+            return false;
       } else if(e->type==RR_SIGNAL_NUMBER) {
          if(!cv_port(&effects[e->from],e->source,false) ||
             !cv_port(&effects[e->to],e->target,true))return false;
