@@ -465,6 +465,22 @@ int main(void) {
       400.,100.,second_ic,sizeof(second_ic),ic_error,sizeof(ic_error)));
    assert(strcmp(first_ic,second_ic));
    assert(doc->addon_count==2);
+   /* Only one outside IC label changes; the shared definition and the
+    * second placement retain their original identity. */
+   assert(rr_audio_route_compound_instance_set_label(doc,first_ic,
+      "My SSB Receiver"));
+   assert(!rr_audio_route_compound_instance_set_label(doc,first_ic,
+      "Invalid\\nLabel"));
+   assert(!strcmp(doc->addons[0].label,"My SSB Receiver"));
+   assert(!doc->addons[1].label[0]);
+   char *labeled_snapshot=rr_audio_route_document_format(doc);
+   rr_audio_route_document_t *label_read=g_new0(rr_audio_route_document_t,1);
+   assert(labeled_snapshot && label_read &&
+      rr_audio_route_document_parse(labeled_snapshot,label_read,
+         ic_error,sizeof(ic_error)));
+   assert(!strcmp(label_read->addons[0].label,"My SSB Receiver"));
+   assert(!label_read->addons[1].label[0]);
+   g_free(label_read);g_free(labeled_snapshot);
    rr_audio_route_ic_link_t in={0},between={0};
    const char *test_uuid="00000000-0000-4000-8000-000000000123";
    assert(rr_audio_route_document_ensure(doc,test_uuid));
