@@ -5,6 +5,10 @@
  */
 #define _POSIX_C_SOURCE 200809L
 #include <lilv/lilv.h>
+#include <lv2/atom/atom.h>
+#include <lv2/atom/util.h>
+#include <lv2/midi/midi.h>
+#include <lv2/urid/urid.h>
 #include <libfwdspmgr/fwdsp-mgr.h>
 #include <libfwdspmgr/lv2.recipe.h>
 #include <glib.h>
@@ -22,6 +26,8 @@
 #define LV2D_MAX_PORTS 256u
 #define LV2D_MAX_FRAME 65536u
 #define LV2D_BLOCK 1024u
+#define LV2D_MIDI_BUFFER 2048u
+#define LV2D_MIDI_PENDING 16u
 typedef struct {
    char *symbol;
    float value,min,max;
@@ -37,7 +43,35 @@ typedef struct {
    int audio_in,audio_out;
    float input[LV2D_BLOCK],output[LV2D_BLOCK];
    bool activated;
+   int midi_in;
+   uint8_t *atom_input;
+   uint8_t midi_bytes[LV2D_MIDI_PENDING][3];
+   uint8_t midi_lengths[LV2D_MIDI_PENDING];
+   unsigned midi_pending;
 } lv2d_effect_t;
+
+/* One stable URI map per worker; shared by all LV2 plugins in this process.
+ * URID 0 is reserved/invalid. Mapping is performed by the control-owned
+ * worker, not by the client's PCM callback. */
+typedef struct {
+   GHashTable *forward;
+   GPtrArray *reverse;
+} lv2d_urid_registry_t;
+static LV2_URID lv2d_urid_map(LV2_URID_Map_Handle handle,const char *uri) {
+   lv2d_urid_registry_t *r=handle;
+   if(!r || !uri)return 0;
+   gpointer found=g_hash_table_lookup(r->forward,uri);
+   if(found)return (LV2_URID)GPOINTER_TO_UINT(found);
+   LV2_URID id=(LV2_URID)r->reverse->len+1;
+   g_ptr_array_add(r->reverse,g_strdup(uri));
+   g_hash_table_insert(r->forward,g_strdup(uri),GUINT_TO_POINTER(id));
+   return id;
+}
+static const char *lv2d_urid_unmap(LV2_URID_Unmap_Handle handle,LV2_URID id) {
+   lv2d_urid_registry_t *r=handle;
+   return r && id && id<=r->reverse->len?
+      g_ptr_array_index(r->reverse,id-1):NULL;
+}
 
 static int read_full(int fd,void *buffer,size_t len) {
    uint8_t *p=buffer;
@@ -140,13 +174,15 @@ static void effect_free(lv2d_effect_t *e) {
       g_free(e->ports[i].symbol);
       g_free(e->ports[i].cv_samples);
    }
+   g_free(e->atom_input);
    g_free(e->id);g_free(e->uri);
 }
 static bool effect_load(lv2d_effect_t *e,LilvWorld *world,
                         const LilvPlugins *plugins,unsigned rate,
                         const LilvNode *audio,const LilvNode *control,
                         const LilvNode *cv,const LilvNode *input,
-                        const LilvNode *output) {
+                        const LilvNode *output,const LilvNode *atom,
+                        const LilvNode *midi,const LV2_Feature *const *features) {
    LilvNode *uri=lilv_new_uri(world,e->uri);
    const LilvPlugin *plugin=uri?lilv_plugins_get_by_uri(plugins,uri):NULL;
    lilv_node_free(uri);
@@ -154,16 +190,24 @@ static bool effect_load(lv2d_effect_t *e,LilvWorld *world,
       fprintf(stderr,"rrlv2dsp: missing LV2 plugin %s (%s)\n",e->id,e->uri);
       return false;
    }
-   LilvNodes *features=lilv_plugin_get_required_features(plugin);
-   const bool supported=!features || !lilv_nodes_size(features);
-   lilv_nodes_free(features);
+   LilvNodes *required=lilv_plugin_get_required_features(plugin);
+   bool supported=true;
+   if(required) {
+      LILV_FOREACH(nodes,it,required) {
+         const char *feature=lilv_node_as_uri(lilv_nodes_get(required,it));
+         if(!feature ||
+            (strcmp(feature,LV2_URID__map) &&
+             strcmp(feature,LV2_URID__unmap)))supported=false;
+      }
+      lilv_nodes_free(required);
+   }
    if(!supported) {
       fprintf(stderr,"rrlv2dsp: unsupported required host features: %s\n",e->id);
       return false;
    }
    e->port_count=lilv_plugin_get_num_ports(plugin);
    if(!e->port_count || e->port_count>LV2D_MAX_PORTS)return false;
-   e->audio_in=e->audio_out=-1;
+   e->audio_in=e->audio_out=e->midi_in=-1;
    for(uint32_t i=0;i<e->port_count;i++) {
       const LilvPort *p=lilv_plugin_get_port_by_index(plugin,i);
       const bool in=lilv_port_is_a(plugin,p,input);
@@ -173,6 +217,12 @@ static bool effect_load(lv2d_effect_t *e,LilvWorld *world,
          int *slot=in?&e->audio_in:&e->audio_out;
          if(*slot>=0)return false;
          *slot=(int)i;
+      } else if(lilv_port_is_a(plugin,p,atom)) {
+         if(!in || e->midi_in>=0 ||
+            !lilv_port_supports_event(plugin,p,midi))return false;
+         e->midi_in=(int)i;
+         e->atom_input=g_malloc0(LV2D_MIDI_BUFFER);
+         if(!e->atom_input)return false;
       } else if(lilv_port_is_a(plugin,p,control) ||
                 lilv_port_is_a(plugin,p,cv)) {
          lv2d_port_t *c=&e->ports[i];
@@ -194,12 +244,13 @@ static bool effect_load(lv2d_effect_t *e,LilvWorld *world,
       } else return false; /* Atom/MIDI, CV, stereo, unknown */
    }
    if(e->audio_in<0 || e->audio_out<0)return false;
-   e->instance=lilv_plugin_instantiate(plugin,rate,NULL);
+   e->instance=lilv_plugin_instantiate(plugin,rate,features);
    if(!e->instance)return false;
    for(uint32_t i=0;i<e->port_count;i++)
       lilv_instance_connect_port(e->instance,i,
          (int)i==e->audio_in?e->input:
          (int)i==e->audio_out?e->output:
+         (int)i==e->midi_in?e->atom_input:
          e->ports[i].cv_samples?e->ports[i].cv_samples:
          &e->ports[i].value);
    lilv_instance_activate(e->instance);
@@ -213,7 +264,25 @@ static void command(const struct fwdsp_control_msg *cmd,
    if(cmd->type==FWDSP_CTRL_SHUTDOWN){*running=false;return;}
    if(cmd->type==FWDSP_CTRL_PAUSE){*paused=true;return;}
    if(cmd->type==FWDSP_CTRL_RESUME){*paused=false;return;}
-   if(cmd->type==FWDSP_CTRL_FLUSH)return;
+   if(cmd->type==FWDSP_CTRL_FLUSH) {
+      for(unsigned i=0;i<count;i++)effects[i].midi_pending=0;
+      return;
+   }
+   if(cmd->type==FWDSP_CTRL_LV2_MIDI) {
+      if(!memchr(cmd->record_user,0,sizeof(cmd->record_user)) ||
+         cmd->value<1 || cmd->value>3 ||
+         ((uint8_t)cmd->record_file[0])<0x80)return;
+      for(unsigned i=0;i<count;i++) {
+         lv2d_effect_t *e=&effects[i];
+         if(strcmp(e->id,cmd->record_user))continue;
+         if(e->midi_in<0 || e->midi_pending>=LV2D_MIDI_PENDING)return;
+         unsigned at=e->midi_pending++;
+         e->midi_lengths[at]=cmd->value;
+         memcpy(e->midi_bytes[at],cmd->record_file,cmd->value);
+         return;
+      }
+      return;
+   }
    if(cmd->type!=FWDSP_CTRL_SET_PROPERTY &&
       cmd->type!=FWDSP_CTRL_LV2_CV ||
       !memchr(cmd->record_user,0,sizeof(cmd->record_user)) ||
@@ -283,16 +352,34 @@ int main(int argc,char **argv) {
       lilv_node_free(input);lilv_node_free(output);
       goto cleanup;
    }
-   bool valid=true;
-   for(unsigned i=0;i<count;i++) {
+   lv2d_urid_registry_t registry={
+      .forward=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL),
+      .reverse=g_ptr_array_new_with_free_func(g_free)};
+   LV2_URID_Map map={.handle=&registry,.map=lv2d_urid_map};
+   LV2_URID_Unmap unmap={.handle=&registry,.unmap=lv2d_urid_unmap};
+   LV2_Feature map_feature={.URI=LV2_URID__map,.data=&map};
+   LV2_Feature unmap_feature={.URI=LV2_URID__unmap,.data=&unmap};
+   const LV2_Feature *features[]={&map_feature,&unmap_feature,NULL};
+   const LV2_URID midi_urid=lv2d_urid_map(&registry,LV2_MIDI__MidiEvent);
+   const LV2_URID sequence_urid=lv2d_urid_map(&registry,LV2_ATOM__Sequence);
+   LilvNode *atom=lilv_new_uri(world,LV2_ATOM__AtomPort);
+   LilvNode *midi=lilv_new_uri(world,LV2_MIDI__MidiEvent);
+   bool valid=atom && midi && midi_urid && sequence_urid;
+   for(unsigned i=0;valid && i<count;i++) {
       if(!effect_load(&effects[i],world,plugins,rate,
-                      audio,control,cv,input,output)) {
+                      audio,control,cv,input,output,
+                      atom,midi,features)) {
          valid=false;break;
       }
    }
    lilv_node_free(audio);lilv_node_free(control);lilv_node_free(cv);
    lilv_node_free(input);lilv_node_free(output);
-   if(!valid)goto cleanup;
+   lilv_node_free(atom);lilv_node_free(midi);
+   if(!valid) {
+      g_hash_table_destroy(registry.forward);
+      g_ptr_array_free(registry.reverse,TRUE);
+      goto cleanup;
+   }
    fprintf(stderr,"RRREADY1 PLAYING\n");
    fflush(stderr);
    ready=true;
@@ -353,6 +440,24 @@ int main(int argc,char **argv) {
                if(p->cv_input)
                   for(unsigned f=0;f<batch;f++)p->cv_samples[f]=p->value;
             }
+            if(effect->midi_in>=0) {
+               LV2_Atom_Sequence *seq=(LV2_Atom_Sequence *)effect->atom_input;
+               seq->atom.type=sequence_urid;
+               seq->atom.size=sizeof(LV2_Atom_Sequence_Body);
+               seq->body.unit=0;
+               seq->body.pad=0;
+               for(unsigned m=0;m<effect->midi_pending;m++) {
+                  uint8_t packet[sizeof(LV2_Atom_Event)+8]={0};
+                  LV2_Atom_Event *event=(LV2_Atom_Event *)packet;
+                  event->time.frames=0;
+                  event->body.type=midi_urid;
+                  event->body.size=effect->midi_lengths[m];
+                  memcpy(packet+sizeof(LV2_Atom_Event),
+                         effect->midi_bytes[m],effect->midi_lengths[m]);
+                  (void)lv2_atom_sequence_append_event(seq,LV2D_MIDI_BUFFER,event);
+               }
+               effect->midi_pending=0;
+            }
             lilv_instance_run(effect->instance,batch);
          }
          const float *last_output=effects[last].output;
@@ -368,6 +473,10 @@ int main(int argc,char **argv) {
          pos+=batch;
       }
       if(!frame_write(produced,bytes))break;
+   }
+   if(ready) {
+      g_hash_table_destroy(registry.forward);
+      g_ptr_array_free(registry.reverse,TRUE);
    }
 cleanup:
    if(!ready) {
