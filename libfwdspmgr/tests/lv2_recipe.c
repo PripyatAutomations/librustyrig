@@ -17,6 +17,27 @@ static rr_compound_graph_t *one(const rr_compound_catalog_t *cat,
    assert(rr_compound_graph_expose(g,cat,"OUT",true,"filter","src"));
    return g;
 }
+/* Build effects out of signal order: the executable must follow cables,
+ * never insertion order or alphanumeric block IDs. */
+static rr_compound_graph_t *serial(const rr_compound_catalog_t *cat,
+                                   unsigned rate) {
+   rr_compound_graph_t *g=rr_compound_graph_new();
+   assert(g && rr_compound_graph_set_page_type(g,RR_COMPOUND_PAGE_LV2));
+   const char *ids[]={"compress","input_eq","limiter"};
+   const char *uris[]={"lv2:urn:rustyrig:test:compress",
+                       "lv2:urn:rustyrig:test:eq",
+                       "lv2:urn:rustyrig:test:limit"};
+   for(unsigned i=0;i<3;i++) {
+      assert(rr_compound_graph_add_native(g,ids[i],uris[i],"lv2"));
+      assert(rr_compound_graph_add_port(g,ids[i],"sink",3,rate,false,false));
+      assert(rr_compound_graph_add_port(g,ids[i],"src",3,rate,true,false));
+   }
+   assert(rr_compound_graph_connect(g,cat,"input_eq","src","compress","sink"));
+   assert(rr_compound_graph_connect(g,cat,"compress","src","limiter","sink"));
+   assert(rr_compound_graph_expose(g,cat,"IN",false,"input_eq","sink"));
+   assert(rr_compound_graph_expose(g,cat,"OUT",true,"limiter","src"));
+   return g;
+}
 int main(void) {
    char error[192]={0};
    rr_compound_catalog_t *cat=rr_compound_catalog_new();
@@ -28,8 +49,20 @@ int main(void) {
    char *recipe=rr_pipeline_compound_lv2_compile(cat,"native.test",
                                                  &rate,error,sizeof(error));
    assert(recipe && rate==44100 &&
-      g_str_has_prefix(recipe,"lv2v1|44100|filter|") &&
+      g_str_has_prefix(recipe,"lv2v2|44100|1|filter|") &&
       strstr(recipe,"%3A") && strstr(recipe,"%23"));
+   g_free(recipe);
+
+   assert(rr_compound_catalog_publish(cat,"native.chain",1,
+      serial(cat,48000),error,sizeof(error)));
+   recipe=rr_pipeline_compound_lv2_compile(cat,"native.chain",
+                                           &rate,error,sizeof(error));
+   assert(recipe && rate==48000 &&
+      g_str_has_prefix(recipe,"lv2v2|48000|3|input_eq|"));
+   const char *first=strstr(recipe,"|input_eq|");
+   const char *second=strstr(recipe,"|compress|");
+   const char *third=strstr(recipe,"|limiter|");
+   assert(first && second && third && first<second && second<third);
    g_free(recipe);
 
    assert(rr_compound_catalog_publish(cat,"native.unclocked",1,
