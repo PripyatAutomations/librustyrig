@@ -9,6 +9,7 @@
 #include <libfwdspmgr/fwdsp-mgr.h>
 #include <errno.h>
 #include <math.h>
+#include <stdbool.h>
 #include <poll.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -119,6 +120,7 @@ static void control_message(const struct fwdsp_control_msg *cmd,
 int main(int argc,char **argv) {
    const char *recipe=NULL;
    int control_fd=-1;
+   bool list=false;
    for(int i=1;i<argc;i++) {
       if(!strcmp(argv[i],"-p") && i+1<argc)recipe=argv[++i];
       else if(!strcmp(argv[i],"-C") && i+1<argc)
@@ -126,10 +128,23 @@ int main(int argc,char **argv) {
       else if((!strcmp(argv[i],"-f") || !strcmp(argv[i],"-M") ||
                !strcmp(argv[i],"-P")) && i+1<argc)i++;
       else if(!strcmp(argv[i],"-T")) { /* native processor role */ }
+      else if(!strcmp(argv[i],"--list"))list=true;
       else if(!strcmp(argv[i],"--help")) {
          fprintf(stderr,"rrlv2dsp -T -M native -P proc.id -C 3 -p lv2v1|rate|node|uri\n");
          return 0;
       } else {fprintf(stderr,"rrlv2dsp: unsupported argument\n");return 2;}
+   }
+   if(list) {
+      LilvWorld *catalog=lilv_world_new();
+      if(!catalog)return 2;
+      lilv_world_load_all(catalog);
+      const LilvPlugins *plugins=lilv_world_get_all_plugins(catalog);
+      LILV_FOREACH(plugins,i,plugins) {
+         const LilvPlugin *p=lilv_plugins_get(plugins,i);
+         puts(lilv_node_as_uri(lilv_plugin_get_uri(p)));
+      }
+      lilv_world_free(catalog);
+      return 0;
    }
    int exit_status=2;
    unsigned rate=0;
