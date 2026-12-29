@@ -28,5 +28,27 @@ int main(void) {
    memset(request.body,'x',sizeof(request.body)-1);
    request.body[sizeof(request.body)-1]=0;
    assert(!rr_rpc_message_encode(&request,wire));
+   /* Malformed frames do not partially overwrite an already decoded
+    * request (important when graph subscribers retain correlation state). */
+   rr_rpc_message_t unchanged={0};
+   strcpy(unchanged.method,"sentinel");
+   const char *bad_frames[]={
+      "RRPC2|Q|12345678-1234-4234-9234-123456789abc|100|user.echo|x",
+      "RRPC1|X|12345678-1234-4234-9234-123456789abc|100|user.echo|x",
+      "RRPC1|Q|12345678-1234-4234-9234-123456789abc|0|user.echo|x",
+      "RRPC1|Q|12345678-1234-4234-9234-123456789abc|18446744073709551616|user.echo|x",
+      "RRPC1|R|12345678-1234-4234-9234-123456789abc|100|user.echo|x",
+      "RRPC1|Q|12345678-1234-4234-9234-123456789abc|100|bad method|x"
+   };
+   for(size_t i=0;i<sizeof(bad_frames)/sizeof(bad_frames[0]);i++) {
+      assert(!rr_rpc_message_decode(bad_frames[i],strlen(bad_frames[i]),&unchanged));
+      assert(!strcmp(unchanged.method,"sentinel"));
+   }
+   char embedded_nul[]=
+      "RRPC1|Q|12345678-1234-4234-9234-123456789abc|100|user.echo|x";
+   size_t wirelen=strlen(embedded_nul);
+   embedded_nul[wirelen-1]=0;
+   assert(!rr_rpc_message_decode(embedded_nul,wirelen,&unchanged));
+   assert(!strcmp(unchanged.method,"sentinel"));
    return 0;
 }
