@@ -32,11 +32,29 @@ the host checks `rrserver_audio_routing_ic_stage_current()` and discards
 stale stages. An unspecified/AUTO clock (rate 0), CV/MESSAGE/IQ ports, and
 multiport classes are not silently adapted to the v1 mono-PCM processor ABI.
 
+**State-preserving handoff preparation:** Native IC stages now **own the
+exact immutable plan** (nodes, qualified ports, wires, and epoch) used
+to create their pinned module instances; graph activation must not fetch
+a second, possibly newer topology. A stage may be checked with
+`rrserver_audio_routing_ic_stage_complete()` and inspected through
+`rrserver_audio_routing_ic_stage_plan()` while it remains alive.
+`rrserver_audio_routing_ic_stage_transfer_state(previous,replacement,barrier)`
+requires the host's callback-draining and PTT-aware `rrpb_graph_barrier`.
+It maps surviving blocks by **full qualified instance path**, rejects
+module-type or clock changes without an explicit migration adapter,
+and uses bounded provider `save_state/load_state` under one suspension.
+If any surviving block cannot transfer state, replacement is rejected;
+the old stage remains untouched and the replacement is discarded. Resume
+is paired with every successful suspend. An epoch change also rejects
+the new stage. The v1 processor staging path accepts exactly one
+mono-PCM input and one output; other executor shapes must use their
+own ABI rather than a cast.
+
 **What remains:** These instances are **not scheduled, connected, or
 published into the live PCM graph** yet. The next host step must reconcile
-the staged leases with existing graph instances, preserve private state,
-negotiate AUTO clocks, validate every cross-boundary pin, and commit the
-whole graph through the existing quiescence/PTT interlock with rollback.
+the staged leases with existing graph instances, negotiate AUTO clocks,
+validate every cross-boundary pin, and commit the whole graph through
+the existing quiescence/PTT interlock with rollback.
 Only after that may an IC report live signal-processing health. Physical
 PCM ingress/egress and the corresponding Local Routing adapter are not
 complete. No second executor or hidden resampler should be introduced.
