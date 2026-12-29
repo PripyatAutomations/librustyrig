@@ -24,7 +24,7 @@ bool fwdsp_audio_native_processor_start(const char *name,const char *pipeline,
 static unsigned native_lv2_starts;
 bool fwdsp_lv2_processor_start(const char *name,const char *recipe,
    fwdsp_processor_output_cb callback,void *data) {
-   assert(g_str_has_prefix(recipe,"lv2v1|"));
+   assert(g_str_has_prefix(recipe,"lv2v2|"));
    native_lv2_starts++;
    return fwdsp_audio_native_processor_start(name,recipe,callback,data);
 }
@@ -112,7 +112,7 @@ int main(void) {
    assert(rr_compound_fwdsp_start(&instance,cat,"user.native","proc.ic_002",
       output,NULL,error,sizeof(error)));
    assert(native_lv2_starts==1 && instance.pcm_rate_hz==44100);
-   assert(g_str_has_prefix(command,"lv2v1|44100|fx|"));
+   assert(g_str_has_prefix(command,"lv2v2|44100|1|fx|"));
    online=true;
    assert(rr_compound_fwdsp_ready(&instance));
    assert(rr_compound_fwdsp_set_property(&instance,cat,"GAIN",0.5));
