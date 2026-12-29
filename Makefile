@@ -363,6 +363,16 @@ test-compound-runtime:
 		-o build/test-compound-runtime $(GRAPH_LIBS) -lm
 	./build/test-compound-runtime
 
+# Pure native LV2 recipe validation (no plugin host loaded).
+.PHONY: test-lv2-recipe
+test-lv2-recipe:
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -I. -Iinclude \
+		$(shell $(PKG_CONFIG) --cflags glib-2.0) src/compound.graph.c \
+		libfwdspmgr/tests/lv2_recipe.c -o build/test-lv2-recipe \
+		$(shell $(PKG_CONFIG) --libs glib-2.0) -lm
+	./build/test-lv2-recipe
+
 .PHONY: test-compound-graph
 test-compound-graph:
 	@mkdir -p build
@@ -378,7 +388,7 @@ test-block-properties: $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(GRAPH_CFLAGS) -o build/test-block-properties tests/block_properties.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
 	./build/test-block-properties
 
-check test: test-message-audio test-message-pair test-message-route test-message-integration test-rpc-service test-message-trunk test-rpc-message test-message-blocks test-message-graph test-tci test-tci-graph test-tci-iq test-tci-spectrum test-audio-route-compounds test-compound-graph test-compound-worker-recipe test-compound-runtime test-gr-worker test-script-uptime test-graph-downstream test-iq-graph test-block-properties test-addon-graph test-addon-loader test-directory-schema test-modem-link test-graph-rename libfwdspmgr.so fwdsp-worker
+check test: test-message-audio test-message-pair test-message-route test-message-integration test-rpc-service test-message-trunk test-rpc-message test-message-blocks test-message-graph test-tci test-tci-graph test-tci-iq test-tci-spectrum test-audio-route-compounds test-compound-graph test-compound-worker-recipe test-compound-runtime test-lv2-recipe test-gr-worker test-script-uptime test-graph-downstream test-iq-graph test-block-properties test-addon-graph test-addon-loader test-directory-schema test-modem-link test-graph-rename libfwdspmgr.so fwdsp-worker
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-iq tests/iq.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
 	./build/test-iq
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-aprs-kiss tests/aprs_kiss.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
