@@ -40,6 +40,7 @@
 #include <fwdsp/default-pipelines.h>
 #include <libfwdspmgr/pcm-backlog.h>
 #include <libfwdspmgr/fwdsp-mgr.h>
+#include <libfwdspmgr/lv2-midi-short.h>
 #ifndef RR_LIBEXECDIR
 #define RR_LIBEXECDIR "/usr/libexec/rustyrig"
 #endif
@@ -1695,7 +1696,7 @@ bool fwdsp_lv2_processor_cv(const char *processor,const char *element,
 bool fwdsp_lv2_processor_midi(const char *processor,const char *element,
                              const uint8_t *bytes,size_t count) {
    if(!element || !*element || strlen(element)>=FWDSP_RECORD_USER_LEN ||
-      !bytes || !count || count>3 || bytes[0]<0x80)return false;
+      !rr_lv2_midi_short_valid(bytes,count))return false;
    struct fwdsp_control_msg msg={.magic=FWDSP_CTRL_MAGIC,
                                  .type=FWDSP_CTRL_LV2_MIDI,
                                  .value=(uint8_t)count};
