@@ -8,17 +8,17 @@
 
 static rr_compound_graph_t *chain(const rr_compound_catalog_t *cat,
                                  rr_compound_page_type_t domain,
-                                 const char *effect) {
+                                 const char *effect,unsigned sample_rate) {
    rr_compound_graph_t *g=rr_compound_graph_new();
    assert(g && rr_compound_graph_set_page_type(g,domain));
    if(domain==RR_COMPOUND_PAGE_GSTREAMER) {
       assert(rr_compound_graph_add_native(g,"first","gst:audioconvert","gst"));
-      assert(rr_compound_graph_add_port(g,"first","sink",3,48000,false,false));
-      assert(rr_compound_graph_add_port(g,"first","src",3,48000,true,false));
+      assert(rr_compound_graph_add_port(g,"first","sink",3,sample_rate,false,false));
+      assert(rr_compound_graph_add_port(g,"first","src",3,sample_rate,true,false));
    }
    assert(rr_compound_graph_add_native(g,"effect",effect,"lv2"));
-   assert(rr_compound_graph_add_port(g,"effect","sink",3,48000,false,false));
-   assert(rr_compound_graph_add_port(g,"effect","src",3,48000,true,false));
+   assert(rr_compound_graph_add_port(g,"effect","sink",3,sample_rate,false,false));
+   assert(rr_compound_graph_add_port(g,"effect","src",3,sample_rate,true,false));
    if(domain==RR_COMPOUND_PAGE_GSTREAMER)
       assert(rr_compound_graph_connect(g,cat,"first","src","effect","sink"));
    assert(rr_compound_graph_expose(g,cat,"IN",false,
@@ -32,7 +32,7 @@ int main(void) {
    rr_compound_catalog_t *cat=rr_compound_catalog_new();
    assert(cat);
    assert(rr_compound_catalog_publish(cat,"mixed",1,
-      chain(cat,RR_COMPOUND_PAGE_GSTREAMER,"lv2:calf-compressor"),
+      chain(cat,RR_COMPOUND_PAGE_GSTREAMER,"lv2:calf-compressor",48000),
       error,sizeof(error)));
    unsigned rate=0;
    char *launch=rr_pipeline_compound_gst_compile(cat,"mixed",
@@ -43,7 +43,7 @@ int main(void) {
    g_free(launch);
 
    assert(rr_compound_catalog_publish(cat,"legacy",1,
-      chain(cat,RR_COMPOUND_PAGE_LV2,"lv2:calf-compressor"),
+      chain(cat,RR_COMPOUND_PAGE_LV2,"lv2:calf-compressor",48000),
       error,sizeof(error)));
    launch=rr_pipeline_compound_gst_compile(cat,"legacy",
       &rate,error,sizeof(error));
@@ -52,12 +52,21 @@ int main(void) {
    g_free(launch);
 
    assert(rr_compound_catalog_publish(cat,"unresolved",1,
-      chain(cat,RR_COMPOUND_PAGE_LV2,"urn:example:effect"),
+      chain(cat,RR_COMPOUND_PAGE_LV2,"urn:example:effect",48000),
       error,sizeof(error)));
    assert(!rr_pipeline_compound_gst_compile(cat,"unresolved",
       &rate,error,sizeof(error)));
    assert(!rr_pipeline_compound_gst_compile(cat,"absent",
       &rate,error,sizeof(error)));
+
+   /* An all-AUTO definition cannot launch a worker without receiving
+    * an explicit negotiated clock from the surrounding IC graph. */
+   assert(rr_compound_catalog_publish(cat,"unclocked",1,
+      chain(cat,RR_COMPOUND_PAGE_LV2,"lv2:calf-compressor",0),
+      error,sizeof(error)));
+   assert(!rr_pipeline_compound_gst_compile(cat,"unclocked",
+      &rate,error,sizeof(error)));
+   assert(strstr(error,"unresolved or unsupported IC PCM clock"));
 
    /* A legal graph may have an explicit rate transition at its ports, but
     * the conservative linear worker recipe cannot silently convert clocks. */
