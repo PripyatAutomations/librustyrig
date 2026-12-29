@@ -256,6 +256,43 @@ int main(void) {
    rr_compound_plan_free(p);
    rr_compound_graph_free(flat);
 
+   /* A single existing DSP block is a valid IC by itself. Preserve the
+    * upstream and downstream real wires across its INSIDE boundary. */
+   rr_compound_graph_t *single=rr_compound_graph_new();
+   assert(single);
+   assert(rr_compound_graph_add_native(single,"src","test:source","rr-core"));
+   assert(rr_compound_graph_add_native(single,"filter","test:filter","rr-core"));
+   assert(rr_compound_graph_add_native(single,"sink","test:sink","rr-core"));
+   assert(rr_compound_graph_add_port(single,"src","out",AUDIO,16000,true,false));
+   assert(rr_compound_graph_add_port(single,"filter","in",AUDIO,16000,false,false));
+   assert(rr_compound_graph_add_port(single,"filter","out",AUDIO,16000,true,false));
+   assert(rr_compound_graph_add_port(single,"sink","in",AUDIO,16000,false,false));
+   assert(rr_compound_graph_set_position(single,"filter",120,160));
+   assert(rr_compound_graph_connect(single,cat,"src","out","filter","in"));
+   assert(rr_compound_graph_connect(single,cat,"filter","out","sink","in"));
+   const char *one_block[]={"filter"};
+   assert(rr_compound_graph_collapse_selection(cat,&single,
+      one_block,1,"user.rx.oneblock","filter.ic",1,error,sizeof(error)));
+   assert(rr_compound_graph_node_count(single)==3);
+   assert(rr_compound_graph_wire_count(single)==2);
+   const rr_compound_graph_t *one_inside=
+      rr_compound_catalog_graph(cat,"user.rx.oneblock");
+   assert(one_inside && rr_compound_graph_node_count(one_inside)==1);
+   assert(rr_compound_graph_interface_count(one_inside)==2);
+   rr_compound_interface_view_t one_port={0};
+   assert(rr_compound_graph_interface_at(one_inside,0,&one_port));
+   assert(!strcmp(one_port.id,"in.1") && !one_port.output &&
+      one_port.rate_hz==16000);
+   assert(rr_compound_graph_interface_at(one_inside,1,&one_port));
+   assert(!strcmp(one_port.id,"out.1") && one_port.output &&
+      one_port.rate_hz==16000);
+   rr_compound_plan_t *one_plan=rr_compound_plan_build(
+      cat,single,error,sizeof(error));
+   assert(one_plan && rr_compound_plan_node_count(one_plan)==3 &&
+      rr_compound_plan_wire_count(one_plan)==2);
+   rr_compound_plan_free(one_plan);
+   rr_compound_graph_free(single);
+
    /* Independent clones share no mutable graph memory. */
    rr_compound_graph_t *independent=rr_compound_graph_clone(
       rr_compound_catalog_graph(cat,"user.rx.ssb"));
