@@ -120,8 +120,15 @@ bool rr_rpc_dispatcher_handle(rr_rpc_dispatcher_t *d,
          !strcmp(e->correlation,request.correlation))
          return false;
    }
-   rr_rpc_replay_entry_t *seen=&d->recent[
-      d->recent_cursor++%RR_RPC_REPLAY_SLOTS];
+   /* Never evict a live replay key: that would permit a previously
+    * executed side effect to run again within its expiration window.
+    * If all slots are occupied, fail closed until at least one expires. */
+   rr_rpc_replay_entry_t *seen=NULL;
+   for(unsigned i=0;i<RR_RPC_REPLAY_SLOTS;i++)
+      if(d->recent[i].expires_utc_ms<=now) {
+         seen=&d->recent[i];break;
+      }
+   if(!seen)return false;
    g_strlcpy(seen->peer,peer,sizeof(seen->peer));
    g_strlcpy(seen->correlation,request.correlation,sizeof(seen->correlation));
    seen->expires_utc_ms=request.expires_utc_ms;
