@@ -20,16 +20,26 @@ Labels never affect execution identity. The plan port inventory also
 carries public pin contracts of opaque GStreamer/GNU Radio/LV2 hosts;
 their internal worker graphs remain private to the backend.
 
-**What this does not do yet:** Native modules are not instantiated or
-scheduled from the IC plan, and the module registry has not reconciled
-these paths with existing running instances. Physical PCM ingress/egress,
-live AUTO clock negotiation, per-instance properties/state, PTT-safe
-quiescence, rollback, and worker health remain the host's responsibility.
-An IC still must not claim active signal processing merely because it
-compiled or was placed. The next integration is to map these exact
-qualified nodes/pins to leased `librrpb-core` modules and publish the
-entire graph under the existing frame/PTT barrier, not install duplicate
-execution paths in rrclient or rrserver.
+**Native staging update:** `rrserver_audio_routing_ic_stage_modules()`
+now snapshots the active IC plan and its graph generation, uses the existing
+rrpb registry to pin immutable module leases, validates declared mono-PCM
+ports and explicit sample rates against each provider class, and creates a
+**separate, inactive DSP instance per qualified IC path** where compatible.
+Missing and incompatible modules retain stable path/status rows; they are
+not silently removed. A stage owns its instances/leases and releases them
+together with `rrserver_audio_routing_ic_stage_free()`. Before publication
+the host checks `rrserver_audio_routing_ic_stage_current()` and discards
+stale stages. An unspecified/AUTO clock (rate 0), CV/MESSAGE/IQ ports, and
+multiport classes are not silently adapted to the v1 mono-PCM processor ABI.
+
+**What remains:** These instances are **not scheduled, connected, or
+published into the live PCM graph** yet. The next host step must reconcile
+the staged leases with existing graph instances, preserve private state,
+negotiate AUTO clocks, validate every cross-boundary pin, and commit the
+whole graph through the existing quiescence/PTT interlock with rollback.
+Only after that may an IC report live signal-processing health. Physical
+PCM ingress/egress and the corresponding Local Routing adapter are not
+complete. No second executor or hidden resampler should be introduced.
 
 ## Explicit IC cable boundary (December 2026 beta)
 
