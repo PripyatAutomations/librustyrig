@@ -237,6 +237,11 @@ bool rr_compound_graph_collapse_selection(rr_compound_catalog_t *catalog,
 
 rr_compound_plan_t *rr_compound_plan_build(const rr_compound_catalog_t *catalog,
    const rr_compound_graph_t *root, char *error, size_t error_capacity);
+/* Deep owned snapshot of a published immutable execution plan. No borrowed
+ * catalog/graph pointers survive into the result; safe for a host to stage
+ * workers while another thread publishes a new graph generation.
+ * Publication still requires a separate version-checked transaction. */
+rr_compound_plan_t *rr_compound_plan_clone(const rr_compound_plan_t *plan);
 void rr_compound_plan_free(rr_compound_plan_t *plan);
 /* Compile private nodes of a specialized definition for its own subprocess.
  * Ordinary graph pages are not executable worker plans. The parent plan
