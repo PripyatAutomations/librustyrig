@@ -35,6 +35,10 @@ int main(void) {
      .method="user.echo",.body="ping"};
    char wire[RR_RPC_MAX_WIRE+1u];
    rr_rpc_message_t result={0};
+   rr_rpc_message_t malformed=req;
+   memset(malformed.method,'x',sizeof(malformed.method));
+   assert(!rr_rpc_service_dispatch(r,peer,&malformed,1000,wire));
+   assert(!wire[0]);
    assert(rr_rpc_service_dispatch(r,peer,&req,1000,wire));
    assert(rr_rpc_message_decode(wire,strlen(wire),&result));
    assert(result.reply && !strcmp(result.method,"ok"));
