@@ -88,9 +88,9 @@ typedef struct {
    uint32_t signal_type, rate_hz;
    bool output, allow_mix;
 } rr_compound_binding_view_t;
-/* Borrowed, read-only presentation inventory for the shared editor.
- * Each definition is a child schematic; its two virtual glue blocks are
- * rendered from interface_count/interface_at rather than runtime nodes. */
+/* Borrowed, read-only inventory for the shared editor. Each definition
+ * has ONE INSIDE master connector. Its public input/output pins are views
+ * of interface_count/interface_at; the connector is not a runtime node. */
 size_t rr_compound_graph_node_count(const rr_compound_graph_t *graph);
 bool rr_compound_graph_node_at(const rr_compound_graph_t *graph, size_t i,
    rr_compound_node_view_t *view);
