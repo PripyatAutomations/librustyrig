@@ -8,6 +8,7 @@
  * Nodes are in deterministic topological order; edges index that order.
  */
 #include <librustyrig/compound.graph.h>
+#include <rustyscript/signal.gate.h>
 #include <glib.h>
 #include <string.h>
 #define RR_LV2_CHAIN_MAX 16u
@@ -23,7 +24,7 @@ static inline char *rr_pipeline_compound_lv2_compile(
    size_t edge_count=g?rr_compound_graph_wire_count(g):0;
    if(!g || rr_compound_graph_page_type(g)!=RR_COMPOUND_PAGE_LV2 ||
       !n || n>RR_LV2_CHAIN_MAX || edge_count>RR_LV2_EDGE_MAX ||
-      rr_compound_graph_binding_count(g)!=2)goto invalid;
+      rr_compound_graph_binding_count(g)<2)goto invalid;
    rr_compound_node_view_t nodes[RR_LV2_CHAIN_MAX]={0};
    int edges_from[RR_LV2_EDGE_MAX]={0},edges_to[RR_LV2_EDGE_MAX]={0};
    int degree[RR_LV2_CHAIN_MAX]={0},order[RR_LV2_CHAIN_MAX]={0};
@@ -44,7 +45,13 @@ static inline char *rr_pipeline_compound_lv2_compile(
    }
    for(size_t i=0;i<rr_compound_graph_interface_count(g);i++) {
       rr_compound_interface_view_t p={0};
-      if(!rr_compound_graph_interface_at(g,i,&p) || p.signal_type!=3 ||
+      if(!rr_compound_graph_interface_at(g,i,&p))goto invalid;
+      if(p.signal_type==RR_SIGNAL_NUMBER ||
+         p.signal_type==RR_SIGNAL_MIDI) {
+         if(p.output || p.rate_hz)goto invalid;
+         continue;
+      }
+      if(p.signal_type!=RR_SIGNAL_PCM ||
          (rate && p.rate_hz && rate!=p.rate_hz))goto invalid;
       if(p.rate_hz)rate=p.rate_hz;
       if(p.output)outputs++;else inputs++;
@@ -62,7 +69,17 @@ static inline char *rr_pipeline_compound_lv2_compile(
          rr_compound_port_view_t p={0};
          if(!rr_compound_graph_port_at(g,j,&p))goto invalid;
          if(strcmp(p.node_id,nodes[i].instance_id))continue;
-         if(p.signal_type!=3 || (p.rate_hz && p.rate_hz!=rate))goto invalid;
+         if(p.signal_type==RR_SIGNAL_NUMBER ||
+            p.signal_type==RR_SIGNAL_MIDI) {
+            if(p.output || p.rate_hz ||
+               (p.signal_type==RR_SIGNAL_NUMBER &&
+                (!g_str_has_prefix(p.port_id,"cv:") || !p.port_id[3])) ||
+               (p.signal_type==RR_SIGNAL_MIDI &&
+                strcmp(p.port_id,"midi")))goto invalid;
+            continue;
+         }
+         if(p.signal_type!=RR_SIGNAL_PCM ||
+            (p.rate_hz && p.rate_hz!=rate))goto invalid;
          if(p.output && !strcmp(p.port_id,"src"))src++;
          else if(!p.output && !strcmp(p.port_id,"sink")){
             sink++;can_mix[i]=p.allow_mix;
@@ -71,10 +88,20 @@ static inline char *rr_pipeline_compound_lv2_compile(
       if(src!=1 || sink!=1)goto invalid;
    }
    int first=-1,last=-1;
-   for(size_t i=0;i<2;i++) {
+   for(size_t i=0;i<rr_compound_graph_binding_count(g);i++) {
       rr_compound_binding_view_t b={0};
-      if(!rr_compound_graph_binding_at(g,i,&b) ||
-         b.signal_type!=3 || (b.rate_hz && b.rate_hz!=rate))goto invalid;
+      if(!rr_compound_graph_binding_at(g,i,&b))goto invalid;
+      if(b.signal_type==RR_SIGNAL_NUMBER ||
+         b.signal_type==RR_SIGNAL_MIDI) {
+         if(b.output || b.rate_hz ||
+            (b.signal_type==RR_SIGNAL_NUMBER &&
+             (!g_str_has_prefix(b.port_id,"cv:") || !b.port_id[3])) ||
+            (b.signal_type==RR_SIGNAL_MIDI &&
+             strcmp(b.port_id,"midi")))goto invalid;
+         continue;
+      }
+      if(b.signal_type!=RR_SIGNAL_PCM ||
+         (b.rate_hz && b.rate_hz!=rate))goto invalid;
       int k=-1;
       for(size_t j=0;j<n;j++)if(!strcmp(b.node_id,nodes[j].instance_id))k=(int)j;
       if(k<0)goto invalid;
