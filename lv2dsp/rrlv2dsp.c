@@ -37,7 +37,7 @@ typedef struct {
    char *symbol;
    float value,held_value,min,max;
    bool writable,has_min,has_max;
-   bool cv_input,cv_output;
+   bool cv_input,cv_output,control_input,control_output;
    bool aux_emitted;
    double aux_previous;
    gint64 aux_sent_us;
@@ -122,8 +122,9 @@ static bool aux_frame_write(const rr_lv2_aux_frame_t *event) {
           write_full(STDOUT_FILENO,event,sizeof(*event));
 }
 static bool lv2_aux_emit_cv(lv2d_effect_t *effect,lv2d_port_t *p) {
-   if(!effect || !p || !p->cv_output || !p->symbol)return true;
-   const double value=p->cv_samples[0];
+   if(!effect || !p || (!p->cv_output && !p->control_output) ||
+      !p->symbol)return true;
+   const double value=p->cv_output?p->cv_samples[0]:p->value;
    const gint64 now=g_get_monotonic_time();
    /* READY/reconciliation is asynchronous. Repeat a held CV snapshot
     * once per second so early output cannot be lost forever. */
@@ -335,6 +336,8 @@ static bool effect_load(lv2d_effect_t *e,LilvWorld *world,
          c->writable=in;
          c->cv_input=in && lilv_port_is_a(plugin,p,cv);
          c->cv_output=out && lilv_port_is_a(plugin,p,cv);
+         c->control_input=in && lilv_port_is_a(plugin,p,control);
+         c->control_output=out && lilv_port_is_a(plugin,p,control);
          if(lilv_port_is_a(plugin,p,cv)) {
             c->cv_samples=g_new0(float,LV2D_BLOCK);
             if(!c->cv_samples)return false;
@@ -369,7 +372,9 @@ static lv2d_port_t *cv_port(lv2d_effect_t *effect,
    if(!effect || !g_str_has_prefix(pin,"cv:"))return NULL;
    for(unsigned i=0;i<effect->port_count;i++) {
       lv2d_port_t *p=&effect->ports[i];
-      if(p->symbol && (input?p->cv_input:p->cv_output) &&
+      if(p->symbol &&
+         (input?(p->cv_input || p->control_input):
+                (p->cv_output || p->control_output)) &&
          !strcmp(p->symbol,pin+3))return p;
    }
    return NULL;
@@ -453,7 +458,8 @@ static void command(const struct fwdsp_control_msg *cmd,
          lv2d_port_t *c=&e->ports[j];
          if(!c->writable || !c->symbol ||
             strcmp(c->symbol,cmd->record_id) ||
-            (cmd->type==FWDSP_CTRL_LV2_CV && !c->cv_input) ||
+            (cmd->type==FWDSP_CTRL_LV2_CV &&
+             !c->cv_input && !c->control_input) ||
             (cmd->type==FWDSP_CTRL_SET_PROPERTY && c->cv_samples))continue;
          if((c->has_min && value<c->min) ||
             (c->has_max && value>c->max))return;
@@ -705,7 +711,8 @@ int main(int argc,char **argv) {
             }
             lilv_instance_run(effect->instance,batch);
             for(unsigned j=0;j<effect->port_count;j++)
-               if(effect->ports[j].cv_output &&
+               if((effect->ports[j].cv_output ||
+                   effect->ports[j].control_output) &&
                   !lv2_aux_emit_cv(effect,&effect->ports[j])) {
                   running=false;break;
                }
