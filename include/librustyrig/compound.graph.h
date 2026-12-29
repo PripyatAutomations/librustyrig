@@ -302,5 +302,12 @@ const rr_compound_plan_wire_t *rr_compound_plan_wire(const rr_compound_plan_t *p
  * The returned string is g_free()-owned. */
 char *rr_gst_pipeline_generate(const rr_compound_plan_t *plan,
    char *error, size_t capacity);
+/* Resolve a compiled native node's instance-relative path to the exact
+ * element name emitted by rr_gst_pipeline_generate (e.g. effect -> rrn1).
+ * The worker owns the per-placement plan and must revalidate its factories.
+ * Returns false for missing/ambiguous paths or undersized output buffers.
+ * Does not instantiate or expose any element across an IC boundary. */
+bool rr_gst_pipeline_element_name(const rr_compound_plan_t *plan,
+   const char *node_path, char *name, size_t capacity);
 
 #endif
