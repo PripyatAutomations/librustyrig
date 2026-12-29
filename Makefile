@@ -17,8 +17,17 @@ else
 LIB := librustyrig.so.1
 endif
 
-ifneq ($(MSYSTEM),UCRT64)
-LV2DSP_TARGET := $(if $(shell $(PKG_CONFIG) --exists lilv-0 && echo yes),rrlv2dsp,)
+# Explicit opt-in/opt-out: Debian follows rrpk's build profile and
+# standalone builds may use WITH_LV2DSP=no. No ambient SDK auto-detection.
+WITH_LV2DSP ?= $(if $(filter pkg.rustyrig.no-lv2,$(DEB_BUILD_PROFILES)),no,yes)
+ifeq ($(MSYSTEM),UCRT64)
+LV2DSP_TARGET :=
+else ifeq ($(WITH_LV2DSP),yes)
+LV2DSP_TARGET := rrlv2dsp
+else ifeq ($(WITH_LV2DSP),no)
+LV2DSP_TARGET :=
+else
+$(error WITH_LV2DSP must be yes or no)
 endif
 
 .PHONY: all clean check test install world deb
@@ -471,7 +480,7 @@ install: all
 	install -Dm755 libfwdspmgr.0.dylib "$(DESTDIR)$(LIBDIR)/libfwdspmgr.0.dylib"
 	ln -sfn libfwdspmgr.0.dylib "$(DESTDIR)$(LIBDIR)/libfwdspmgr.dylib"
 	install -Dm755 fwdsp-worker "$(DESTDIR)$(PREFIX)/libexec/rustyrig/fwdsp"
-	@if [ -x rrlv2dsp ]; then install -Dm755 rrlv2dsp "$(DESTDIR)$(PREFIX)/libexec/rustyrig/rrlv2dsp"; fi
+	$(if $(filter yes,$(WITH_LV2DSP)),install -Dm755 rrlv2dsp "$(DESTDIR)$(PREFIX)/libexec/rustyrig/rrlv2dsp",@true)
 	@set -e; for header in libfwdspmgr/*.h fwdsp/default-pipelines.h; do install -Dm644 "$$header" "$(DESTDIR)$(PREFIX)/include/$$header"; done
 else
 install: all librustyrig.so
@@ -479,7 +488,7 @@ install: all librustyrig.so
 	ln -sfn libfwdspmgr.so.0 "$(DESTDIR)$(LIBDIR)/libfwdspmgr.so"
 	@set -e; for header in libfwdspmgr/*.h fwdsp/default-pipelines.h; do install -Dm644 "$$header" "$(DESTDIR)$(PREFIX)/include/$$header"; done
 	install -Dm755 fwdsp-worker "$(DESTDIR)$(PREFIX)/libexec/rustyrig/fwdsp"
-	@if [ -x rrlv2dsp ]; then install -Dm755 rrlv2dsp "$(DESTDIR)$(PREFIX)/libexec/rustyrig/rrlv2dsp"; fi
+	$(if $(filter yes,$(WITH_LV2DSP)),install -Dm755 rrlv2dsp "$(DESTDIR)$(PREFIX)/libexec/rustyrig/rrlv2dsp",@true)
 	install -Dm755 $(LIB) "$(DESTDIR)$(LIBDIR)/$(LIB)"
 	install -Dm755 build/plugins/rrblock-utility-dsp-0.2.0.so "$(DESTDIR)$(LIBDIR)/rustyrig/blocks/rrblock-utility-dsp-0.2.0.so"
 	ln -sfn $(LIB) "$(DESTDIR)$(LIBDIR)/librustyrig.so"
@@ -548,10 +557,10 @@ libfwdspmgr.so: libfwdspmgr.so.0
 # The FWDSP worker and libfwdspmgr are owned by this shared source package,
 # not the server daemon. The executable retains its existing installation path.
 # Native LV2 is a standalone subprocess: no GStreamer dependency.
-# Install it whenever Lilv is available. Debian's build-deps guarantee this.
+# Explicit WITH_LV2DSP selection, never inferred from ambient Lilv SDKs.
 .PHONY: lv2dsp
 lv2dsp: rrlv2dsp
-rrlv2dsp: lv2dsp/rrlv2dsp.c libfwdspmgr/fwdsp-mgr.h
+rrlv2dsp: lv2dsp/rrlv2dsp.c libfwdspmgr/fwdsp-mgr.h libfwdspmgr/lv2.recipe.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -I. -Iinclude \
 		$(shell $(PKG_CONFIG) --cflags lilv-0 glib-2.0 librustyaxe) \
 		-o $@ lv2dsp/rrlv2dsp.c \
