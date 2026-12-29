@@ -1504,8 +1504,18 @@ bool rr_gst_pipeline_element_name(const rr_compound_plan_t *plan,
    const rr_compound_plan_node_t *node=rr_compound_plan_node(plan,found);
    if(!node || (node->page_type!=RR_COMPOUND_PAGE_GSTREAMER &&
                 node->page_type!=RR_COMPOUND_PAGE_LV2) ||
-      (strcmp(node->provider,"gst") && strcmp(node->provider,"lv2")))
+      (!strcmp(node->provider,"gst") ?
+         (node->page_type!=RR_COMPOUND_PAGE_GSTREAMER ||
+          strncmp(node->plugin_id,"gst:",4)) :
+       !strcmp(node->provider,"lv2") ?
+         strncmp(node->plugin_id,"lv2:",4) : true) ||
+      !gst_generate_identifier(node->plugin_id+4,true))
       return false;
+   /* Duplicate qualified paths must never address an arbitrary worker. */
+   for(size_t i=found+1;i<rr_compound_plan_node_count(plan);i++) {
+      const rr_compound_plan_node_t *other=rr_compound_plan_node(plan,i);
+      if(other && !strcmp(other->path,node_path)) return false;
+   }
    int written=snprintf(name,capacity,"rrn%zu",found);
    return written>0 && (size_t)written<capacity;
 }
