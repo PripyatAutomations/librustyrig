@@ -239,7 +239,10 @@ static bool unpack(const char *recipe,unsigned *rate,
           (!g_str_has_prefix(aux[i].source,"cv:") ||
            !g_str_has_prefix(aux[i].target,"cv:"))) ||
          (type==RR_SIGNAL_MIDI &&
-          (strcmp(aux[i].source,"midi") || strcmp(aux[i].target,"midi")))) {
+          (!g_str_has_prefix(aux[i].source,"midi:") ||
+           !aux[i].source[5] ||
+           !g_str_has_prefix(aux[i].target,"midi:") ||
+           !aux[i].target[5]))) {
          ok=false;break;
       }
    }
