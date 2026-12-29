@@ -685,6 +685,33 @@ bool rr_compound_catalog_publish(rr_compound_catalog_t *cat, const char *id,
    if (existing && old.graph!=g) rr_compound_graph_free(old.graph);
    return true;
 }
+char *rr_compound_catalog_set_placement_label(
+   const char *serialized,const char *owner,const char *instance,
+   const char *label,char *error,size_t capacity) {
+   if(error && capacity) *error=0;
+   if(!serialized || !owner || !instance || !label) return NULL;
+   rr_compound_catalog_t *catalog=rr_compound_catalog_parse(
+      serialized,error,capacity);
+   if(!catalog) return NULL;
+   const rr_compound_graph_t *root=rr_compound_catalog_graph(catalog,owner);
+   const node_t *target=node_find(root,instance);
+   uint64_t revision=rr_compound_catalog_revision(catalog,owner);
+   rr_compound_graph_t *draft=root && target && target->compound?
+      rr_compound_graph_clone(root):NULL;
+   bool ok=draft && revision && revision<UINT64_MAX &&
+      rr_compound_graph_set_instance_label(draft,instance,label);
+   if(ok) {
+      ok=rr_compound_catalog_publish(catalog,owner,revision+1,
+         draft,error,capacity);
+      if(ok) draft=NULL;
+   }
+   char *result=ok?rr_compound_catalog_format(catalog):NULL;
+   if(!result && error && capacity && !*error)
+      snprintf(error,capacity,"Invalid IC label or placement");
+   rr_compound_graph_free(draft);
+   rr_compound_catalog_free(catalog);
+   return result;
+}
 char *rr_compound_catalog_unexpose_binding(
    const char *serialized,const char *definition,
    const char *external,bool output,const char *node,const char *port,
