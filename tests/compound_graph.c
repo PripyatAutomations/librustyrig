@@ -492,6 +492,39 @@ int main(void) {
    assert(!refused && strstr(error,"migrate"));
    assert(rr_compound_catalog_graph(preserve_catalog,"page.77"));
    rr_compound_catalog_free(preserve_catalog);
+   /* One shared inside-connector edit for every host: removing a public
+    * pin used by an outside instance must fail without altering the input. */
+   rr_compound_catalog_t *pins=rr_compound_catalog_new();
+   rr_compound_graph_t *pins_child=rr_compound_graph_new();
+   assert(pins && pins_child);
+   assert(rr_compound_graph_add_native(pins_child,
+      "tap","rr:tap","rr-core"));
+   assert(rr_compound_graph_add_port(pins_child,"tap","out",
+      AUDIO,16000,true,false));
+   assert(rr_compound_graph_expose(pins_child,pins,
+      "OUT",true,"tap","out"));
+   assert(rr_compound_catalog_publish(pins,"page.83",1,
+      pins_child,error,sizeof(error)));
+   char *pins_before=rr_compound_catalog_format(pins);
+   assert(pins_before);
+   char *pins_after=rr_compound_catalog_unexpose_binding(
+      pins_before,"page.83","OUT",true,"tap","out",error,sizeof(error));
+   assert(pins_after && strcmp(pins_before,pins_after));
+   rr_compound_catalog_t *pins_parsed=rr_compound_catalog_parse(
+      pins_after,error,sizeof(error));
+   assert(pins_parsed && rr_compound_catalog_revision(pins_parsed,
+      "page.83")==2);
+   assert(rr_compound_graph_interface_count(
+      rr_compound_catalog_graph(pins_parsed,"page.83"))==0);
+   assert(!rr_compound_catalog_unexpose_binding(
+      pins_before,"page.83","NO_SUCH_PIN",true,"tap","out",
+      error,sizeof(error)));
+   assert(rr_compound_catalog_revision(pins,"page.83")==1);
+   rr_compound_catalog_free(pins_parsed);
+   rr_compound_catalog_text_free(pins_after);
+   rr_compound_catalog_text_free(pins_before);
+   rr_compound_catalog_free(pins);
+
 
    /* Public bindings are an API contract. Even an explicit destructive
     * conversion must refuse to strand an exported inside pin. */
