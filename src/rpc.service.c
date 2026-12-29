@@ -56,20 +56,24 @@ bool rr_rpc_service_dispatch(rr_rpc_service_registry_t *r,
    g_strlcpy(reply->correlation,request->correlation,sizeof(reply->correlation));
    reply->expires_utc_ms=request->expires_utc_ms;
    bool authorized=e->authorize(origin,request->method,e->user);
-   bool success=false;
+   bool success=false, response_too_large=false;
    if(authorized) {
       /* Reserve envelope overhead; a valid reply always fits. */
       char data[RR_RPC_MAX_WIRE+1u]={0};
       success=e->handler(origin,request->method,request->body,
                          data,sizeof(data),e->user);
-      if(success && memchr(data,0,sizeof(data)) &&
-         g_utf8_validate(data,-1,NULL)) {
-         g_strlcpy(reply->body,data,sizeof(reply->body));
+      const char *end=success?memchr(data,0,sizeof(data)):NULL;
+      if(end && g_utf8_validate(data,(gssize)(end-data),NULL)) {
+         const size_t length=(size_t)(end-data);
+         if(length<sizeof(reply->body))
+            memcpy(reply->body,data,length+1u);
+         else { success=false;response_too_large=true; }
       } else success=false;
    }
    g_strlcpy(reply->method,success?"ok":"error",sizeof(reply->method));
    if(!success)
-      g_strlcpy(reply->body,authorized?"service-failed":"permission-denied",
+      g_strlcpy(reply->body,!authorized?"permission-denied":
+                response_too_large?"response-too-large":"service-failed",
                 sizeof(reply->body));
    bool encoded=rr_rpc_message_encode(reply,wire);
    if(!encoded && success) {
