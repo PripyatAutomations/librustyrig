@@ -1405,6 +1405,38 @@ static const rr_audio_route_addon_t *document_switch(
 }
 /* Unknown add-on types may be stored, but never gain execution authority
  * from a snapshot. Validation is deliberately independent of loaded modules. */
+bool rr_audio_route_slew_config(const rr_audio_route_addon_t *node,
+                                 double *rise_ms,double *fall_ms) {
+   if(!node || strcmp(node->plugin_id,RR_AUDIO_ROUTE_SLEW_PLUGIN))
+      return false;
+   const char *value=node->state;
+   char *end=NULL;
+   if(!value[0])return false;
+   double rise=g_ascii_strtod(value,&end);
+   if(end==value || *end!='|')return false;
+   value=end+1;
+   double fall=g_ascii_strtod(value,&end);
+   if(end==value || *end || !isfinite(rise) || !isfinite(fall) ||
+      rise<0. || fall<0. || rise>86400000. || fall>86400000.)
+      return false;
+   if(rise_ms)*rise_ms=rise;
+   if(fall_ms)*fall_ms=fall;
+   return true;
+}
+bool rr_audio_route_cv_pin(const rr_audio_route_addon_t *node,
+                            const char *pin,bool output,
+                            uint32_t *signal,uint32_t *rate) {
+   if(!node || !pin)return false;
+   if(!strcmp(node->plugin_id,RR_AUDIO_ROUTE_SLEW_PLUGIN)) {
+      if(!rr_audio_route_slew_config(node,NULL,NULL) ||
+         strcmp(pin,output?"CV OUT":"CV IN"))return false;
+   } else if(!strcmp(node->plugin_id,RR_AUDIO_ROUTE_CV_SOURCE_PLUGIN)) {
+      if(!output || strcmp(pin,"CV OUT") || node->state[0])return false;
+   } else return false;
+   if(signal)*signal=RR_SIGNAL_NUMBER;
+   if(rate)*rate=0;
+   return true;
+}
 static bool document_addon_valid(const rr_audio_route_addon_t *node) {
    if (!node || !node->id[0] || !node->plugin_id[0] ||
        !memchr(node->id, 0, sizeof(node->id)) ||
@@ -1414,6 +1446,10 @@ static bool document_addon_valid(const rr_audio_route_addon_t *node) {
        !g_utf8_validate(node->state,-1,NULL)) return false;
    if (!strcmp(node->plugin_id, RR_AUDIO_ROUTE_SWITCH_PLUGIN) &&
        !rr_audio_route_switch_config(node, NULL, NULL, NULL)) return false;
+   if (!strcmp(node->plugin_id,RR_AUDIO_ROUTE_SLEW_PLUGIN) &&
+       !rr_audio_route_slew_config(node,NULL,NULL))return false;
+   if (!strcmp(node->plugin_id,RR_AUDIO_ROUTE_CV_SOURCE_PLUGIN) &&
+       node->state[0])return false;
    if ((!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_IN_PLUGIN) ||
         !strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_OUT_PLUGIN) ||
         !strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN)) &&
@@ -1506,7 +1542,8 @@ static bool ic_link_native_port(const rr_audio_route_document_t *doc,
       if(strcmp(a->id,node))continue;
       return rr_audio_route_message_trunk_pin(a,pin,output,signal,rate) ||
              rr_audio_route_message_local_pin(a,pin,output,signal,rate) ||
-             rr_audio_route_remote_pcm_pin(a,pin,output,signal,rate);
+             rr_audio_route_remote_pcm_pin(a,pin,output,signal,rate) ||
+             rr_audio_route_cv_pin(a,pin,output,signal,rate);
    }
    for(unsigned i=0;i<doc->rig_count;i++) {
       const char *uuid=doc->rigs[i].uuid;
@@ -1595,11 +1632,14 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
    const rr_compound_graph_t *to=ic_link_definition(doc,catalog,link->target);
    const rr_audio_route_addon_t *from_switch=document_switch(doc,link->source);
    const rr_audio_route_addon_t *to_switch=document_switch(doc,link->target);
+   bool from_cv=false,to_cv=false;
    bool from_message=false,to_message=false;
    bool from_remote_pcm=false,to_remote_pcm=false;
    for(unsigned i=0;i<doc->addon_count;i++) {
       const rr_audio_route_addon_t *a=&doc->addons[i];
       if(!strcmp(a->id,link->source)) {
+         from_cv=rr_audio_route_cv_pin(a,link->source_pin,
+                                       true,NULL,NULL);
          from_message=rr_audio_route_message_trunk_pin(a,link->source_pin,
                           true,NULL,NULL) ||
                       rr_audio_route_message_local_pin(a,link->source_pin,
@@ -1608,6 +1648,8 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
                           true,NULL,NULL);
       }
       if(!strcmp(a->id,link->target)) {
+         to_cv=rr_audio_route_cv_pin(a,link->target_pin,
+                                    false,NULL,NULL);
          to_message=rr_audio_route_message_trunk_pin(a,link->target_pin,
                           false,NULL,NULL) ||
                     rr_audio_route_message_local_pin(a,link->target_pin,
@@ -1632,7 +1674,7 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
    /* Every native endpoint must be one of the exact sockets owned by
     * the server's executable graph. Never accept opaque arbitrary names. */
    if(!from && !to && !from_switch && !to_switch &&
-      !from_message && !to_message &&
+      !from_message && !to_message && !from_cv && !to_cv &&
       !from_remote_pcm && !to_remote_pcm &&
       !g_str_has_prefix(link->source,"tci.") &&
       !g_str_has_prefix(link->target,"tci.")) {
@@ -1709,7 +1751,7 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
       ((from && a_rate!=44100 && a_rate!=48000) ||
        (to && b_rate!=44100 && b_rate!=48000))) goto bad;
    /* Two producers to a nonmixing public input are never valid. */
-   if((to && !b.allow_mix) || to_switch || to_message)
+   if((to && !b.allow_mix) || to_switch || to_message || to_cv)
       for(unsigned i=0;i<doc->ic_link_count;i++) {
          const rr_audio_route_ic_link_t *old=&doc->ic_links[i];
          if(old==link) continue;
