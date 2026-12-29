@@ -1482,6 +1482,19 @@ static size_t gst_generate_node_index(const rr_compound_plan_t *plan,
    }
    return rr_compound_plan_node_count(plan);
 }
+/* A generated pad link must be backed by two explicitly declared sockets.
+ * The graph compiler normally guarantees this, but validate again at the
+ * serialization boundary before handing a launch string to fwdsp. */
+static const rr_compound_plan_port_t *gst_generate_port(
+   const rr_compound_plan_t *plan,const char *path,
+   const char *pin,bool output) {
+   for(size_t i=0;i<rr_compound_plan_port_count(plan);i++) {
+      const rr_compound_plan_port_t *p=rr_compound_plan_port(plan,i);
+      if(p && p->output==output && !strcmp(p->path,path) &&
+         !strcmp(p->pin,pin)) return p;
+   }
+   return NULL;
+}
 char *rr_gst_pipeline_generate(const rr_compound_plan_t *plan,
    char *error,size_t capacity) {
    if(error && capacity) *error=0;
@@ -1520,6 +1533,21 @@ char *rr_gst_pipeline_generate(const rr_compound_plan_t *plan,
          gst_generate_node_index(plan,w->target)==count) {
          gst_generate_error(error,capacity,
             "GStreamer: unresolved node or non-concrete pad identifier");
+         return NULL;
+      }
+      const rr_compound_plan_port_t *src=gst_generate_port(
+         plan,w->source,w->output,true);
+      const rr_compound_plan_port_t *dst=gst_generate_port(
+         plan,w->target,w->input,false);
+      if(!src || !dst || !src->signal_type ||
+         src->signal_type!=dst->signal_type ||
+         w->signal_type!=src->signal_type ||
+         (src->rate_hz && dst->rate_hz &&
+          src->rate_hz!=dst->rate_hz) ||
+         (w->rate_hz && src->rate_hz && w->rate_hz!=src->rate_hz) ||
+         (w->rate_hz && dst->rate_hz && w->rate_hz!=dst->rate_hz)) {
+         gst_generate_error(error,capacity,
+            "GStreamer: undeclared pad, wrong direction, or incompatible signal clock");
          return NULL;
       }
       for(size_t j=0;j<i;j++) {
