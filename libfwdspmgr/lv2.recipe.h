@@ -42,7 +42,11 @@ static inline char *rr_pipeline_compound_lv2_compile(
          !nodes[i].plugin_id ||
          !g_str_has_prefix(nodes[i].plugin_id,"lv2:"))goto invalid;
       const char *uri=nodes[i].plugin_id+4;
-      if(!strstr(uri,"://") && !g_str_has_prefix(uri,"urn:"))goto invalid;
+      if(!strstr(uri,"://") && !g_str_has_prefix(uri,"urn:")) {
+         if(reason && capacity)
+            g_strlcpy(reason,"LV2: canonical plugin URI required",capacity);
+         goto invalid;
+      }
       for(const unsigned char *p=(const unsigned char *)nodes[i].instance_id;*p;p++)
          if(!g_ascii_isalnum(*p) && *p!='_' && *p!='-')goto invalid;
       for(size_t j=0;j<i;j++)
