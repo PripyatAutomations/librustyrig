@@ -12,8 +12,9 @@
 #include <lv2/options/options.h>
 #include <lv2/buf-size/buf-size.h>
 #include <lv2/parameters/parameters.h>
-#include <libfwdspmgr/fwdsp-mgr.h>
-#include <libfwdspmgr/lv2.recipe.h>
+#include <libfwdspmgr/fwdsp-child-protocol.h>
+#include <libfwdspmgr/lv2-worker-limits.h>
+#include <rustyscript/signal.gate.h>
 #include <libfwdspmgr/lv2-midi-short.h>
 #include <libfwdspmgr/lv2-aux-frame.h>
 #include <glib.h>
