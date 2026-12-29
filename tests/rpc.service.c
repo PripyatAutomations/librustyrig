@@ -74,5 +74,26 @@ int main(void) {
    assert(rr_rpc_service_unregister(r,"user.echo"));
    assert(!rr_rpc_service_dispatch(r,peer,&req,1000,wire));
    rr_rpc_service_registry_free(r);
+
+   /* At capacity, fail closed before invoking a handler. After expiry,
+    * the cache can accept a fresh operation without retaining stale IDs. */
+   r=rr_rpc_service_registry_new();
+   assert(r && rr_rpc_service_register(r,"user.echo",allow,echo,NULL));
+   rr_rpc_message_t bounded={.reply=false,.expires_utc_ms=6000,
+      .method="user.echo",.body="once"};
+   unsigned baseline=echo_calls;
+   for(unsigned i=0;i<128u;i++) {
+      snprintf(bounded.correlation,sizeof(bounded.correlation),
+         "00000000-0000-4000-8000-%012u",i);
+      assert(rr_rpc_service_dispatch(r,peer,&bounded,1000,wire));
+   }
+   assert(echo_calls==baseline+128u);
+   strcpy(bounded.correlation,"00000000-0000-4000-8000-000000000128");
+   assert(!rr_rpc_service_dispatch(r,peer,&bounded,1000,wire));
+   assert(!wire[0] && echo_calls==baseline+128u);
+   bounded.expires_utc_ms=12000;
+   assert(rr_rpc_service_dispatch(r,peer,&bounded,6001,wire));
+   assert(echo_calls==baseline+129u);
+   rr_rpc_service_registry_free(r);
    return 0;
 }
