@@ -3,8 +3,11 @@
 #define RR_FWDSP_COMPOUND_RECIPE_H
 /* One canonical, host-independent GStreamer IC recipe compiler.
  * The client and server use the identical element/pad/caps validation.
- * Only explicit public mono S16LE ports are executable. This does not
- * grant PTT, create graph cables, or attach hardware devices. */
+ * Resolved LV2 element factories share the same Gst execution chain.
+ * This conservative worker adapter currently supports only linear mono
+ * S16LE chains; arbitrary branching/taps use the separate typed graph plan
+ * until an explicit multi-pad runtime adapter is implemented.
+ * No PTT grant, graph cable, or hardware device is created. */
 #include <glib.h>
 #include <string.h>
 #include <librustyrig/compound.graph.h>
@@ -15,7 +18,8 @@ static inline char *rr_pipeline_compound_gst_compile(const rr_compound_catalog_t
                                    unsigned *rate_out,
                                    char *reason,size_t capacity) {
    const rr_compound_graph_t *graph=rr_compound_catalog_graph(catalog,definition);
-   if(!graph || rr_compound_graph_page_type(graph)!=RR_COMPOUND_PAGE_GSTREAMER)
+   if(!graph || (rr_compound_graph_page_type(graph)!=RR_COMPOUND_PAGE_GSTREAMER &&
+                 rr_compound_graph_page_type(graph)!=RR_COMPOUND_PAGE_LV2))
       return NULL;
    const size_t count=rr_compound_graph_node_count(graph);
    const size_t wires=rr_compound_graph_wire_count(graph);
@@ -45,9 +49,17 @@ static inline char *rr_pipeline_compound_gst_compile(const rr_compound_catalog_t
    rr_compound_node_view_t nodes[128]={0};
    for(size_t i=0;i<count;i++) {
       if(!rr_compound_graph_node_at(graph,i,&nodes[i]) ||
-         nodes[i].compound || !nodes[i].plugin_id ||
-         !g_str_has_prefix(nodes[i].plugin_id,"gst:") ||
-         !nodes[i].provider || strcmp(nodes[i].provider,"gst"))
+         nodes[i].compound || !nodes[i].plugin_id || !nodes[i].provider)
+         return NULL;
+      const gboolean gst=!strcmp(nodes[i].provider,"gst") &&
+         g_str_has_prefix(nodes[i].plugin_id,"gst:");
+      const gboolean lv2=!strcmp(nodes[i].provider,"lv2") &&
+         g_str_has_prefix(nodes[i].plugin_id,"lv2:");
+      /* Legacy LV2 pages may contain only LV2 plugins. A GStreamer
+       * page can mix both providers, but the worker still validates every
+       * resolved factory against its own installed registry. */
+      if((!gst && !lv2) ||
+         (rr_compound_graph_page_type(graph)==RR_COMPOUND_PAGE_LV2 && !lv2))
          return NULL;
       elements[i]=(rr_pipeline_graph_element_t){
          .id=nodes[i].instance_id,
