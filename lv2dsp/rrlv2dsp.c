@@ -40,6 +40,7 @@ typedef struct {
    bool cv_input,cv_output;
    bool aux_emitted;
    double aux_previous;
+   gint64 aux_sent_us;
    float *cv_samples; /* LV2 CVPort is audio-rate, not a scalar ControlPort */
 } lv2d_port_t;
 typedef struct {
@@ -123,14 +124,19 @@ static bool aux_frame_write(const rr_lv2_aux_frame_t *event) {
 static bool lv2_aux_emit_cv(lv2d_effect_t *effect,lv2d_port_t *p) {
    if(!effect || !p || !p->cv_output || !p->symbol)return true;
    const double value=p->cv_samples[0];
-   if(!isfinite(value) || (p->aux_emitted && p->aux_previous==value))
+   const gint64 now=g_get_monotonic_time();
+   /* READY/reconciliation is asynchronous. Repeat a held CV snapshot
+    * once per second so early output cannot be lost forever. */
+   if(!isfinite(value) ||
+      (p->aux_emitted && p->aux_previous==value &&
+       now-p->aux_sent_us<G_USEC_PER_SEC))
       return true;
    rr_lv2_aux_frame_t event={.magic=RR_LV2_AUX_MAGIC,
                               .type=RR_LV2_AUX_CV,.cv_value=value};
    g_strlcpy(event.node,effect->id,sizeof(event.node));
    g_strlcpy(event.port,p->symbol,sizeof(event.port));
    if(!aux_frame_write(&event))return false;
-   p->aux_emitted=true;p->aux_previous=value;
+   p->aux_emitted=true;p->aux_previous=value;p->aux_sent_us=now;
    return true;
 }
 static bool lv2_aux_emit_midi(lv2d_effect_t *effect,LV2_URID midi_type) {
