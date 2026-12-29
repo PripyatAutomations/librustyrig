@@ -380,7 +380,7 @@ test-lv2-midi-short:
 test-lv2-recipe:
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -I. -Iinclude \
-		$(shell $(PKG_CONFIG) --cflags glib-2.0) src/compound.graph.c \
+		$(shell $(PKG_CONFIG) --cflags glib-2.0 librustyaxe) src/compound.graph.c \
 		libfwdspmgr/tests/lv2_recipe.c -o build/test-lv2-recipe \
 		$(shell $(PKG_CONFIG) --libs glib-2.0) -lm
 	./build/test-lv2-recipe
