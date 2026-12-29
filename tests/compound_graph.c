@@ -478,6 +478,26 @@ int main(void) {
    rr_compound_catalog_free(after_catalog);
    rr_compound_catalog_text_free(after_unwrap);
    rr_compound_catalog_free(teardown);
+   /* Public bindings are an API contract. Even an explicit destructive
+    * conversion must refuse to strand an exported inside pin. */
+   rr_compound_catalog_t *blocked_catalog=rr_compound_catalog_new();
+   rr_compound_graph_t *blocked_child=rr_compound_graph_new();
+   rr_compound_graph_t *blocked_owner=rr_compound_graph_new();
+   assert(blocked_catalog && blocked_child && blocked_owner);
+   assert(rr_compound_catalog_publish(blocked_catalog,"page.51",1,
+      blocked_child,error,sizeof(error)));
+   assert(rr_compound_graph_add_instance(blocked_owner,"placed","page.51"));
+   assert(rr_compound_graph_expose(blocked_owner,blocked_catalog,
+      "PUBLIC",false,"placed","MISSING")==false);
+   assert(rr_compound_graph_add_native(blocked_owner,"device","test:source","rr-core"));
+   assert(rr_compound_graph_add_port(blocked_owner,"device","out",
+      AUDIO,16000,true,false));
+   assert(rr_compound_graph_expose(blocked_owner,blocked_catalog,
+      "PUBLIC",true,"device","out"));
+   assert(!rr_compound_graph_remove_instance(blocked_owner,"device"));
+   rr_compound_graph_free(blocked_owner);
+   rr_compound_catalog_free(blocked_catalog);
+
    rr_compound_catalog_text_free(serialized);
    rr_compound_catalog_free(restored);
    rr_compound_catalog_free(cat);
