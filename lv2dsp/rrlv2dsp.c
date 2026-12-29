@@ -179,7 +179,7 @@ static bool unpack(const char *recipe,unsigned *rate,
       (hz==16000 || hz==44100 || hz==48000) &&
       n>0 && n<=RR_LV2_CHAIN_MAX && e<=RR_LV2_EDGE_MAX &&
       aux_n<=RR_LV2_EDGE_MAX &&
-      src<n && dst<n && g_strv_length(f)==7+2*n+2*e+5*aux_n;
+      src<=n && dst<n && g_strv_length(f)==7+2*n+2*e+5*aux_n;
    if(ok)for(unsigned i=0;i<n;i++) {
       const char *id=f[7+2*i],*encoded=f[8+2*i];
       if(!id || !*id || strlen(id)>=64 || !encoded || !*encoded) {
@@ -233,7 +233,8 @@ static bool unpack(const char *recipe,unsigned *rate,
          ok=false;break;
       }
    }
-   if(ok && (incoming[src] || (n>1 && !e)))ok=false;
+   if(ok && ((src<n && incoming[src]) ||
+             (n>1 && !e && !aux_n)))ok=false;
    if(ok){*rate=(unsigned)hz;*count=(unsigned)n;
           *edge_count=(unsigned)e;*first=(unsigned)src;*last=(unsigned)dst;
           *aux_count=(unsigned)aux_n;}
@@ -336,7 +337,8 @@ static bool effect_load(lv2d_effect_t *e,LilvWorld *world,
          lilv_node_free(def);lilv_node_free(min);lilv_node_free(max);
       } else return false; /* Atom/MIDI, CV, stereo, unknown */
    }
-   if(e->audio_in<0 || e->audio_out<0)return false;
+   /* MIDI/CV-only generators need no audio sockets. The graph compiler
+    * verifies their downstream typed connections and the last PCM sink. */
    e->instance=lilv_plugin_instantiate(plugin,rate,features);
    if(!e->instance)return false;
    for(uint32_t i=0;i<e->port_count;i++)
@@ -520,6 +522,11 @@ int main(int argc,char **argv) {
    lilv_node_free(audio);lilv_node_free(control);lilv_node_free(cv);
    lilv_node_free(input);lilv_node_free(output);
    lilv_node_free(atom);lilv_node_free(midi);
+   if(valid && (effects[last].audio_out<0 ||
+      (first<count && effects[first].audio_in<0)))valid=false;
+   if(valid)for(unsigned e=0;e<edge_count;e++)
+      if(effects[edges[e].from].audio_out<0 ||
+         effects[edges[e].to].audio_in<0)valid=false;
    if(!valid || !aux_validate(effects,aux,aux_count)) {
       if(valid)fprintf(stderr,
          "rrlv2dsp: internal CV/MIDI pin missing or incompatible\n");
@@ -533,7 +540,11 @@ int main(int argc,char **argv) {
    while(running) {
       struct pollfd fds[2]={{.fd=STDIN_FILENO,.events=POLLIN},
                              {.fd=control_fd,.events=POLLIN}};
-      int got=poll(fds,control_fd>=0?2:1,-1);
+      /* No public PCM IN: synthesizer clocks itself at 20 ms. The
+       * supervisor owns external transport but must not manufacture a
+       * dummy graph socket just to make a MIDI instrument run. */
+      const bool synth=(first==count);
+      int got=poll(fds,control_fd>=0?2:1,synth?20:-1);
       if(got<0){if(errno==EINTR)continue;break;}
       if(control_fd>=0 && (fds[1].revents&(POLLERR|POLLHUP|POLLNVAL)))
          break;
@@ -543,18 +554,28 @@ int main(int argc,char **argv) {
          command(&msg,effects,count,&running,&paused);
       }
       if(!running)break;
-      if(!(fds[0].revents&POLLIN)) {
+      if(!(fds[0].revents&POLLIN) && !synth) {
          if(fds[0].revents&(POLLERR|POLLHUP|POLLNVAL))break;
          continue;
       }
-      uint8_t hdr[4];
-      if(read_full(STDIN_FILENO,hdr,4)!=1)break;
-      const uint32_t bytes=frame_length(hdr);
-      if(!bytes || bytes>LV2D_MAX_FRAME || (bytes&1)) {
-         fprintf(stderr,"rrlv2dsp: invalid PCM frame\n");
-         break;
+      uint32_t bytes=0;
+      if(fds[0].revents&POLLIN) {
+         uint8_t hdr[4];
+         if(read_full(STDIN_FILENO,hdr,4)!=1)break;
+         bytes=frame_length(hdr);
+         if(!bytes || bytes>LV2D_MAX_FRAME || (bytes&1)) {
+            fprintf(stderr,"rrlv2dsp: invalid PCM frame\n");
+            break;
+         }
+         if(read_full(STDIN_FILENO,pcm,bytes)!=1)break;
+         if(synth)continue; /* Startup preroll is not the instrument clock. */
+      } else if(synth && got==0) {
+         bytes=(rate/50u)*sizeof(int16_t);
+         memset(pcm,0,bytes);
+      } else {
+         if(fds[0].revents&(POLLERR|POLLHUP|POLLNVAL))break;
+         continue;
       }
-      if(read_full(STDIN_FILENO,pcm,bytes)!=1)break;
       if(paused)continue;
       const unsigned frames=bytes/2;
       for(unsigned pos=0;pos<frames;) {
