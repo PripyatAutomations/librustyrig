@@ -731,6 +731,60 @@ int main(void) {
 
 
 
+   /* A shared public input with AUTO then fixed-rate bindings must
+    * advertise its actual constrained rate, regardless of insertion order. */
+   rr_compound_graph_t *shared_rate=rr_compound_graph_new();
+   assert(shared_rate);
+   assert(rr_compound_graph_add_native(shared_rate,"auto_sink","rr:auto","rr-core"));
+   assert(rr_compound_graph_add_native(shared_rate,"fixed_sink","rr:fixed","rr-core"));
+   assert(rr_compound_graph_add_port(shared_rate,"auto_sink","in",AUDIO,0,false,true));
+   assert(rr_compound_graph_add_port(shared_rate,"fixed_sink","in",AUDIO,16000,false,false));
+   assert(rr_compound_graph_expose(shared_rate,cat,"IN",false,"auto_sink","in"));
+   assert(rr_compound_graph_expose(shared_rate,cat,"IN",false,"fixed_sink","in"));
+   rr_compound_interface_view_t shared_iface={0};
+   assert(rr_compound_graph_interface_count(shared_rate)==1);
+   assert(rr_compound_graph_interface_at(shared_rate,0,&shared_iface));
+   assert(shared_iface.rate_hz==16000 && !shared_iface.allow_mix);
+   assert(rr_compound_catalog_publish(cat,"user.shared.rate",1,
+      shared_rate,error,sizeof(error)));
+   rr_compound_graph_t *shared_outer=rr_compound_graph_new();
+   assert(shared_outer && rr_compound_graph_add_instance(shared_outer,
+      "shared","user.shared.rate"));
+   assert(rr_compound_graph_add_native(shared_outer,"wrong","rr:wrong","rr-core"));
+   assert(rr_compound_graph_add_port(shared_outer,"wrong","out",AUDIO,48000,true,false));
+   assert(!rr_compound_graph_connect(shared_outer,cat,
+      "wrong","out","shared","IN"));
+   rr_compound_graph_free(shared_outer);
+
+   /* Two fixed clocks cannot be silently combined at one AUTO mix input,
+    * even though each source is independently compatible with its pin. */
+   rr_compound_graph_t *mixed_clocks=rr_compound_graph_new();
+   assert(mixed_clocks);
+   assert(rr_compound_graph_add_native(mixed_clocks,"src16","rr:src","rr-core"));
+   assert(rr_compound_graph_add_native(mixed_clocks,"src48","rr:src","rr-core"));
+   assert(rr_compound_graph_add_native(mixed_clocks,"mix","rr:mix","rr-core"));
+   assert(rr_compound_graph_add_port(mixed_clocks,"src16","out",AUDIO,16000,true,false));
+   assert(rr_compound_graph_add_port(mixed_clocks,"src48","out",AUDIO,48000,true,false));
+   assert(rr_compound_graph_add_port(mixed_clocks,"mix","in",AUDIO,0,false,true));
+   assert(rr_compound_graph_connect(mixed_clocks,cat,"src16","out","mix","in"));
+   assert(rr_compound_graph_connect(mixed_clocks,cat,"src48","out","mix","in"));
+   rr_compound_plan_t *bad_mix=rr_compound_plan_build(cat,
+      mixed_clocks,error,sizeof(error));
+   assert(!bad_mix && strstr(error,"producer clocks"));
+   assert(rr_compound_graph_disconnect(mixed_clocks,"src48","out","mix","in"));
+   rr_compound_plan_t *good_mix=rr_compound_plan_build(cat,
+      mixed_clocks,error,sizeof(error));
+   assert(good_mix);
+   rr_compound_plan_free(good_mix);
+   rr_compound_graph_free(mixed_clocks);
+
+   /* Public setters reject a missing instance instead of dereferencing it. */
+   rr_compound_graph_t *invalid_setter=rr_compound_graph_new();
+   assert(invalid_setter);
+   assert(!rr_compound_graph_set_position(invalid_setter,NULL,1,2));
+   assert(!rr_compound_graph_retarget_instance(invalid_setter,NULL,"user.shared.rate"));
+   rr_compound_graph_free(invalid_setter);
+
    /* IC INSIDE/OUTSIDE message sockets share precisely the same typed
     * binding contract as PCM. No hidden RPC dispatch or PTT path. */
    rr_compound_catalog_t *msgcat=rr_compound_catalog_new();
