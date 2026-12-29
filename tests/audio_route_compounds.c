@@ -647,6 +647,19 @@ int main(void) {
    g_free(upgraded);
    g_free(old_layout);
 
+   /* Unwrapping preserves the inside page and blocks, never deleting a
+    * connected interface or an instance referencing its definition. */
+   rr_audio_route_document_t *unwrap=g_new0(rr_audio_route_document_t,1);
+   rr_audio_route_document_init(unwrap);
+   unsigned inside=0,wrapper=0;
+   assert(rr_audio_route_compound_page(unwrap,1,"Reusable Routing",NULL,0,
+                                      120,100,&inside,&wrapper,reason,sizeof(reason)));
+   assert(rr_audio_route_page_valid(unwrap,inside));
+   assert(rr_audio_route_compound_unwrap_page(unwrap,inside,reason,sizeof(reason)));
+   assert(rr_audio_route_page_valid(unwrap,inside));
+   assert(unwrap->trunk_count==0);
+   assert(!rr_audio_route_compound_unwrap_page(unwrap,inside,reason,sizeof(reason)));
+   g_free(unwrap);
    /* Malformed legacy coordinates still fail validation. */
    assert(g_key_file_remove_key(legacy,group,"y2",NULL));
    gchar *broken_layout=g_key_file_to_data(legacy,NULL,NULL);
