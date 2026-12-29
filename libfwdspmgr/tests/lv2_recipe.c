@@ -16,12 +16,12 @@ static rr_compound_graph_t *one(const rr_compound_catalog_t *cat,
    assert(rr_compound_graph_add_port(g,"filter","src",3,rate,true,false));
    assert(rr_compound_graph_add_port(g,"filter","cv:cutoff",
                                     RR_SIGNAL_NUMBER,0,false,false));
-   assert(rr_compound_graph_add_port(g,"filter","midi",
+   assert(rr_compound_graph_add_port(g,"filter","midi:input",
                                     RR_SIGNAL_MIDI,0,false,false));
    assert(rr_compound_graph_expose(g,cat,"IN",false,"filter","sink"));
    assert(rr_compound_graph_expose(g,cat,"OUT",true,"filter","src"));
    assert(rr_compound_graph_expose(g,cat,"CUTOFF",false,"filter","cv:cutoff"));
-   assert(rr_compound_graph_expose(g,cat,"NOTES",false,"filter","midi"));
+   assert(rr_compound_graph_expose(g,cat,"NOTES",false,"filter","midi:input"));
    return g;
 }
 /* Build effects out of signal order: the executable must follow cables,
@@ -88,12 +88,12 @@ static rr_compound_graph_t *mixed(const rr_compound_catalog_t *cat) {
    }
    assert(rr_compound_graph_add_port(g,"first","cv:envelope",
                                     RR_SIGNAL_NUMBER,0,true,false));
-   assert(rr_compound_graph_add_port(g,"first","midi",
+   assert(rr_compound_graph_add_port(g,"first","midi:output",
                                     RR_SIGNAL_MIDI,0,true,false));
    assert(rr_compound_graph_connect(g,cat,"first","src","second","sink"));
    assert(rr_compound_graph_connect(g,cat,
       "first","cv:envelope","second","cv:gain"));
-   assert(rr_compound_graph_connect(g,cat,"first","midi","second","midi"));
+   assert(rr_compound_graph_connect(g,cat,"first","midi:output","second","midi:input"));
    assert(rr_compound_graph_expose(g,cat,"IN",false,"first","sink"));
    assert(rr_compound_graph_expose(g,cat,"OUT",true,"second","src"));
    assert(rr_compound_graph_expose(g,cat,"ENVELOPE",true,
