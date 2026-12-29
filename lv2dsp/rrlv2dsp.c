@@ -11,6 +11,7 @@
 #include <lv2/urid/urid.h>
 #include <libfwdspmgr/fwdsp-mgr.h>
 #include <libfwdspmgr/lv2.recipe.h>
+#include <libfwdspmgr/lv2-midi-short.h>
 #include <glib.h>
 #include <errno.h>
 #include <math.h>
@@ -271,7 +272,8 @@ static void command(const struct fwdsp_control_msg *cmd,
    if(cmd->type==FWDSP_CTRL_LV2_MIDI) {
       if(!memchr(cmd->record_user,0,sizeof(cmd->record_user)) ||
          cmd->value<1 || cmd->value>3 ||
-         ((uint8_t)cmd->record_file[0])<0x80)return;
+         !rr_lv2_midi_short_valid((const uint8_t *)cmd->record_file,
+                                  cmd->value))return;
       for(unsigned i=0;i<count;i++) {
          lv2d_effect_t *e=&effects[i];
          if(strcmp(e->id,cmd->record_user))continue;
@@ -320,7 +322,7 @@ int main(int argc,char **argv) {
       else if(!strcmp(argv[i],"-T")){}
       else if(!strcmp(argv[i],"--list"))list=true;
       else if(!strcmp(argv[i],"--help")) {
-         fprintf(stderr,"rrlv2dsp -T -M native -P proc.id -C 3 -p lv2v2|rate|count|id|uri...\n");
+         fprintf(stderr,"rrlv2dsp -T -M native -P proc.id -C 3 -p lv2v3|rate|nodes|edges|input|output|id|uri...|src|dst...\n");
          return 0;
       } else {fprintf(stderr,"rrlv2dsp: unsupported argument\n");return 2;}
    }
