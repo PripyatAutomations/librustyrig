@@ -365,13 +365,16 @@ static void command(const struct fwdsp_control_msg *cmd,
    }
    if(cmd->type==FWDSP_CTRL_LV2_MIDI) {
       if(!memchr(cmd->record_user,0,sizeof(cmd->record_user)) ||
+         !memchr(cmd->record_id,0,sizeof(cmd->record_id)) ||
          cmd->value<1 || cmd->value>3 ||
          !rr_lv2_midi_short_valid((const uint8_t *)cmd->record_file,
                                   cmd->value))return;
       for(unsigned i=0;i<count;i++) {
          lv2d_effect_t *e=&effects[i];
          if(strcmp(e->id,cmd->record_user))continue;
-         if(e->midi_in<0 || e->midi_pending>=LV2D_MIDI_PENDING)return;
+         if(e->midi_in<0 || !e->midi_in_symbol ||
+            strcmp(e->midi_in_symbol,cmd->record_id) ||
+            e->midi_pending>=LV2D_MIDI_PENDING)return;
          unsigned at=e->midi_pending++;
          e->midi_lengths[at]=cmd->value;
          memcpy(e->midi_bytes[at],cmd->record_file,cmd->value);
