@@ -1463,6 +1463,11 @@ static bool document_addon_valid(const rr_audio_route_addon_t *node) {
            "MESSAGE OUT":"MESSAGE IN",
          !strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_SOURCE_PLUGIN),
          NULL,NULL)) return false;
+   if ((!strcmp(node->plugin_id,RR_AUDIO_ROUTE_RPC_CLIENT_PLUGIN) ||
+        !strcmp(node->plugin_id,RR_AUDIO_ROUTE_RPC_SERVICE_PLUGIN)) &&
+       !rr_audio_route_rpc_pin(node,
+         !strcmp(node->plugin_id,RR_AUDIO_ROUTE_RPC_CLIENT_PLUGIN)?
+            "REQUEST OUT":"REPLY OUT",true,NULL,NULL)) return false;
    bool segment_start=true;
    for (const unsigned char *p=(const unsigned char *)node->id; *p; p++) {
       if(*p=='.') {
@@ -1546,6 +1551,7 @@ static bool ic_link_native_port(const rr_audio_route_document_t *doc,
       if(strcmp(a->id,node))continue;
       return rr_audio_route_message_trunk_pin(a,pin,output,signal,rate) ||
              rr_audio_route_message_local_pin(a,pin,output,signal,rate) ||
+             rr_audio_route_rpc_pin(a,pin,output,signal,rate) ||
              rr_audio_route_remote_pcm_pin(a,pin,output,signal,rate) ||
              rr_audio_route_cv_pin(a,pin,output,signal,rate);
    }
@@ -1647,7 +1653,8 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
          from_message=rr_audio_route_message_trunk_pin(a,link->source_pin,
                           true,NULL,NULL) ||
                       rr_audio_route_message_local_pin(a,link->source_pin,
-                          true,NULL,NULL);
+                          true,NULL,NULL) ||
+                      rr_audio_route_rpc_pin(a,link->source_pin,true,NULL,NULL);
          from_remote_pcm=rr_audio_route_remote_pcm_pin(a,link->source_pin,
                           true,NULL,NULL);
       }
@@ -1657,7 +1664,8 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
          to_message=rr_audio_route_message_trunk_pin(a,link->target_pin,
                           false,NULL,NULL) ||
                     rr_audio_route_message_local_pin(a,link->target_pin,
-                          false,NULL,NULL);
+                          false,NULL,NULL) ||
+                    rr_audio_route_rpc_pin(a,link->target_pin,false,NULL,NULL);
          to_remote_pcm=rr_audio_route_remote_pcm_pin(a,link->target_pin,
                           false,NULL,NULL);
       }
