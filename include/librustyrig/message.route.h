@@ -99,6 +99,11 @@ bool rr_audio_route_remote_pcm_block_ready(
       const rr_audio_route_document_t *doc,const char *block_id,bool incoming);
 bool rr_audio_route_message_block_ready(const rr_audio_route_document_t *doc,
      const char *block_id,bool incoming);
+/* RPC trunks must be wired to a real Client/Service REQUEST or REPLY
+ * socket, never a similarly named message label. This only validates
+ * committed local graph intent, not peer identity or live authorization. */
+bool rr_audio_route_message_rpc_block_ready(
+   const rr_audio_route_document_t *doc,const char *trunk_id,bool incoming);
 /* Pair readiness for the CONTROL handshake includes MESSAGE and
  * audio-only PCM cables. Media delivery still requires its own stream
  * authorization; never use this helper as a PTT or codec grant. */
