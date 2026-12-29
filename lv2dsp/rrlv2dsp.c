@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* rrlv2dsp: one supervised native LV2 process per IC placement.
- * Explicit serial mono DSP chain; no GStreamer, GTK, graph/rig or PTT access.
+ * Explicit directed-acyclic mono DSP graph; no GStreamer, GTK, graph/rig or PTT access.
  * Shared fwdsp framed S16LE stdin/stdout and fd3 control/READY protocol.
  */
 #define _POSIX_C_SOURCE 200809L
@@ -74,19 +74,26 @@ static bool decimal(const char *s,unsigned long *value) {
    if(errno || !end || *end)return false;
    *value=n;return true;
 }
+typedef struct {
+   unsigned from,to;
+} lv2d_edge_t;
 static bool unpack(const char *recipe,unsigned *rate,
-                   lv2d_effect_t *effects,unsigned *count) {
+                   lv2d_effect_t *effects,unsigned *count,
+                   lv2d_edge_t *edges,unsigned *edge_count,
+                   unsigned *first,unsigned *last) {
    if(!recipe || strlen(recipe)>RR_LV2_RECIPE_MAX ||
-      !g_str_has_prefix(recipe,"lv2v2|"))return false;
-   gchar **fields=g_strsplit(recipe,"|",-1);
-   unsigned long hz=0,total=0;
-   bool ok=fields && fields[1] && fields[2] &&
-      decimal(fields[1],&hz) && decimal(fields[2],&total) &&
+      !g_str_has_prefix(recipe,"lv2v3|"))return false;
+   gchar **f=g_strsplit(recipe,"|",-1);
+   unsigned long hz=0,n=0,e=0,src=0,dst=0;
+   bool ok=f && f[1] && f[2] && f[3] && f[4] && f[5] &&
+      decimal(f[1],&hz) && decimal(f[2],&n) &&
+      decimal(f[3],&e) && decimal(f[4],&src) &&
+      decimal(f[5],&dst) &&
       (hz==16000 || hz==44100 || hz==48000) &&
-      total>0 && total<=RR_LV2_CHAIN_MAX &&
-      g_strv_length(fields)==3+2*total;
-   if(ok)for(unsigned i=0;i<total;i++) {
-      const char *id=fields[3+2*i],*encoded=fields[4+2*i];
+      n>0 && n<=RR_LV2_CHAIN_MAX && e<=RR_LV2_EDGE_MAX &&
+      src<n && dst<n && g_strv_length(f)==6+2*n+2*e;
+   if(ok)for(unsigned i=0;i<n;i++) {
+      const char *id=f[6+2*i],*encoded=f[7+2*i];
       if(!id || !*id || strlen(id)>=64 || !encoded || !*encoded) {
          ok=false;break;
       }
@@ -103,8 +110,23 @@ static bool unpack(const char *recipe,unsigned *rate,
          ok=false;break;
       }
    }
-   if(ok){*rate=(unsigned)hz;*count=(unsigned)total;}
-   g_strfreev(fields);
+   unsigned incoming[RR_LV2_CHAIN_MAX]={0};
+   if(ok)for(unsigned i=0;i<e;i++) {
+      unsigned long from=0,to=0;
+      if(!decimal(f[6+2*n+2*i],&from) ||
+         !decimal(f[7+2*n+2*i],&to) ||
+         from>=n || to>=n || from>=to) {
+         ok=false;break;
+      }
+      edges[i]=(lv2d_edge_t){(unsigned)from,(unsigned)to};
+      incoming[to]++;
+      /* Host validates each edge, including the required topological order. */
+      if(incoming[to]>RR_LV2_EDGE_MAX)ok=false;
+   }
+   if(ok && (incoming[src] || (n>1 && !e)))ok=false;
+   if(ok){*rate=(unsigned)hz;*count=(unsigned)n;
+          *edge_count=(unsigned)e;*first=(unsigned)src;*last=(unsigned)dst;}
+   g_strfreev(f);
    return ok;
 }
 static void effect_free(lv2d_effect_t *e) {
@@ -229,9 +251,11 @@ int main(int argc,char **argv) {
       return 0;
    }
    lv2d_effect_t *effects=g_new0(lv2d_effect_t,RR_LV2_CHAIN_MAX);
-   unsigned rate=0,count=0;
+   unsigned rate=0,count=0,edge_count=0,first=0,last=0;
+   lv2d_edge_t edges[RR_LV2_EDGE_MAX]={0};
    bool ready=false;
-   if(!unpack(recipe,&rate,effects,&count))goto cleanup;
+   if(!unpack(recipe,&rate,effects,&count,edges,&edge_count,
+              &first,&last))goto cleanup;
    LilvNode *audio=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#AudioPort");
    LilvNode *control=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#ControlPort");
    LilvNode *input=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#InputPort");
@@ -286,19 +310,31 @@ int main(int argc,char **argv) {
       for(unsigned pos=0;pos<frames;) {
          unsigned batch=frames-pos;
          if(batch>LV2D_BLOCK)batch=LV2D_BLOCK;
-         for(unsigned j=0;j<batch;j++) {
-            const uint16_t raw=(uint16_t)pcm[2*(pos+j)] |
-               ((uint16_t)pcm[2*(pos+j)+1]<<8);
-            effects[0].input[j]=(float)(int16_t)raw/32768.f;
-         }
          for(unsigned k=0;k<count;k++) {
-            lv2d_effect_t *e=&effects[k];
-            if(k)memcpy(e->input,effects[k-1].output,batch*sizeof(float));
-            lilv_instance_run(e->instance,batch);
+            lv2d_effect_t *effect=&effects[k];
+            memset(effect->input,0,batch*sizeof(float));
+            if(k==first)for(unsigned j=0;j<batch;j++) {
+               const uint16_t raw=(uint16_t)pcm[2*(pos+j)] |
+                  ((uint16_t)pcm[2*(pos+j)+1]<<8);
+               effect->input[j]=(float)(int16_t)raw/32768.f;
+            }
+            for(unsigned e=0;e<edge_count;e++) {
+               if(edges[e].to!=k)continue;
+               const float *upstream=effects[edges[e].from].output;
+               for(unsigned j=0;j<batch;j++)effect->input[j]+=upstream[j];
+            }
+            /* Allow deliberate mixing, but never overflow into undefined
+             * plugin inputs when two upstream branches add together. */
+            for(unsigned j=0;j<batch;j++) {
+               if(!isfinite(effect->input[j]))effect->input[j]=0.f;
+               if(effect->input[j]>1.f)effect->input[j]=1.f;
+               if(effect->input[j]<-1.f)effect->input[j]=-1.f;
+            }
+            lilv_instance_run(effect->instance,batch);
          }
-         const float *last=effects[count-1].output;
+         const float *last_output=effects[last].output;
          for(unsigned j=0;j<batch;j++) {
-            float v=last[j];
+            float v=last_output[j];
             if(!isfinite(v))v=0.f;
             if(v>0.99996948f)v=0.99996948f;
             if(v< -1.f)v=-1.f;
