@@ -639,7 +639,8 @@ static void fwdsp_parse_read(struct fwdsp_io_conn *ctx) {
           * Do not confuse spawn(), pipe attachment, or a codec header
           * with a successfully transitioned GStreamer pipeline. */
          if (ctx->sp->role == FWDSP_ROLE_PROCESSOR &&
-             ctx->sp->processor_io == FWDSP_PROCESSOR_IO_NATIVE &&
+             (ctx->sp->processor_io == FWDSP_PROCESSOR_IO_NATIVE ||
+              ctx->sp->processor_io == FWDSP_PROCESSOR_IO_LV2) &&
              !strcmp(message, "RRREADY1 PLAYING")) {
             g_atomic_int_set(&ctx->sp->native_ready, TRUE);
             free(message);
@@ -647,7 +648,8 @@ static void fwdsp_parse_read(struct fwdsp_io_conn *ctx) {
             continue;
          }
          if (ctx->sp->role == FWDSP_ROLE_PROCESSOR &&
-             ctx->sp->processor_io == FWDSP_PROCESSOR_IO_NATIVE &&
+             (ctx->sp->processor_io == FWDSP_PROCESSOR_IO_NATIVE ||
+              ctx->sp->processor_io == FWDSP_PROCESSOR_IO_LV2) &&
              !strcmp(message, "RRFAIL1 PLAYING")) {
             g_atomic_int_set(&ctx->sp->native_ready, FALSE);
             Log(LOG_WARN, "fwdsp", "Native PCM worker %.64s failed GStreamer startup", ctx->sp->processor_name);
@@ -1522,11 +1524,19 @@ bool fwdsp_audio_native_processor_start(const char *name, const char *pipeline,
    return fwdsp_audio_endpoint_start(name, pipeline, FWDSP_PROCESSOR_IO_NATIVE,
                                       output_cb, user_data, 0);
 }
+bool fwdsp_lv2_processor_start(const char *name,const char *recipe,
+                               fwdsp_processor_output_cb output_cb,void *user_data) {
+   if(!name || !*name || !recipe || !g_str_has_prefix(recipe,"lv2v1|") ||
+      !output_cb)return false;
+   return fwdsp_audio_endpoint_start(name,recipe,FWDSP_PROCESSOR_IO_LV2,
+                                     output_cb,user_data,0);
+}
 bool fwdsp_audio_native_processor_ready(const char *name) {
    if (!name || !*name) return false;
    struct fwdsp_subproc *sp = fwdsp_find_processor(name, "proc");
    return sp && !sp->destroying && sp->role == FWDSP_ROLE_PROCESSOR &&
-          sp->processor_io == FWDSP_PROCESSOR_IO_NATIVE &&
+          (sp->processor_io == FWDSP_PROCESSOR_IO_NATIVE ||
+           sp->processor_io == FWDSP_PROCESSOR_IO_LV2) &&
           g_atomic_int_get(&sp->native_ready);
 }
 
@@ -1773,6 +1783,18 @@ static bool fwdsp_destroy(struct fwdsp_subproc *sp) {
    return true;
 }
 
+static char *rr_lv2dsp_configured_path(void) {
+   const char *setting=cfg_get("lv2:path");
+   if(setting && *setting && strcmp(setting,"auto"))
+      return g_strdup(setting);
+   char *fwdsp=fwdsp_configured_path();
+   if(!fwdsp)return NULL;
+   char *directory=g_path_get_dirname(fwdsp);
+   char *path=g_build_filename(directory,"rrlv2dsp",NULL);
+   g_free(directory);
+   free(fwdsp);
+   return path;
+}
 bool fwdsp_spawn(struct fwdsp_subproc *sp) {
    if (!sp) {
       return false;
@@ -1780,7 +1802,9 @@ bool fwdsp_spawn(struct fwdsp_subproc *sp) {
 
    /* A missing worker executable is configuration trouble, not a crash
     * loop. Report it before consuming the restart budget. */
-   char *worker_path = fwdsp_configured_path();
+   char *worker_path = sp->role==FWDSP_ROLE_PROCESSOR &&
+      sp->processor_io==FWDSP_PROCESSOR_IO_LV2?
+      rr_lv2dsp_configured_path():fwdsp_configured_path();
 #ifdef _WIN32
    const gboolean worker_available = worker_path &&
       g_file_test(worker_path, G_FILE_TEST_EXISTS);
@@ -1838,7 +1862,9 @@ bool fwdsp_spawn(struct fwdsp_subproc *sp) {
 #endif
    }
 
-   char *fwdsp_path = fwdsp_configured_path();
+   char *fwdsp_path = sp->role==FWDSP_ROLE_PROCESSOR &&
+      sp->processor_io==FWDSP_PROCESSOR_IO_LV2?
+      rr_lv2dsp_configured_path():fwdsp_configured_path();
    const char *fwdsp_config = config_file;
    char pipeline_key[128];
 
@@ -1872,7 +1898,8 @@ bool fwdsp_spawn(struct fwdsp_subproc *sp) {
       args[n++] = sp->processor_io == FWDSP_PROCESSOR_IO_CAPTURE    ? "capture"
                   : sp->processor_io == FWDSP_PROCESSOR_IO_PLAYBACK ? "playback"
                   : sp->processor_io == FWDSP_PROCESSOR_IO_RESAMPLE ? "resample"
-                  : sp->processor_io == FWDSP_PROCESSOR_IO_NATIVE   ? "native"
+                  : (sp->processor_io == FWDSP_PROCESSOR_IO_NATIVE ||
+                    sp->processor_io == FWDSP_PROCESSOR_IO_LV2) ? "native"
                                                                     : "process";
       args[n++] = "-P";
       args[n++] = pipeline_key + strlen("pipeline:");
