@@ -2478,6 +2478,65 @@ bool rr_audio_route_trunk_remove(rr_audio_route_document_t *doc, unsigned index)
    return true;
 }
 
+bool rr_audio_route_compound_references(const rr_audio_route_document_t *doc,
+   unsigned inside_page,rr_audio_route_ic_references_t *out,
+   char *details,size_t capacity) {
+   if(!doc || !out || !rr_audio_route_page_valid(doc,inside_page)) return false;
+   memset(out,0,sizeof(*out));
+   if(details && capacity) details[0]=0;
+   char definition[RR_COMPOUND_NAME_MAX];
+   g_snprintf(definition,sizeof(definition),"page.%u",inside_page);
+   GString *inventory=g_string_new(NULL);
+   if(!inventory) return false;
+   for(unsigned i=0;i<doc->trunk_count;i++) {
+      const rr_audio_route_trunk_t *trunk=&doc->trunks[i];
+      if(trunk->compound_page!=inside_page) continue;
+      for(unsigned j=0;j<trunk->circuits;j++) {
+         const rr_audio_route_trunk_circuit_t *ch=&trunk->channel[j];
+         if(ch->direction || ch->source[0] || ch->destination[0])
+            out->interface_circuits++;
+      }
+   }
+   for(unsigned i=0;i<doc->addon_count;i++) {
+      const rr_audio_route_addon_t *instance=&doc->addons[i];
+      const char *ref=rr_audio_route_compound_instance_definition(instance);
+      if(!ref || strcmp(ref,definition)) continue;
+      out->instances++;
+      const unsigned page=rr_audio_route_page_of(doc,instance->id);
+      g_string_append_printf(inventory,"Instance %s on Page %u\n",instance->id,page);
+      for(unsigned j=0;j<doc->ic_link_count;j++)
+         if(!strcmp(doc->ic_links[j].source,instance->id) ||
+            !strcmp(doc->ic_links[j].target,instance->id))
+            out->wires++;
+   }
+   rr_compound_catalog_t *catalog=doc->compound_catalog[0]?
+      rr_compound_catalog_parse(doc->compound_catalog,NULL,0):NULL;
+   if(doc->compound_catalog[0] && !catalog) {
+      g_string_free(inventory,TRUE);
+      return false;
+   }
+   for(size_t d=0;catalog && d<rr_compound_catalog_definition_count(catalog);d++) {
+      const char *id=rr_compound_catalog_definition_at(catalog,d);
+      const rr_compound_graph_t *graph=rr_compound_catalog_graph(catalog,id);
+      for(size_t n=0;graph && n<rr_compound_graph_node_count(graph);n++) {
+         rr_compound_node_view_t node={0};
+         if(rr_compound_graph_node_at(graph,n,&node) && node.compound &&
+            node.definition_id && !strcmp(node.definition_id,definition)) {
+            out->nested_definitions++;
+            g_string_append_printf(inventory,"Nested in %s: %s\n",id,node.instance_id);
+         }
+      }
+   }
+   rr_compound_catalog_free(catalog);
+   if(out->interface_circuits)
+      g_string_append_printf(inventory,"%u connected IC interface circuits\n",
+         out->interface_circuits);
+   if(out->wires)
+      g_string_append_printf(inventory,"%u external IC cables\n",out->wires);
+   if(details && capacity) g_strlcpy(details,inventory->str,capacity);
+   g_string_free(inventory,TRUE);
+   return true;
+}
 bool rr_audio_route_compound_unwrap_page(rr_audio_route_document_t *doc,
    unsigned inside_page,char *error,size_t capacity) {
    if(error && capacity) *error=0;
