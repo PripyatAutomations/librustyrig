@@ -15,6 +15,7 @@ typedef struct {
    char processor[64];           /* full proc.* identity; unique per placement */
    char definition[RR_COMPOUND_NAME_MAX];
    unsigned pcm_rate_hz;
+   uint64_t definition_revision;
    bool started;
 } rr_compound_fwdsp_instance_t;
 
@@ -35,6 +36,8 @@ static inline bool rr_compound_fwdsp_start(rr_compound_fwdsp_instance_t *instanc
    for (const unsigned char *p=(const unsigned char *)processor+5;*p;p++)
       if (!g_ascii_isalnum(*p) && *p!='.' && *p!='_' && *p!='-')
          return false;
+   const uint64_t revision=rr_compound_catalog_revision(catalog,definition);
+   if (!revision) return false;
    unsigned rate=0;
    char *pipeline=rr_pipeline_compound_gst_compile(catalog,definition,
                                                    &rate,reason,capacity);
@@ -57,6 +60,7 @@ static inline bool rr_compound_fwdsp_start(rr_compound_fwdsp_instance_t *instanc
    snprintf(instance->processor,sizeof(instance->processor),"%s",processor);
    snprintf(instance->definition,sizeof(instance->definition),"%s",definition);
    instance->pcm_rate_hz=rate;
+   instance->definition_revision=revision;
    instance->started=true;
    return true;
 }
@@ -86,7 +90,9 @@ static inline bool rr_compound_fwdsp_set_property(
        !isfinite(value)) return false;
    const rr_compound_graph_t *definition=rr_compound_catalog_graph(
       catalog,instance->definition);
-   if (!definition) return false;
+   if (!definition ||
+       rr_compound_catalog_revision(catalog,instance->definition)!=
+          instance->definition_revision) return false;
    for (size_t i=0;i<rr_compound_graph_property_count(definition);i++) {
       rr_compound_property_view_t property={0};
       if (!rr_compound_graph_property_at(definition,i,&property) ||
