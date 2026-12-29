@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <math.h>
+#include <libfwdspmgr/lv2-midi-short.h>
 #define RR_LV2_AUX_MAGIC 0x4c564131u /* LVA1 */
 #define RR_LV2_AUX_CV 2u
 #define RR_LV2_AUX_MIDI 9u
@@ -28,7 +29,7 @@ static inline int rr_lv2_aux_valid(const rr_lv2_aux_frame_t *p) {
       !p->node[0] || !p->port[0])return 0;
    if(p->type==RR_LV2_AUX_CV)return isfinite(p->cv_value);
    if(p->type==RR_LV2_AUX_MIDI)
-      return p->midi_length>=1 && p->midi_length<=3;
+      return rr_lv2_midi_short_valid(p->midi,p->midi_length);
    return 0;
 }
 #endif
