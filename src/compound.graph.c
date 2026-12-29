@@ -701,6 +701,46 @@ const rr_compound_plan_port_t *rr_compound_plan_port(
    const rr_compound_plan_t *plan,size_t index) {
    return plan && index<plan->ports?&plan->port[index]:NULL;
 }
+rr_compound_clock_status_t rr_compound_plan_pcm_clock(
+   const rr_compound_plan_t *plan,const char *path,uint32_t *rate_hz) {
+   if(rate_hz)*rate_hz=0;
+   if(!plan || !path || !*path)return RR_COMPOUND_CLOCK_UNSUPPORTED;
+   bool found=false;
+   uint32_t fixed=0;
+   for(size_t i=0;i<plan->ports;i++) {
+      const rr_compound_plan_port_t *p=&plan->port[i];
+      if(strcmp(p->path,path) || p->signal_type!=3u)continue;
+      found=true;
+      if(p->rate_hz && fixed && fixed!=p->rate_hz)
+         return RR_COMPOUND_CLOCK_CONFLICT;
+      if(p->rate_hz)fixed=p->rate_hz;
+   }
+   if(!found)return RR_COMPOUND_CLOCK_UNSUPPORTED;
+   for(size_t i=0;i<plan->wires;i++) {
+      const rr_compound_plan_wire_t *w=&plan->wire[i];
+      if(w->signal_type!=3u || !w->rate_hz)continue;
+      /* Only a wire actually connected to this declared PCM socket can
+       * constrain its clock. The connection has already been validated
+       * by the compound compiler; no unrelated nearby block is used. */
+      bool endpoint=false;
+      for(size_t j=0;j<plan->ports && !endpoint;j++) {
+         const rr_compound_plan_port_t *p=&plan->port[j];
+         if(strcmp(p->path,path) || p->signal_type!=3u)continue;
+         endpoint=(!strcmp(w->source,path) && p->output &&
+                   !strcmp(w->output,p->pin)) ||
+                  (!strcmp(w->target,path) && !p->output &&
+                   !strcmp(w->input,p->pin));
+      }
+      if(!endpoint)continue;
+      if(fixed && fixed!=w->rate_hz)
+         return RR_COMPOUND_CLOCK_CONFLICT;
+      fixed=w->rate_hz;
+   }
+   if(!fixed)return RR_COMPOUND_CLOCK_UNKNOWN;
+   if(rate_hz)*rate_hz=fixed;
+   return RR_COMPOUND_CLOCK_RESOLVED;
+}
+
 size_t rr_compound_plan_island_count(const rr_compound_plan_t *plan) { return plan?plan->islands:0; }
 const rr_compound_plan_node_t *rr_compound_plan_node(const rr_compound_plan_t *plan, size_t i) {
    return plan && i<plan->nodes?&plan->node[i]:NULL;
