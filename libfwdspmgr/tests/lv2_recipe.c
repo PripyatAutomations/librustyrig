@@ -59,8 +59,13 @@ static rr_compound_graph_t *branches(const rr_compound_catalog_t *cat,
    }
    assert(rr_compound_graph_connect(g,cat,"split","src","side","sink"));
    assert(rr_compound_graph_connect(g,cat,"split","src","join","sink"));
-   if(mix)
+   if(mix) {
       assert(rr_compound_graph_connect(g,cat,"side","src","join","sink"));
+      /* A live two-source join cannot turn mixing off without first
+       * disconnecting one producer. Existing cables are preserved. */
+      assert(!rr_compound_graph_set_input_mix(g,"join","sink",false));
+      assert(rr_compound_graph_set_input_mix(g,"join","sink",true));
+   }
    assert(rr_compound_graph_expose(g,cat,"IN",false,"split","sink"));
    assert(rr_compound_graph_expose(g,cat,"OUT",true,"join","src"));
    return g;
