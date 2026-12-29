@@ -361,6 +361,20 @@ bool rr_compound_graph_expose(rr_compound_graph_t *g, const rr_compound_catalog_
    b->type=type; b->rate=rate; b->output=output; b->mix=mix;
    return true;
 }
+bool rr_compound_graph_unexpose(rr_compound_graph_t *g,
+   const char *external,bool output,const char *node,const char *port) {
+   if(!g || !external || !node || !port) return false;
+   for(size_t i=0;i<g->bindings;i++) {
+      const binding_t *b=&g->binding[i];
+      if(strcmp(b->external,external) || b->output!=output ||
+         strcmp(b->node,node) || strcmp(b->port,port)) continue;
+      memmove(&g->binding[i],&g->binding[i+1],
+         (g->bindings-i-1)*sizeof(g->binding[0]));
+      memset(&g->binding[--g->bindings],0,sizeof(g->binding[0]));
+      return true;
+   }
+   return false;
+}
 bool rr_compound_graph_expose_property(rr_compound_graph_t *g,
    const char *external, const char *node, const char *property) {
    if (!g || g->page_type != RR_COMPOUND_PAGE_GRAPH ||
