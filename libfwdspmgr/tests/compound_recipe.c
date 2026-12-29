@@ -59,6 +59,26 @@ int main(void) {
    assert(!rr_pipeline_compound_gst_compile(cat,"absent",
       &rate,error,sizeof(error)));
 
+   /* A legal graph may have an explicit rate transition at its ports, but
+    * the conservative linear worker recipe cannot silently convert clocks. */
+   rr_compound_graph_t *clock=rr_compound_graph_new();
+   assert(clock && rr_compound_graph_set_page_type(clock,
+      RR_COMPOUND_PAGE_GSTREAMER));
+   assert(rr_compound_graph_add_native(clock,"first","gst:audioconvert","gst"));
+   assert(rr_compound_graph_add_native(clock,"last","lv2:calf-compressor","lv2"));
+   assert(rr_compound_graph_add_port(clock,"first","sink",3,48000,false,false));
+   assert(rr_compound_graph_add_port(clock,"first","src",3,44100,true,false));
+   assert(rr_compound_graph_add_port(clock,"last","sink",3,44100,false,false));
+   assert(rr_compound_graph_add_port(clock,"last","src",3,48000,true,false));
+   assert(rr_compound_graph_connect(clock,cat,"first","src","last","sink"));
+   assert(rr_compound_graph_expose(clock,cat,"IN",false,"first","sink"));
+   assert(rr_compound_graph_expose(clock,cat,"OUT",true,"last","src"));
+   assert(rr_compound_catalog_publish(cat,"clock-mismatch",1,clock,
+      error,sizeof(error)));
+   assert(!rr_pipeline_compound_gst_compile(cat,"clock-mismatch",
+      &rate,error,sizeof(error)));
+   assert(strstr(error,"incompatible or undeclared PCM link"));
+
    rr_compound_catalog_free(cat);
    g_print("compound Gst/LV2 worker recipe: PASS\n");
    return 0;
