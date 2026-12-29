@@ -55,7 +55,7 @@ static inline char *rr_pipeline_compound_lv2_compile(
       if(!rr_compound_graph_interface_at(g,i,&p))goto invalid;
       if(p.signal_type==RR_SIGNAL_NUMBER ||
          p.signal_type==RR_SIGNAL_MIDI) {
-         if(p.output || p.rate_hz)goto invalid;
+         if(p.rate_hz)goto invalid;
          continue;
       }
       if(p.signal_type!=RR_SIGNAL_PCM ||
@@ -78,7 +78,7 @@ static inline char *rr_pipeline_compound_lv2_compile(
          if(strcmp(p.node_id,nodes[i].instance_id))continue;
          if(p.signal_type==RR_SIGNAL_NUMBER ||
             p.signal_type==RR_SIGNAL_MIDI) {
-            if(p.output || p.rate_hz ||
+            if(p.rate_hz ||
                (p.signal_type==RR_SIGNAL_NUMBER &&
                 (!g_str_has_prefix(p.port_id,"cv:") || !p.port_id[3])) ||
                (p.signal_type==RR_SIGNAL_MIDI &&
@@ -100,7 +100,7 @@ static inline char *rr_pipeline_compound_lv2_compile(
       if(!rr_compound_graph_binding_at(g,i,&b))goto invalid;
       if(b.signal_type==RR_SIGNAL_NUMBER ||
          b.signal_type==RR_SIGNAL_MIDI) {
-         if(b.output || b.rate_hz ||
+         if(b.rate_hz ||
             (b.signal_type==RR_SIGNAL_NUMBER &&
              (!g_str_has_prefix(b.port_id,"cv:") || !b.port_id[3])) ||
             (b.signal_type==RR_SIGNAL_MIDI &&
