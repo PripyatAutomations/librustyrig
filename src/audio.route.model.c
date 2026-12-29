@@ -1737,6 +1737,30 @@ static bool ic_link_validate(const rr_audio_route_document_t *doc,
             goto bad;
       }
    }
+   if(from_cv || to_cv) {
+      /* CV cannot be joined to PCM/MESSAGE, and may not form an
+       * instantaneous feedback cycle through chained slew operators.
+       * Every named source/endpoint is validated by native port lookup. */
+      if(!from_cv || !to_cv)goto bad;
+      char visited[RR_AUDIO_ROUTE_MAX_IC_LINKS+1][96]={{0}};
+      unsigned head=0,tail=1;
+      g_strlcpy(visited[0],link->target,sizeof(visited[0]));
+      while(head<tail) {
+         const char *current=visited[head++];
+         if(!strcmp(current,link->source))goto bad;
+         for(unsigned j=0;j<doc->ic_link_count;j++) {
+            const rr_audio_route_ic_link_t *edge=&doc->ic_links[j];
+            if(!strcmp(edge->source,current) &&
+               tail<RR_AUDIO_ROUTE_MAX_IC_LINKS+1) {
+               bool seen=false;
+               for(unsigned k=0;k<tail;k++)
+                  if(!strcmp(visited[k],edge->target)){seen=true;break;}
+               if(!seen)g_strlcpy(visited[tail++],edge->target,
+                                    sizeof(visited[0]));
+            }
+         }
+      }
+   }
    if(a_type!=b_type || (a_rate && b_rate && a_rate!=b_rate)) {
       if(error && capacity)
          g_snprintf(error,capacity,"IC PCM cable format mismatch source=%u/%u dest=%u/%u",
