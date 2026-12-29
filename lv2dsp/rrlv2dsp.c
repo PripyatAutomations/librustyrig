@@ -9,6 +9,9 @@
 #include <lv2/atom/util.h>
 #include <lv2/midi/midi.h>
 #include <lv2/urid/urid.h>
+#include <lv2/options/options.h>
+#include <lv2/buf-size/buf-size.h>
+#include <lv2/parameters/parameters.h>
 #include <libfwdspmgr/fwdsp-mgr.h>
 #include <libfwdspmgr/lv2.recipe.h>
 #include <libfwdspmgr/lv2-midi-short.h>
@@ -276,7 +279,9 @@ static bool effect_load(lv2d_effect_t *e,LilvWorld *world,
          const char *feature=lilv_node_as_uri(lilv_nodes_get(required,it));
          if(!feature ||
             (strcmp(feature,LV2_URID__map) &&
-             strcmp(feature,LV2_URID__unmap)))supported=false;
+             strcmp(feature,LV2_URID__unmap) &&
+             strcmp(feature,LV2_OPTIONS__options) &&
+             strcmp(feature,LV2_BUF_SIZE__boundedBlockLength)))supported=false;
       }
       lilv_nodes_free(required);
    }
@@ -466,7 +471,7 @@ int main(int argc,char **argv) {
       else if(!strcmp(argv[i],"-T")){}
       else if(!strcmp(argv[i],"--list"))list=true;
       else if(!strcmp(argv[i],"--help")) {
-         fprintf(stderr,"rrlv2dsp -T -M native -P proc.id -C 3 -p lv2v3|rate|nodes|edges|input|output|id|uri...|src|dst...\n");
+         fprintf(stderr,"rrlv2dsp -T -M native -P proc.id -C 3 -p lv2v4|rate|nodes|pcm-edges|input|output|aux-edges|nodes...|edges...\n");
          return 0;
       } else {fprintf(stderr,"rrlv2dsp: unsupported argument\n");return 2;}
    }
@@ -506,7 +511,33 @@ int main(int argc,char **argv) {
    LV2_URID_Unmap unmap={.handle=&registry,.unmap=lv2d_urid_unmap};
    LV2_Feature map_feature={.URI=LV2_URID__map,.data=&map};
    LV2_Feature unmap_feature={.URI=LV2_URID__unmap,.data=&unmap};
-   const LV2_Feature *features[]={&map_feature,&unmap_feature,NULL};
+   /* Common LV2 instrument hosts advertise bounded block sizes and
+    * an options array. We really do split each run() at LV2D_BLOCK and
+    * allocate sequence buffers of LV2D_MIDI_BUFFER, so these guarantees
+    * accurately describe execution rather than pretending fixed blocks. */
+   const LV2_URID integer=lv2d_urid_map(&registry,LV2_ATOM__Int);
+   const LV2_URID floating=lv2d_urid_map(&registry,LV2_ATOM__Float);
+   const int32_t min_block=1,max_block=LV2D_BLOCK;
+   const int32_t nominal_block=(int32_t)(rate/50u);
+   const int32_t sequence_bytes=LV2D_MIDI_BUFFER;
+   const float actual_rate=(float)rate;
+   LV2_Options_Option options[]={
+      {LV2_OPTIONS_INSTANCE,0,lv2d_urid_map(&registry,LV2_BUF_SIZE__minBlockLength),
+       sizeof(min_block),integer,&min_block},
+      {LV2_OPTIONS_INSTANCE,0,lv2d_urid_map(&registry,LV2_BUF_SIZE__maxBlockLength),
+       sizeof(max_block),integer,&max_block},
+      {LV2_OPTIONS_INSTANCE,0,lv2d_urid_map(&registry,LV2_BUF_SIZE__nominalBlockLength),
+       sizeof(nominal_block),integer,&nominal_block},
+      {LV2_OPTIONS_INSTANCE,0,lv2d_urid_map(&registry,LV2_BUF_SIZE__sequenceSize),
+       sizeof(sequence_bytes),integer,&sequence_bytes},
+      {LV2_OPTIONS_INSTANCE,0,lv2d_urid_map(&registry,LV2_PARAMETERS__sampleRate),
+       sizeof(actual_rate),floating,&actual_rate},
+      {0}
+   };
+   LV2_Feature options_feature={.URI=LV2_OPTIONS__options,.data=options};
+   LV2_Feature bounded_feature={.URI=LV2_BUF_SIZE__boundedBlockLength,.data=NULL};
+   const LV2_Feature *features[]={&map_feature,&unmap_feature,
+                                  &options_feature,&bounded_feature,NULL};
    const LV2_URID midi_urid=lv2d_urid_map(&registry,LV2_MIDI__MidiEvent);
    const LV2_URID sequence_urid=lv2d_urid_map(&registry,LV2_ATOM__Sequence);
    LilvNode *atom=lilv_new_uri(world,LV2_ATOM__AtomPort);
