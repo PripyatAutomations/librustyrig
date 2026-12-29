@@ -524,6 +524,40 @@ int main(void) {
    rr_compound_catalog_text_free(pins_after);
    rr_compound_catalog_text_free(pins_before);
    rr_compound_catalog_free(pins);
+   /* Changing an inside pin is rejected while any public instance wire
+    * uses that pin. No partial publication or source mutation. */
+   rr_compound_catalog_t *wired=rr_compound_catalog_new();
+   rr_compound_graph_t *wired_child=rr_compound_graph_new();
+   rr_compound_graph_t *wired_owner=rr_compound_graph_new();
+   assert(wired && wired_child && wired_owner);
+   assert(rr_compound_graph_add_native(wired_child,"sink",
+      "rr:sink","rr-core"));
+   assert(rr_compound_graph_add_port(wired_child,"sink","in",
+      AUDIO,16000,false,false));
+   assert(rr_compound_graph_expose(wired_child,wired,
+      "PCM_IN",false,"sink","in"));
+   assert(rr_compound_catalog_publish(wired,"page.90",1,
+      wired_child,error,sizeof(error)));
+   assert(rr_compound_graph_add_native(wired_owner,"src",
+      "rr:source","rr-core"));
+   assert(rr_compound_graph_add_port(wired_owner,"src","out",
+      AUDIO,16000,true,false));
+   assert(rr_compound_graph_add_instance(wired_owner,"instance","page.90"));
+   assert(rr_compound_graph_connect(wired_owner,wired,
+      "src","out","instance","PCM_IN"));
+   assert(rr_compound_catalog_publish(wired,"page.1",1,
+      wired_owner,error,sizeof(error)));
+   char *wired_before=rr_compound_catalog_format(wired);
+   assert(wired_before);
+   char *should_fail=rr_compound_catalog_unexpose_binding(wired_before,
+      "page.90","PCM_IN",false,"sink","in",error,sizeof(error));
+   assert(!should_fail);
+   assert(rr_compound_catalog_revision(wired,"page.90")==1);
+   assert(rr_compound_graph_wire_count(rr_compound_catalog_graph(
+      wired,"page.1"))==1);
+   rr_compound_catalog_text_free(wired_before);
+   rr_compound_catalog_free(wired);
+
 
 
    /* Public bindings are an API contract. Even an explicit destructive
