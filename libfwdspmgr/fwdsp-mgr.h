@@ -121,7 +121,9 @@ struct fwdsp_subproc {
 };
 
 extern void fwdsp_reap_children(void);
-extern void fwdsp_send_stream_headers(const char *uuid, rrconn_t *cptr);
+/* Transport identity is opaque to the shared DSP manager interface. */
+struct rrconn;
+extern void fwdsp_send_stream_headers(const char *uuid, struct rrconn *cptr);
 extern bool fwdsp_init(void);
 extern bool fwdsp_fini(void);
 // extern int fwdsp_find_offset(const char *id);
