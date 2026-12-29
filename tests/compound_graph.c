@@ -182,6 +182,16 @@ int main(void) {
       assert(rr_compound_graph_add_port(fan,id,"in",IQ,48000,false,false));
       assert(rr_compound_graph_expose(fan,cat,"iq",false,id,"in"));
    }
+   /* Inside-only interface removal respects fan-out and cannot mutate an
+    * outside placement. The shared input remains until its last binding. */
+   rr_compound_graph_t *fan_edit=rr_compound_graph_clone(fan);
+   assert(fan_edit && rr_compound_graph_interface_count(fan_edit)==1);
+   assert(rr_compound_graph_unexpose(fan_edit,"iq",false,"left","in"));
+   assert(rr_compound_graph_interface_count(fan_edit)==1);
+   assert(!rr_compound_graph_unexpose(fan_edit,"iq",false,"left","in"));
+   assert(rr_compound_graph_unexpose(fan_edit,"iq",false,"right","in"));
+   assert(rr_compound_graph_interface_count(fan_edit)==0);
+   rr_compound_graph_free(fan_edit);
    assert(rr_compound_catalog_publish(cat,"user.rx.fanout",1,fan,error,sizeof(error)));
    rr_compound_graph_t *parent=rr_compound_graph_new();
    assert(parent);
