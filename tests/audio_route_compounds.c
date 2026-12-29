@@ -660,6 +660,20 @@ int main(void) {
    assert(unwrap->trunk_count==0);
    assert(!rr_audio_route_compound_unwrap_page(unwrap,inside,reason,sizeof(reason)));
    g_free(unwrap);
+   /* Reference inventory is explicit, even for an empty convertible IC. */
+   rr_audio_route_document_t *inventory_doc=g_new0(rr_audio_route_document_t,1);
+   rr_audio_route_document_init(inventory_doc);
+   unsigned inventory_page=0,inventory_trunk=0;
+   assert(rr_audio_route_compound_page(inventory_doc,1,"Inventory",NULL,0,
+      120,100,&inventory_page,&inventory_trunk,reason,sizeof(reason)));
+   rr_audio_route_ic_references_t refs={0};
+   char listed[512]={0};
+   assert(rr_audio_route_compound_references(inventory_doc,inventory_page,
+      &refs,listed,sizeof(listed)));
+   assert(refs.instances==0 && refs.nested_definitions==0 &&
+      refs.wires==0 && refs.interface_circuits==0);
+   assert(!listed[0]);
+   g_free(inventory_doc);
    /* Malformed legacy coordinates still fail validation. */
    assert(g_key_file_remove_key(legacy,group,"y2",NULL));
    gchar *broken_layout=g_key_file_to_data(legacy,NULL,NULL);
