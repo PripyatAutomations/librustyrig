@@ -353,6 +353,16 @@ test-compound-worker-recipe:
 		$(shell $(PKG_CONFIG) --libs glib-2.0) -lm
 	./build/test-compound-worker-recipe
 
+# Supervisor-mocked end-to-end compound runtime bridge; no GStreamer or worker spawn.
+.PHONY: test-compound-runtime
+test-compound-runtime:
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -Wall -Wextra -I. -Iinclude \
+		$(GRAPH_CFLAGS) src/compound.graph.c \
+		libfwdspmgr/pipeline.recipe.c libfwdspmgr/tests/compound_runtime.c \
+		-o build/test-compound-runtime $(GRAPH_LIBS) -lm
+	./build/test-compound-runtime
+
 .PHONY: test-compound-graph
 test-compound-graph:
 	@mkdir -p build
