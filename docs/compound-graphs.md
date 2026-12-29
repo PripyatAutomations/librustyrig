@@ -50,6 +50,26 @@ the new stage. The v1 processor staging path accepts exactly one
 mono-PCM input and one output; other executor shapes must use their
 own ABI rather than a cast.
 
+**Explicit AUTO clock and scheduling checks (Dec 29):**
+`rr_compound_plan_pcm_clock(plan, instance_path, &rate)` resolves a
+single-clock PCM processor from its own declared fixed-rate sockets and
+incident, explicitly typed wires. A fixed 44.1 kHz neighbor therefore
+resolves an AUTO socket to 44.1 kHz; disconnected AUTO remains unknown;
+contradictory 44.1/48 kHz obligations are rejected. It does not silently
+assume 48 kHz, traverse an implicit resampler, or guess a clock from an
+unconnected nearby node. Server IC staging distinguishes
+`RR_SERVER_IC_MODULE_WAITING_CLOCK` from missing and incompatible modules,
+creating no DSP instance while the clock is unresolved.
+
+A native stage now builds a deterministic **upstream-first** schedule of
+its PCM primitives, rejecting instantaneous internal cycles, unexpected
+signals, and unresolved/non-native wire endpoints. The schedule is
+control-plane metadata accessed through
+`rrserver_audio_routing_ic_stage_schedule_count/at()`; no PCM worker
+is launched by this validation. Handoff requires valid schedules on
+both sides and validates the saved provider state envelope before
+attempting to restore DSP history.
+
 **What remains:** These instances are **not scheduled, connected, or
 published into the live PCM graph** yet. The next host step must reconcile
 the staged leases with existing graph instances, negotiate AUTO clocks,
