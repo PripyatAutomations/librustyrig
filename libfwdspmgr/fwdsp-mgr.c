@@ -1561,6 +1561,13 @@ bool fwdsp_lv2_processor_start(const char *name,const char *recipe,
                                fwdsp_processor_output_cb output_cb,void *user_data) {
    if(!name || !*name || !recipe || !g_str_has_prefix(recipe,"lv2v4|") ||
       !output_cb)return false;
+   if(!fwdsp_lv2_processor_available()) {
+      Log(LOG_WARN,"fwdsp",
+          "Native LV2 IC %s unavailable: rrlv2dsp is not installed or not executable. "
+          "Enable Native LV2 DSP in rrpk menuconfig; saved INSIDE wiring is retained.",
+          name);
+      return false;
+   }
    return fwdsp_audio_endpoint_start(name,recipe,FWDSP_PROCESSOR_IO_LV2,
                                      output_cb,user_data,0);
 }
@@ -1870,6 +1877,16 @@ static char *rr_lv2dsp_configured_path(void) {
    free(fwdsp);
    return path;
 }
+bool fwdsp_lv2_processor_available(void) {
+   char *path=rr_lv2dsp_configured_path();
+#ifdef _WIN32
+   const bool found=path && g_file_test(path,G_FILE_TEST_EXISTS);
+#else
+   const bool found=path && g_file_test(path,G_FILE_TEST_IS_EXECUTABLE);
+#endif
+   free(path);
+   return found;
+}
 bool fwdsp_spawn(struct fwdsp_subproc *sp) {
    if (!sp) {
       return false;
@@ -1890,9 +1907,12 @@ bool fwdsp_spawn(struct fwdsp_subproc *sp) {
    if (!worker_available) {
       Log(LOG_WARN, "fwdsp",
           "Cannot start %.4s.%s worker: executable %s is missing or not "
-          "executable. Set [fwdsp] path to the installed fwdsp binary.",
+          "executable. %s",
           sp->pl_id, sp->is_tx ? "tx" : "rx",
-          worker_path && *worker_path ? worker_path : "(unset)");
+          worker_path && *worker_path ? worker_path : "(unset)",
+          sp->processor_io==FWDSP_PROCESSOR_IO_LV2?
+             "Enable Native LV2 DSP in rrpk menuconfig and install rustyrig-lv2dsp (or set lv2:path).":
+             "Set [fwdsp] path to the installed GStreamer worker.");
       free(worker_path);
       return false;
    }
