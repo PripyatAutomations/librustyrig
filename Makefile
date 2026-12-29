@@ -17,6 +17,10 @@ else
 LIB := librustyrig.so.1
 endif
 
+ifneq ($(MSYSTEM),UCRT64)
+LV2DSP_TARGET := $(if $(shell $(PKG_CONFIG) --exists lilv-0 && echo yes),rrlv2dsp,)
+endif
+
 .PHONY: all clean check test install world deb
 ifeq ($(MSYSTEM),UCRT64)
 # Native client runtime includes a real audio codec/DSP helper process.
@@ -529,9 +533,6 @@ libfwdspmgr.so: libfwdspmgr.so.0
 # not the server daemon. The executable retains its existing installation path.
 # Native LV2 is a standalone subprocess: no GStreamer dependency.
 # Install it whenever Lilv is available. Debian's build-deps guarantee this.
-ifneq ($(MSYSTEM),UCRT64)
-LV2DSP_TARGET := $(if $(shell $(PKG_CONFIG) --exists lilv-0 && echo yes),rrlv2dsp,)
-endif
 .PHONY: lv2dsp
 lv2dsp: rrlv2dsp
 rrlv2dsp: lv2dsp/rrlv2dsp.c libfwdspmgr/fwdsp-mgr.h
