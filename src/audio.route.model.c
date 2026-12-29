@@ -2704,6 +2704,56 @@ bool rr_audio_route_compound_page(rr_audio_route_document_t *doc,
    g_free(verified);g_free(serialized);g_free(draft);
    return ok;
 }
+bool rr_audio_route_compound_unwrap_page_with_instances(
+   rr_audio_route_document_t *doc,unsigned inside_page,
+   bool remove_instances,char *error,size_t capacity) {
+   if(error && capacity) *error=0;
+   if(!doc) return false;
+   if(!remove_instances)
+      return rr_audio_route_compound_unwrap_page(doc,inside_page,error,capacity);
+   rr_audio_route_ic_references_t refs={0};
+   if(!rr_audio_route_compound_references(doc,inside_page,&refs,NULL,0)) {
+      if(error && capacity)
+         g_snprintf(error,capacity,"IC reference inventory failed");
+      return false;
+   }
+   if(refs.nested_definitions || refs.interface_circuits) {
+      if(error && capacity)
+         g_snprintf(error,capacity,
+            "Cannot remove %u nested definition references or %u connected "
+            "interface circuits automatically",
+            refs.nested_definitions,refs.interface_circuits);
+      return false;
+   }
+   char definition[RR_COMPOUND_NAME_MAX];
+   g_snprintf(definition,sizeof(definition),"page.%u",inside_page);
+   rr_audio_route_document_t *draft=g_memdup2(doc,sizeof(*draft));
+   if(!draft) return false;
+   bool ok=true;
+   for(unsigned i=0;i<draft->addon_count && ok;) {
+      const char *ref=rr_audio_route_compound_instance_definition(&draft->addons[i]);
+      if(!ref || strcmp(ref,definition)) { i++; continue; }
+      char id[sizeof(draft->addons[0].id)];
+      g_strlcpy(id,draft->addons[i].id,sizeof(id));
+      /* Remove the saved page membership too, not only the addon and
+       * its IC links: otherwise a ghost block survives the conversion. */
+      for(unsigned p=0;p<draft->page_block_count;)
+         if(!strcmp(draft->page_blocks[p].block_id,id)) {
+            memmove(&draft->page_blocks[p],&draft->page_blocks[p+1],
+               (draft->page_block_count-p-1)*sizeof(draft->page_blocks[0]));
+            memset(&draft->page_blocks[--draft->page_block_count],0,
+               sizeof(draft->page_blocks[0]));
+         } else p++;
+      ok=rr_audio_route_document_addon_remove(draft,id);
+   }
+   if(ok) ok=rr_audio_route_compound_unwrap_page(
+      draft,inside_page,error,capacity);
+   if(ok) *doc=*draft;
+   else if(error && capacity && !*error)
+      g_snprintf(error,capacity,"IC reverse conversion failed; no changes made");
+   g_free(draft);
+   return ok;
+}
 static bool rig_owns_block(const char *id, const char *alias) {
    if (!id || !alias || !*alias) {
       return false;
