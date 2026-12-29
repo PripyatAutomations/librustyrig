@@ -589,6 +589,50 @@ int main(void) {
 
 
 
+   /* IC INSIDE/OUTSIDE message sockets share precisely the same typed
+    * binding contract as PCM. No hidden RPC dispatch or PTT path. */
+   rr_compound_catalog_t *msgcat=rr_compound_catalog_new();
+   rr_compound_graph_t *msginside=rr_compound_graph_new();
+   rr_compound_graph_t *msgoutside=rr_compound_graph_new();
+   assert(msgcat && msginside && msgoutside);
+   assert(rr_compound_graph_add_native(msginside,
+      "handler","rr:rpc.service","rr-core"));
+   assert(rr_compound_graph_add_port(msginside,"handler","request",
+      0x1001u,0,false,false));
+   assert(rr_compound_graph_add_port(msginside,"handler","reply",
+      0x1001u,0,true,false));
+   assert(rr_compound_graph_expose(msginside,msgcat,
+      "REQUEST",false,"handler","request"));
+   assert(rr_compound_graph_expose(msginside,msgcat,
+      "REPLY",true,"handler","reply"));
+   assert(rr_compound_catalog_publish(msgcat,"user.rpc.service",1,
+      msginside,error,sizeof(error)));
+   assert(rr_compound_graph_add_native(msgoutside,
+      "client","rr:rpc.client","rr-core"));
+   assert(rr_compound_graph_add_port(msgoutside,"client","request",
+      0x1001u,0,true,false));
+   assert(rr_compound_graph_add_port(msgoutside,"client","reply",
+      0x1001u,0,false,false));
+   assert(rr_compound_graph_add_instance(msgoutside,"service",
+      "user.rpc.service"));
+   assert(rr_compound_graph_set_instance_label(msgoutside,"service",
+      "Repeater Controller"));
+   assert(rr_compound_graph_connect(msgoutside,msgcat,
+      "client","request","service","REQUEST"));
+   assert(rr_compound_graph_connect(msgoutside,msgcat,
+      "service","REPLY","client","reply"));
+   assert(rr_compound_catalog_publish(msgcat,"page.1",1,
+      msgoutside,error,sizeof(error)));
+   rr_compound_plan_t *msgplan=rr_compound_plan_build(msgcat,
+      rr_compound_catalog_graph(msgcat,"page.1"),error,sizeof(error));
+   assert(msgplan && rr_compound_plan_wire_count(msgplan)==2);
+   for(size_t i=0;i<rr_compound_plan_wire_count(msgplan);i++) {
+      const rr_compound_plan_wire_t *wire=rr_compound_plan_wire(msgplan,i);
+      assert(wire && wire->signal_type==0x1001u && wire->rate_hz==0);
+   }
+   rr_compound_plan_free(msgplan);
+   rr_compound_catalog_free(msgcat);
+
    /* Public bindings are an API contract. Even an explicit destructive
     * conversion must refuse to strand an exported inside pin. */
    rr_compound_catalog_t *blocked_catalog=rr_compound_catalog_new();
