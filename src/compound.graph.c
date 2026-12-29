@@ -645,6 +645,24 @@ bool rr_compound_catalog_publish(rr_compound_catalog_t *cat, const char *id,
    if (existing && old.graph!=g) rr_compound_graph_free(old.graph);
    return true;
 }
+bool rr_compound_catalog_remove(rr_compound_catalog_t *cat,const char *id) {
+   if(!cat || !id) return false;
+   size_t index=0;
+   while(index<cat->count && strcmp(cat->defs[index].id,id)) index++;
+   if(index==cat->count) return false;
+   for(size_t d=0;d<cat->count;d++) {
+      if(d==index) continue;
+      const rr_compound_graph_t *graph=cat->defs[d].graph;
+      for(size_t n=0;graph && n<graph->nodes;n++)
+         if(graph->node[n].compound &&
+            !strcmp(graph->node[n].definition,id)) return false;
+   }
+   rr_compound_graph_free(cat->defs[index].graph);
+   memmove(&cat->defs[index],&cat->defs[index+1],
+      (cat->count-index-1)*sizeof(cat->defs[0]));
+   memset(&cat->defs[--cat->count],0,sizeof(cat->defs[0]));
+   return true;
+}
 static bool property_resolve(const rr_compound_catalog_t *cat, const rr_compound_graph_t *g,
    const char *prefix, const char *instance, const char *prop,
    char *path, size_t path_len, char *property, size_t property_len, unsigned depth) {
