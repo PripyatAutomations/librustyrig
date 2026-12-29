@@ -190,6 +190,12 @@ void rr_compound_catalog_free(rr_compound_catalog_t *catalog);
 bool rr_compound_catalog_publish(rr_compound_catalog_t *catalog,
    const char *definition_id, uint64_t revision, rr_compound_graph_t *graph,
    char *error, size_t error_capacity);
+/* Change one OUTSIDE placement's display label without modifying the
+ * reusable definition, other instances, pin IDs or typed wiring. */
+char *rr_compound_catalog_set_placement_label(
+   const char *serialized,const char *owner_definition,
+   const char *instance_id,const char *label,
+   char *error,size_t error_capacity);
 /* Shared, transactional inside-connector edit for GTK, TUI and server.
  * Only the matched binding is removed; publishing verifies all dependent
  * outside ICs before returning a replacement catalog text. */
