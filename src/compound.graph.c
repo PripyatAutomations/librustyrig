@@ -11,7 +11,7 @@
 
 enum { MAX_DEFS=64, MAX_NODES=128, MAX_PORTS=512, MAX_WIRES=512,
        MAX_BINDINGS=128, MAX_PROPERTIES=128, PLAN_NODES=2048,
-       PLAN_WIRES=4096, MAX_TARGETS=128 };
+       PLAN_WIRES=4096, PLAN_PORTS=8192, MAX_TARGETS=128 };
 typedef struct {
    char id[RR_COMPOUND_NAME_MAX], plugin[160], provider[64], definition[RR_COMPOUND_NAME_MAX];
    bool compound;
@@ -56,7 +56,8 @@ struct rr_compound_catalog {
    definition_t defs[MAX_DEFS];
 };
 struct rr_compound_plan {
-   size_t nodes, wires, islands;
+   size_t nodes, wires, islands, ports, port_capacity;
+   rr_compound_plan_port_t *port; /* allocated only for declared pins */
    rr_compound_plan_node_t node[PLAN_NODES];
    rr_compound_plan_wire_t wire[PLAN_WIRES];
 };
@@ -483,6 +484,27 @@ static bool append_wire(compile_t *c, const endpoint_t *src, const endpoint_t *d
    w->signal_type=src->type; w->rate_hz=src->rate?src->rate:dst->rate;
    return true;
 }
+static bool append_plan_port(compile_t *c,const char *path,
+   const char *pin,uint32_t type,uint32_t rate,bool output,bool mix) {
+   rr_compound_plan_t *plan=c->plan;
+   if(plan->ports>=PLAN_PORTS)
+      return fail(c,"compound: native port inventory limit exceeded");
+   if(plan->ports==plan->port_capacity) {
+      size_t next=plan->port_capacity?plan->port_capacity*2:32;
+      if(next>PLAN_PORTS)next=PLAN_PORTS;
+      rr_compound_plan_port_t *grown=realloc(
+         plan->port,next*sizeof(*grown));
+      if(!grown)return fail(c,"compound: out of memory for port inventory");
+      plan->port=grown;
+      plan->port_capacity=next;
+   }
+   rr_compound_plan_port_t *row=&plan->port[plan->ports++];
+   *row=(rr_compound_plan_port_t){0};
+   put(row->path,path);put(row->pin,pin);
+   row->signal_type=type;row->rate_hz=rate;
+   row->output=output;row->allow_mix=mix;
+   return true;
+}
 static bool compile_graph(compile_t *c, const rr_compound_graph_t *g, const char *prefix) {
    if (!g) return fail(c,"compound: null graph");
    for (size_t i=0;i<g->bindings;i++) {
@@ -509,6 +531,14 @@ static bool compile_graph(compile_t *c, const rr_compound_graph_t *g, const char
          rr_compound_plan_node_t *out=&c->plan->node[c->plan->nodes++];
          put(out->path,path); put(out->plugin_id,n->plugin); put(out->provider,n->provider);
          out->page_type=g->page_type;
+         /* No wire is required for an IC to expose a useful input or
+          * output. Preserve every exact provider socket contract. */
+         for(size_t p=0;p<g->ports;p++) {
+            const port_t *port=&g->port[p];
+            if(strcmp(port->node,n->id))continue;
+            if(!append_plan_port(c,path,port->id,port->type,
+                  port->rate,port->output,port->mix))return false;
+         }
          continue;
       }
       const definition_t *d=def_find(c->catalog,n->definition);
@@ -530,6 +560,15 @@ static bool compile_graph(compile_t *c, const rr_compound_graph_t *g, const char
                             "gr-host" : "lv2-host");
          host->page_type=d->graph->page_type;
          host->definition_revision=d->revision;
+         /* Opaque workers retain only their explicitly published public
+          * pins; their internal elements remain private to that backend. */
+         for(size_t p=0;p<rr_compound_graph_interface_count(d->graph);p++) {
+            rr_compound_interface_view_t port={0};
+            if(!rr_compound_graph_interface_at(d->graph,p,&port) ||
+               !append_plan_port(c,path,port.id,port.signal_type,
+                  port.rate_hz,port.output,port.allow_mix))
+               return false;
+         }
          continue;
       }
       c->stack[c->depth++]=d->id;
@@ -606,7 +645,7 @@ rr_compound_plan_t *rr_compound_plan_build(const rr_compound_catalog_t *cat,
    }
    compile_t c={.catalog=cat,.plan=plan,.error=error,.capacity=capacity};
    if (!compile_graph(&c,root,"") || !assign_islands(&c)) {
-      free(plan); return NULL;
+      rr_compound_plan_free(plan); return NULL;
    }
    return plan;
 }
@@ -636,12 +675,32 @@ rr_compound_plan_t *rr_compound_subprocess_plan_build(
 rr_compound_plan_t *rr_compound_plan_clone(const rr_compound_plan_t *plan) {
    if(!plan)return NULL;
    rr_compound_plan_t *copy=malloc(sizeof(*copy));
-   if(copy)memcpy(copy,plan,sizeof(*copy));
+   if(!copy)return NULL;
+   memcpy(copy,plan,sizeof(*copy));
+   copy->port=NULL;
+   copy->port_capacity=0;
+   if(plan->ports) {
+      copy->port=malloc(plan->ports*sizeof(*copy->port));
+      if(!copy->port) {free(copy);return NULL;}
+      memcpy(copy->port,plan->port,plan->ports*sizeof(*copy->port));
+      copy->port_capacity=plan->ports;
+   }
    return copy;
 }
-void rr_compound_plan_free(rr_compound_plan_t *plan) { free(plan); }
+void rr_compound_plan_free(rr_compound_plan_t *plan) {
+   if(!plan)return;
+   free(plan->port);
+   free(plan);
+}
 size_t rr_compound_plan_node_count(const rr_compound_plan_t *plan) { return plan?plan->nodes:0; }
 size_t rr_compound_plan_wire_count(const rr_compound_plan_t *plan) { return plan?plan->wires:0; }
+size_t rr_compound_plan_port_count(const rr_compound_plan_t *plan) {
+   return plan?plan->ports:0;
+}
+const rr_compound_plan_port_t *rr_compound_plan_port(
+   const rr_compound_plan_t *plan,size_t index) {
+   return plan && index<plan->ports?&plan->port[index]:NULL;
+}
 size_t rr_compound_plan_island_count(const rr_compound_plan_t *plan) { return plan?plan->islands:0; }
 const rr_compound_plan_node_t *rr_compound_plan_node(const rr_compound_plan_t *plan, size_t i) {
    return plan && i<plan->nodes?&plan->node[i]:NULL;
