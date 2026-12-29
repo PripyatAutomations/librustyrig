@@ -100,6 +100,20 @@ static rr_compound_graph_t *mixed(const rr_compound_catalog_t *cat) {
                                    "first","cv:envelope"));
    return g;
 }
+/* No dummy audio source: a MIDI instrument drives PCM output using
+ * its negotiated clock, and the only public input is a typed event pin. */
+static rr_compound_graph_t *instrument(const rr_compound_catalog_t *cat) {
+   rr_compound_graph_t *g=rr_compound_graph_new();
+   assert(g && rr_compound_graph_set_page_type(g,RR_COMPOUND_PAGE_LV2));
+   assert(rr_compound_graph_add_native(g,"synth",
+      "lv2:urn:rustyrig:test:synth","lv2"));
+   assert(rr_compound_graph_add_port(g,"synth","src",3,48000,true,false));
+   assert(rr_compound_graph_add_port(g,"synth","midi:input",
+                                    RR_SIGNAL_MIDI,0,false,false));
+   assert(rr_compound_graph_expose(g,cat,"NOTES",false,"synth","midi:input"));
+   assert(rr_compound_graph_expose(g,cat,"AUDIO",true,"synth","src"));
+   return g;
+}
 int main(void) {
    char error[192]={0};
    rr_compound_catalog_t *cat=rr_compound_catalog_new();
@@ -148,6 +162,14 @@ int main(void) {
    assert(recipe && rate==48000 &&
       g_str_has_prefix(recipe,"lv2v4|48000|2|1|0|1|2|"));
    assert(strstr(recipe,"|0|1|2|") && strstr(recipe,"|0|1|9|"));
+   g_free(recipe);
+
+   assert(rr_compound_catalog_publish(cat,"native.instrument",1,
+      instrument(cat),error,sizeof(error)));
+   recipe=rr_pipeline_compound_lv2_compile(cat,"native.instrument",
+                                           &rate,error,sizeof(error));
+   assert(recipe && rate==48000 &&
+      g_str_has_prefix(recipe,"lv2v4|48000|1|0|1|0|0|synth|"));
    g_free(recipe);
 
    assert(rr_compound_catalog_publish(cat,"native.unclocked",1,
