@@ -489,6 +489,12 @@ static bool append_wire(compile_t *c, const endpoint_t *src, const endpoint_t *d
       if (strcmp(w->target,dst->path) || strcmp(w->input,dst->port)) continue;
       if (!strcmp(w->source,src->path) && !strcmp(w->output,src->port)) return true;
       if (!dst->mix) return fail(c,"compound: multiple producers for %s:%s",dst->path,dst->port);
+      /* An AUTO-rate mixer input still has a single effective clock.
+       * Do not silently combine two fixed, incompatible PCM clocks. */
+      const uint32_t incoming_rate=src->rate?src->rate:dst->rate;
+      if (w->rate_hz && incoming_rate && w->rate_hz!=incoming_rate)
+         return fail(c,"compound: incompatible producer clocks for %s:%s",
+                     dst->path,dst->port);
    }
    rr_compound_plan_wire_t *w=&c->plan->wire[c->plan->wires++];
    put(w->source,src->path); put(w->output,src->port);
