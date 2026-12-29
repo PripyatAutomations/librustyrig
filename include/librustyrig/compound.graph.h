@@ -172,6 +172,15 @@ bool rr_compound_graph_unexpose(rr_compound_graph_t *graph,
  * Specialized LV2/GStreamer/GNU Radio pages may expose controls on their
  * own native provider nodes; the worker host must bind these aliases to the
  * corresponding instance-private controls. No worker is launched here. */
+/* Borrowed control alias mapping for one INSIDE definition. Workers use
+ * this with rr_compound_resolve_property() on each placed IC to address
+ * instance-private native controls. No plugin state is shared here. */
+typedef struct {
+   const char *external_id, *node_id, *property_id;
+} rr_compound_property_view_t;
+size_t rr_compound_graph_property_count(const rr_compound_graph_t *graph);
+bool rr_compound_graph_property_at(const rr_compound_graph_t *graph,
+   size_t index, rr_compound_property_view_t *view);
 bool rr_compound_graph_expose_property(rr_compound_graph_t *graph,
    const char *external_property, const char *internal_node,
    const char *internal_property);
