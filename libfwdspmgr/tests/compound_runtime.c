@@ -21,6 +21,13 @@ bool fwdsp_audio_native_processor_start(const char *name,const char *pipeline,
    active=true;starts++;
    return true;
 }
+static unsigned native_lv2_starts;
+bool fwdsp_lv2_processor_start(const char *name,const char *recipe,
+   fwdsp_processor_output_cb callback,void *data) {
+   assert(g_str_has_prefix(recipe,"lv2v1|"));
+   native_lv2_starts++;
+   return fwdsp_audio_native_processor_start(name,recipe,callback,data);
+}
 bool fwdsp_audio_native_processor_ready(const char *name) {
    return active && online && !strcmp(name,worker);
 }
@@ -87,6 +94,31 @@ int main(void) {
    assert(rr_compound_fwdsp_stop(&instance));
    assert(stops==1 && !instance.started);
    assert(!rr_compound_fwdsp_stop(&instance));
+
+   /* A native LV2 page selects a different executable behind the same
+    * public worker lifecycle and published property controls. */
+   rr_compound_graph_t *native=rr_compound_graph_new();
+   assert(native &&
+      rr_compound_graph_set_page_type(native,RR_COMPOUND_PAGE_LV2));
+   assert(rr_compound_graph_add_native(native,"fx",
+      "lv2:http://example.org/plugins/amp","lv2"));
+   assert(rr_compound_graph_add_port(native,"fx","sink",3,44100,false,false));
+   assert(rr_compound_graph_add_port(native,"fx","src",3,44100,true,false));
+   assert(rr_compound_graph_expose(native,cat,"IN",false,"fx","sink"));
+   assert(rr_compound_graph_expose(native,cat,"OUT",true,"fx","src"));
+   assert(rr_compound_graph_expose_property(native,"GAIN","fx","gain"));
+   assert(rr_compound_catalog_publish(cat,"user.native",1,native,
+                                      error,sizeof(error)));
+   assert(rr_compound_fwdsp_start(&instance,cat,"user.native","proc.ic_002",
+      output,NULL,error,sizeof(error)));
+   assert(native_lv2_starts==1 && instance.pcm_rate_hz==44100);
+   assert(g_str_has_prefix(command,"lv2v1|44100|fx|"));
+   online=true;
+   assert(rr_compound_fwdsp_ready(&instance));
+   assert(rr_compound_fwdsp_set_property(&instance,cat,"GAIN",0.5));
+   assert(!strcmp(element_name,"fx") && !strcmp(property_name,"gain") &&
+          property_value==0.5);
+   assert(rr_compound_fwdsp_stop(&instance));
 
    rr_compound_catalog_free(cat);
    g_print("compound fwdsp runtime bridge: PASS\n");
