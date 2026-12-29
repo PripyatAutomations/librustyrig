@@ -225,6 +225,10 @@ extern bool fwdsp_audio_native_processor_ready(const char *name);
 /* Isolated native Lilv worker. Recipe is the versioned lv2v4 typed IC DAG.
  * Same framed S16LE mono PCM, fd3 control, and ready/stop contracts.
  * It does NOT launch GStreamer or grant any TX/graph authority. */
+/* No spawn or plugin loading: reports whether the selected rrlv2dsp
+ * executable is present and executable. Disabled packages leave saved
+ * definitions and INSIDE wiring untouched. */
+bool fwdsp_lv2_processor_available(void);
 extern bool fwdsp_lv2_processor_start(const char *name,const char *recipe,
    fwdsp_processor_output_cb output_cb,void *user_data);
 /* Register immediately after start, before any worker output can be
