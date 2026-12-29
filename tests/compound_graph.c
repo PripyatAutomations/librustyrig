@@ -293,6 +293,23 @@ int main(void) {
    rr_compound_plan_free(one_plan);
    rr_compound_graph_free(single);
 
+   /* Prepared worker plans are owned snapshots: a server can retain one
+    * while the catalog publishes a later graph generation. */
+   rr_compound_plan_t *snapshot_root=rr_compound_plan_build(
+      cat,rr_compound_catalog_graph(cat,"user.rx.wrap"),
+      error,sizeof(error));
+   assert(snapshot_root);
+   rr_compound_plan_t *snapshot_copy=rr_compound_plan_clone(snapshot_root);
+   assert(snapshot_copy && snapshot_copy!=snapshot_root);
+   assert(rr_compound_plan_node_count(snapshot_root)==
+          rr_compound_plan_node_count(snapshot_copy));
+   assert(rr_compound_plan_wire_count(snapshot_root)==
+          rr_compound_plan_wire_count(snapshot_copy));
+   rr_compound_plan_free(snapshot_root);
+   assert(rr_compound_plan_node_count(snapshot_copy)>0);
+   rr_compound_plan_free(snapshot_copy);
+   assert(!rr_compound_plan_clone(NULL));
+
    /* Independent clones share no mutable graph memory. */
    rr_compound_graph_t *independent=rr_compound_graph_clone(
       rr_compound_catalog_graph(cat,"user.rx.ssb"));
