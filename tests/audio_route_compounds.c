@@ -699,6 +699,10 @@ int main(void) {
    assert(rr_audio_route_compound_unwrap_page_with_instances(cascade,
       cascade_page,true,reason,sizeof(reason)));
    assert(cascade->trunk_count==0 && cascade->addon_count==0);
+   rr_compound_catalog_t *retired=rr_compound_catalog_parse(
+      cascade->compound_catalog,reason,sizeof(reason));
+   assert(retired && !rr_compound_catalog_graph(retired,cascade_definition));
+   rr_compound_catalog_free(retired);
    assert(rr_audio_route_page_valid(cascade,cascade_page));
    rr_compound_catalog_text_free(cascade_text);
    rr_compound_catalog_free(cascade_catalog);
