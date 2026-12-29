@@ -45,11 +45,12 @@ bool rr_rpc_service_dispatch(rr_rpc_service_registry_t *r,
    if(!r || !origin || !g_uuid_string_is_valid(origin) ||
       !request || request->reply || !wire ||
       rr_rpc_message_expired(request,now))return false;
-   entry_t *e=g_hash_table_lookup(r->entries,request->method);
-   if(!e)return false;
-   /* Verify this is a valid wire-representable request before dispatch. */
+   /* Validate the bounded method string before hashing/looking it up:
+    * a malformed in-memory message need not be NUL terminated. */
    char check[RR_RPC_MAX_WIRE+1u];
    if(!rr_rpc_message_encode(request,check))return false;
+   entry_t *e=g_hash_table_lookup(r->entries,request->method);
+   if(!e)return false;
    rr_rpc_message_t *reply=g_new0(rr_rpc_message_t,1);
    if(!reply)return false;
    reply->reply=true;
