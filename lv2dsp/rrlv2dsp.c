@@ -31,7 +31,7 @@
 #define LV2D_MIDI_PENDING 16u
 typedef struct {
    char *symbol;
-   float value,min,max;
+   float value,held_value,min,max;
    bool writable,has_min,has_max;
    bool cv_input,cv_output;
    float *cv_samples; /* LV2 CVPort is audio-rate, not a scalar ControlPort */
@@ -277,6 +277,7 @@ static bool effect_load(lv2d_effect_t *e,LilvWorld *world,
          LilvNode *def=NULL,*min=NULL,*max=NULL;
          lilv_port_get_range(plugin,p,&def,&min,&max);
          c->value=def?lilv_node_as_float(def):0.f;
+         c->held_value=c->value;
          if(min){c->min=lilv_node_as_float(min);c->has_min=true;}
          if(max){c->max=lilv_node_as_float(max);c->has_max=true;}
          lilv_node_free(def);lilv_node_free(min);lilv_node_free(max);
@@ -385,6 +386,7 @@ static void command(const struct fwdsp_control_msg *cmd,
          if((c->has_min && value<c->min) ||
             (c->has_max && value>c->max))return;
          c->value=(float)value;
+         c->held_value=c->value;
          return;
       }
       return;
@@ -522,7 +524,9 @@ int main(int argc,char **argv) {
             for(unsigned j=0;j<effect->port_count;j++) {
                lv2d_port_t *p=&effect->ports[j];
                if(p->cv_input)
-                  for(unsigned f=0;f<batch;f++)p->cv_samples[f]=p->value;
+                  for(unsigned f=0;f<batch;f++)p->cv_samples[f]=p->held_value;
+               else if(p->writable && p->symbol)
+                  p->value=p->held_value;
             }
             for(unsigned a=0;a<aux_count;a++) {
                const lv2d_aux_edge_t *e=&aux[a];
