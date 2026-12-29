@@ -674,6 +674,35 @@ int main(void) {
       refs.wires==0 && refs.interface_circuits==0);
    assert(!listed[0]);
    g_free(inventory_doc);
+   /* A referenced definition can only unwrap through explicitly opted-in
+    * instance removal, which also removes saved placement and external links. */
+   rr_audio_route_document_t *cascade=g_new0(rr_audio_route_document_t,1);
+   rr_audio_route_document_init(cascade);
+   unsigned cascade_page=0,cascade_pair=0;
+   assert(rr_audio_route_compound_page(cascade,1,"Test IC",NULL,0,
+      120,100,&cascade_page,&cascade_pair,reason,sizeof(reason)));
+   rr_compound_catalog_t *cascade_catalog=rr_compound_catalog_new();
+   rr_compound_graph_t *cascade_graph=rr_compound_graph_new();
+   char cascade_id[96]={0},cascade_definition[96]={0};
+   g_snprintf(cascade_definition,sizeof(cascade_definition),
+      "page.%u",cascade_page);
+   assert(rr_compound_catalog_publish(cascade_catalog,cascade_definition,1,
+      cascade_graph,reason,sizeof(reason)));
+   char *cascade_text=rr_compound_catalog_format(cascade_catalog);
+   assert(cascade_text && rr_audio_route_document_compounds_put(
+      cascade,cascade_text,reason,sizeof(reason)));
+   assert(rr_audio_route_compound_instance_add(cascade,cascade_definition,1,
+      300,200,cascade_id,sizeof(cascade_id),reason,sizeof(reason)));
+   assert(!rr_audio_route_compound_unwrap_page(cascade,cascade_page,
+      reason,sizeof(reason)));
+   assert(cascade->trunk_count==1 && cascade->addon_count==1);
+   assert(rr_audio_route_compound_unwrap_page_with_instances(cascade,
+      cascade_page,true,reason,sizeof(reason)));
+   assert(cascade->trunk_count==0 && cascade->addon_count==0);
+   assert(rr_audio_route_page_valid(cascade,cascade_page));
+   rr_compound_catalog_text_free(cascade_text);
+   rr_compound_catalog_free(cascade_catalog);
+   g_free(cascade);
    /* Malformed legacy coordinates still fail validation. */
    assert(g_key_file_remove_key(legacy,group,"y2",NULL));
    gchar *broken_layout=g_key_file_to_data(legacy,NULL,NULL);
