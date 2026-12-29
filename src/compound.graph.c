@@ -685,6 +685,34 @@ bool rr_compound_catalog_publish(rr_compound_catalog_t *cat, const char *id,
    if (existing && old.graph!=g) rr_compound_graph_free(old.graph);
    return true;
 }
+char *rr_compound_catalog_unexpose_binding(
+   const char *serialized,const char *definition,
+   const char *external,bool output,const char *node,const char *port,
+   char *error,size_t capacity) {
+   if(error && capacity) *error=0;
+   if(!serialized || !definition || !external || !node || !port)
+      return NULL;
+   rr_compound_catalog_t *catalog=rr_compound_catalog_parse(
+      serialized,error,capacity);
+   if(!catalog) return NULL;
+   const rr_compound_graph_t *old=rr_compound_catalog_graph(catalog,definition);
+   uint64_t revision=rr_compound_catalog_revision(catalog,definition);
+   rr_compound_graph_t *edited=old?rr_compound_graph_clone(old):NULL;
+   bool ok=edited && revision && revision<UINT64_MAX &&
+      rr_compound_graph_unexpose(edited,external,output,node,port);
+   if(ok) {
+      ok=rr_compound_catalog_publish(catalog,definition,revision+1,
+         edited,error,capacity);
+      if(ok) edited=NULL;
+   }
+   char *result=ok?rr_compound_catalog_format(catalog):NULL;
+   if(!result && error && capacity && !*error)
+      snprintf(error,capacity,
+         "Public IC binding is missing or still required by another instance");
+   rr_compound_graph_free(edited);
+   rr_compound_catalog_free(catalog);
+   return result;
+}
 bool rr_compound_catalog_definition_has_contents(
    const rr_compound_catalog_t *cat,const char *id) {
    const rr_compound_graph_t *g=rr_compound_catalog_graph(cat,id);
