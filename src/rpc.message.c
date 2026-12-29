@@ -69,3 +69,77 @@ bool rr_rpc_message_decode(const char *input,size_t len,rr_rpc_message_t *m) {
 bool rr_rpc_message_expired(const rr_rpc_message_t *m,uint64_t utc_ms) {
    return !m || !m->expires_utc_ms || utc_ms>=m->expires_utc_ms;
 }
+
+/* Host-neutral RPC service dispatch. The mesh adapter is responsible for
+ * session verification, thread scheduling and carrying the reply to its
+ * authenticated destination. Never infer a PTT or worker permission. */
+void rr_rpc_dispatcher_init(rr_rpc_dispatcher_t *d,
+   rr_rpc_authorize_fn authorize,void *host_context) {
+   if(!d)return;
+   memset(d,0,sizeof(*d));
+   d->authorize=authorize;
+   d->host_context=host_context;
+}
+bool rr_rpc_dispatcher_register(rr_rpc_dispatcher_t *d,
+   const char *method,rr_rpc_service_fn handler,void *service_context) {
+   if(!d || !handler || !token(method,1,RR_RPC_MAX_METHOD) ||
+      !strcmp(method,"ok") || !strcmp(method,"error") ||
+      d->service_count>=RR_RPC_MAX_SERVICES) return false;
+   for(unsigned i=0;i<d->service_count;i++)
+      if(!strcmp(d->services[i].name,method))return false;
+   rr_rpc_service_entry_t *e=&d->services[d->service_count++];
+   g_strlcpy(e->name,method,sizeof(e->name));
+   e->handler=handler;e->context=service_context;
+   return true;
+}
+bool rr_rpc_dispatcher_handle(rr_rpc_dispatcher_t *d,
+   const char *peer,const char *wire,size_t length,
+   uint64_t now,char reply[RR_RPC_MAX_WIRE+1u]) {
+   if(!reply)return false;
+   reply[0]=0;
+   if(!d || !d->authorize || !peer || !g_uuid_string_is_valid(peer) ||
+      !now || !wire || !length || length>RR_RPC_MAX_WIRE)
+      return false;
+   rr_rpc_message_t request={0};
+   if(!rr_rpc_message_decode(wire,length,&request) || request.reply ||
+      rr_rpc_message_expired(&request,now) ||
+      request.expires_utc_ms-now>RR_RPC_MAX_LIFETIME_MS) return false;
+   const rr_rpc_service_entry_t *service=NULL;
+   for(unsigned i=0;i<d->service_count;i++)
+      if(!strcmp(d->services[i].name,request.method)) {
+         service=&d->services[i];break;
+      }
+   if(!service || !d->authorize(peer,request.method,d->host_context))
+      return false;
+   /* Replay tracking is per authenticated principal, not user-supplied
+    * origin. Reject a duplicate before invoking a side-effecting handler. */
+   for(unsigned i=0;i<RR_RPC_REPLAY_SLOTS;i++) {
+      const rr_rpc_replay_entry_t *e=&d->recent[i];
+      if(e->expires_utc_ms>now &&
+         !g_ascii_strcasecmp(e->peer,peer) &&
+         !strcmp(e->correlation,request.correlation))
+         return false;
+   }
+   rr_rpc_replay_entry_t *seen=&d->recent[
+      d->recent_cursor++%RR_RPC_REPLAY_SLOTS];
+   g_strlcpy(seen->peer,peer,sizeof(seen->peer));
+   g_strlcpy(seen->correlation,request.correlation,sizeof(seen->correlation));
+   seen->expires_utc_ms=request.expires_utc_ms;
+   char result[RR_RPC_MAX_WIRE+1u]={0};
+   bool handled=service->handler(peer,request.body,strlen(request.body),
+      result,sizeof(result),service->context);
+   /* A buggy handler cannot leak unterminated or invalid text, even when
+    * it reports success. Treat such output as an unrecoverable failure. */
+   const char *end=memchr(result,0,sizeof(result));
+   if(!end || !g_utf8_validate(result,(gssize)(end-result),NULL))
+      return false;
+   rr_rpc_message_t response={0};
+   response.reply=true;
+   g_strlcpy(response.correlation,request.correlation,
+      sizeof(response.correlation));
+   response.expires_utc_ms=request.expires_utc_ms;
+   g_strlcpy(response.method,handled?"ok":"error",
+      sizeof(response.method));
+   g_strlcpy(response.body,result,sizeof(response.body));
+   return rr_rpc_message_encode(&response,reply);
+}
