@@ -3,7 +3,8 @@
 #define RR_FWDSP_COMPOUND_RECIPE_H
 /* One canonical, host-independent GStreamer IC recipe compiler.
  * The client and server use the identical element/pad/caps validation.
- * Resolved LV2 element factories share the same Gst execution chain.
+ * Resolved LV2 GStreamer factories can share a Gst page execution chain.
+ * Native LV2 pages belong exclusively to the rrlv2dsp subprocess.
  * This conservative worker adapter currently supports only linear mono
  * S16LE chains; arbitrary branching/taps use the separate typed graph plan
  * until an explicit multi-pad runtime adapter is implemented.
@@ -18,8 +19,7 @@ static inline char *rr_pipeline_compound_gst_compile(const rr_compound_catalog_t
                                    unsigned *rate_out,
                                    char *reason,size_t capacity) {
    const rr_compound_graph_t *graph=rr_compound_catalog_graph(catalog,definition);
-   if(!graph || (rr_compound_graph_page_type(graph)!=RR_COMPOUND_PAGE_GSTREAMER &&
-                 rr_compound_graph_page_type(graph)!=RR_COMPOUND_PAGE_LV2))
+   if(!graph || rr_compound_graph_page_type(graph)!=RR_COMPOUND_PAGE_GSTREAMER)
       return NULL;
    const size_t count=rr_compound_graph_node_count(graph);
    const size_t wires=rr_compound_graph_wire_count(graph);
@@ -61,12 +61,9 @@ static inline char *rr_pipeline_compound_gst_compile(const rr_compound_catalog_t
          g_str_has_prefix(nodes[i].plugin_id,"gst:");
       const gboolean lv2=!strcmp(nodes[i].provider,"lv2") &&
          g_str_has_prefix(nodes[i].plugin_id,"lv2:");
-      /* Legacy LV2 pages may contain only LV2 plugins. A GStreamer
-       * page can mix both providers, but the worker still validates every
-       * resolved factory against its own installed registry. */
-      if((!gst && !lv2) ||
-         (rr_compound_graph_page_type(graph)==RR_COMPOUND_PAGE_LV2 && !lv2))
-         return NULL;
+      /* LV2 nodes on a Gst page are GStreamer wrapper factories.
+       * Raw canonical LV2 URIs belong to the separate native backend. */
+      if(!gst && !lv2)return NULL;
       elements[i]=(rr_pipeline_graph_element_t){
          .id=nodes[i].instance_id,
          .factory=nodes[i].plugin_id+4,
