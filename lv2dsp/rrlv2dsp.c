@@ -26,6 +26,8 @@ typedef struct {
    char *symbol;
    float value,min,max;
    bool writable,has_min,has_max;
+   bool cv_input;
+   float *cv_samples; /* LV2 CVPort is audio-rate, not a scalar ControlPort */
 } lv2d_port_t;
 typedef struct {
    char *id,*uri;
@@ -134,13 +136,17 @@ static void effect_free(lv2d_effect_t *e) {
       if(e->activated)lilv_instance_deactivate(e->instance);
       lilv_instance_free(e->instance);
    }
-   for(unsigned i=0;i<e->port_count;i++)g_free(e->ports[i].symbol);
+   for(unsigned i=0;i<e->port_count;i++) {
+      g_free(e->ports[i].symbol);
+      g_free(e->ports[i].cv_samples);
+   }
    g_free(e->id);g_free(e->uri);
 }
 static bool effect_load(lv2d_effect_t *e,LilvWorld *world,
                         const LilvPlugins *plugins,unsigned rate,
                         const LilvNode *audio,const LilvNode *control,
-                        const LilvNode *input,const LilvNode *output) {
+                        const LilvNode *cv,const LilvNode *input,
+                        const LilvNode *output) {
    LilvNode *uri=lilv_new_uri(world,e->uri);
    const LilvPlugin *plugin=uri?lilv_plugins_get_by_uri(plugins,uri):NULL;
    lilv_node_free(uri);
@@ -167,12 +173,18 @@ static bool effect_load(lv2d_effect_t *e,LilvWorld *world,
          int *slot=in?&e->audio_in:&e->audio_out;
          if(*slot>=0)return false;
          *slot=(int)i;
-      } else if(lilv_port_is_a(plugin,p,control)) {
+      } else if(lilv_port_is_a(plugin,p,control) ||
+                lilv_port_is_a(plugin,p,cv)) {
          lv2d_port_t *c=&e->ports[i];
          const LilvNode *sym=lilv_port_get_symbol(plugin,p);
          c->symbol=sym?g_strdup(lilv_node_as_string(sym)):NULL;
          if(!c->symbol)return false;
          c->writable=in;
+         c->cv_input=in && lilv_port_is_a(plugin,p,cv);
+         if(lilv_port_is_a(plugin,p,cv)) {
+            c->cv_samples=g_new0(float,LV2D_BLOCK);
+            if(!c->cv_samples)return false;
+         }
          LilvNode *def=NULL,*min=NULL,*max=NULL;
          lilv_port_get_range(plugin,p,&def,&min,&max);
          c->value=def?lilv_node_as_float(def):0.f;
@@ -187,7 +199,9 @@ static bool effect_load(lv2d_effect_t *e,LilvWorld *world,
    for(uint32_t i=0;i<e->port_count;i++)
       lilv_instance_connect_port(e->instance,i,
          (int)i==e->audio_in?e->input:
-         (int)i==e->audio_out?e->output:&e->ports[i].value);
+         (int)i==e->audio_out?e->output:
+         e->ports[i].cv_samples?e->ports[i].cv_samples:
+         &e->ports[i].value);
    lilv_instance_activate(e->instance);
    e->activated=true;
    return true;
@@ -200,7 +214,8 @@ static void command(const struct fwdsp_control_msg *cmd,
    if(cmd->type==FWDSP_CTRL_PAUSE){*paused=true;return;}
    if(cmd->type==FWDSP_CTRL_RESUME){*paused=false;return;}
    if(cmd->type==FWDSP_CTRL_FLUSH)return;
-   if(cmd->type!=FWDSP_CTRL_SET_PROPERTY ||
+   if(cmd->type!=FWDSP_CTRL_SET_PROPERTY &&
+      cmd->type!=FWDSP_CTRL_LV2_CV ||
       !memchr(cmd->record_user,0,sizeof(cmd->record_user)) ||
       !memchr(cmd->record_id,0,sizeof(cmd->record_id)))return;
    double value=0;
@@ -212,7 +227,9 @@ static void command(const struct fwdsp_control_msg *cmd,
       for(unsigned j=0;j<e->port_count;j++) {
          lv2d_port_t *c=&e->ports[j];
          if(!c->writable || !c->symbol ||
-            strcmp(c->symbol,cmd->record_id))continue;
+            strcmp(c->symbol,cmd->record_id) ||
+            (cmd->type==FWDSP_CTRL_LV2_CV && !c->cv_input) ||
+            (cmd->type==FWDSP_CTRL_SET_PROPERTY && c->cv_samples))continue;
          if((c->has_min && value<c->min) ||
             (c->has_max && value>c->max))return;
          c->value=(float)value;
@@ -258,21 +275,22 @@ int main(int argc,char **argv) {
               &first,&last))goto cleanup;
    LilvNode *audio=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#AudioPort");
    LilvNode *control=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#ControlPort");
+   LilvNode *cv=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#CVPort");
    LilvNode *input=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#InputPort");
    LilvNode *output=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#OutputPort");
-   if(!audio || !control || !input || !output) {
-      lilv_node_free(audio);lilv_node_free(control);
+   if(!audio || !control || !cv || !input || !output) {
+      lilv_node_free(audio);lilv_node_free(control);lilv_node_free(cv);
       lilv_node_free(input);lilv_node_free(output);
       goto cleanup;
    }
    bool valid=true;
    for(unsigned i=0;i<count;i++) {
       if(!effect_load(&effects[i],world,plugins,rate,
-                      audio,control,input,output)) {
+                      audio,control,cv,input,output)) {
          valid=false;break;
       }
    }
-   lilv_node_free(audio);lilv_node_free(control);
+   lilv_node_free(audio);lilv_node_free(control);lilv_node_free(cv);
    lilv_node_free(input);lilv_node_free(output);
    if(!valid)goto cleanup;
    fprintf(stderr,"RRREADY1 PLAYING\n");
@@ -329,6 +347,11 @@ int main(int argc,char **argv) {
                if(!isfinite(effect->input[j]))effect->input[j]=0.f;
                if(effect->input[j]>1.f)effect->input[j]=1.f;
                if(effect->input[j]<-1.f)effect->input[j]=-1.f;
+            }
+            for(unsigned j=0;j<effect->port_count;j++) {
+               lv2d_port_t *p=&effect->ports[j];
+               if(p->cv_input)
+                  for(unsigned f=0;f<batch;f++)p->cv_samples[f]=p->value;
             }
             lilv_instance_run(effect->instance,batch);
          }
