@@ -79,6 +79,25 @@ static inline char *rr_pipeline_compound_gst_compile(const rr_compound_catalog_t
          if(!strcmp(nodes[j].instance_id,wire.target)) to=j;
       }
       if(from==count || to==count) return NULL;
+      /* The linear launcher names only implicit src/sink pads. Verify that
+       * they are actual PCM endpoints with the correct direction/clock;
+       * an identically named CV or message pin is not an audio pad. */
+      gboolean source_ok=FALSE,target_ok=FALSE;
+      for(size_t k=0;k<rr_compound_graph_port_count(graph);k++) {
+         rr_compound_port_view_t port={0};
+         if(!rr_compound_graph_port_at(graph,k,&port) ||
+            port.signal_type!=3 ||
+            (port.rate_hz && port.rate_hz!=rate)) continue;
+         if(port.output && !strcmp(port.node_id,wire.source) &&
+            !strcmp(port.port_id,wire.output)) source_ok=TRUE;
+         if(!port.output && !strcmp(port.node_id,wire.target) &&
+            !strcmp(port.port_id,wire.input)) target_ok=TRUE;
+      }
+      if(!source_ok || !target_ok) {
+         if(reason && capacity)
+            g_strlcpy(reason,"GStreamer: incompatible or undeclared PCM link",capacity);
+         return NULL;
+      }
       edges[i]=(rr_pipeline_graph_edge_t){.source=(unsigned)from,
                                            .target=(unsigned)to};
    }
