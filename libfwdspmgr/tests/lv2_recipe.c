@@ -81,7 +81,7 @@ int main(void) {
    char *recipe=rr_pipeline_compound_lv2_compile(cat,"native.test",
                                                  &rate,error,sizeof(error));
    assert(recipe && rate==44100 &&
-      g_str_has_prefix(recipe,"lv2v3|44100|1|0|0|0|filter|") &&
+      g_str_has_prefix(recipe,"lv2v4|44100|1|0|0|0|0|filter|") &&
       strstr(recipe,"%3A") && strstr(recipe,"%23"));
    g_free(recipe);
 
@@ -90,7 +90,7 @@ int main(void) {
    recipe=rr_pipeline_compound_lv2_compile(cat,"native.chain",
                                            &rate,error,sizeof(error));
    assert(recipe && rate==48000 &&
-      g_str_has_prefix(recipe,"lv2v3|48000|3|2|0|2|input_eq|"));
+      g_str_has_prefix(recipe,"lv2v4|48000|3|2|0|2|0|input_eq|"));
    const char *first=strstr(recipe,"|input_eq|");
    const char *second=strstr(recipe,"|compress|");
    const char *third=strstr(recipe,"|limiter|");
@@ -101,7 +101,7 @@ int main(void) {
       branches(cat,true),error,sizeof(error)));
    recipe=rr_pipeline_compound_lv2_compile(cat,"native.branch",
                                             &rate,error,sizeof(error));
-   assert(recipe && g_str_has_prefix(recipe,"lv2v3|48000|3|3|"));
+   assert(recipe && g_str_has_prefix(recipe,"lv2v4|48000|3|3|0|2|0|"));
    assert(strstr(recipe,"|split|") && strstr(recipe,"|side|") &&
           strstr(recipe,"|join|"));
    g_free(recipe);
