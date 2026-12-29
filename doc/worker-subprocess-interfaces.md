@@ -97,7 +97,7 @@ Port names are percent-encoded and must match the actual plugin symbols.
 All edges participate in cycle rejection and topological scheduling;
 PCM connectivity and explicit mix policy are validated separately.
 
-The worker currently runs up to 16 mono LV2 effects with up to 64 private
+The worker currently schedules up to 16 native LV2 nodes with up to 64 private
 typed edges, subject to the 1023-byte recipe budget. PCM fan-out and
 opt-in PCM joins remain supported; processing converts S16LE to float
 only at the subprocess boundary.
@@ -118,16 +118,42 @@ to a typed parent MIDI source. Worker control messages carry both the
 private effect identity and Atom input symbol. MIDI events are currently
 block-timed, not sample-accurately timestamped. SysEx is not supported.
 
-**Open runtime work:** transferring non-PCM outputs (including CV and MIDI)
-through the subprocess supervisor to public INSIDE outputs; timing and
-transport for BOOL, SERIAL, SPECTRUM, STRING, IQ, REAL, MESSAGE/RPC and
-custom signal classes; standalone CV/MIDI generator nodes, stereo and
-multi-output audio, server execution, plugin state rollback, Windows
-validation. These remain valid graph pins/wires, but runtime activation
-must report unsupported configurations rather than pretend they execute.
-The compiler's current native mono schedule still requires an audio
-path from a public PCM input to public PCM output; it does not yet
-execute synth-only or control-only LV2 subgraphs.
+**Typed output through INSIDE:** native LV2 CV outputs and MIDI Atom
+outputs now publish separate typed frames, distinguished from PCM on the
+subprocess stdout protocol. The shared supervisor validates and dispatches
+those frames on the core reactor. The client resolves each private LV2
+node/port to an explicitly published INSIDE output binding, then to
+type-matched, saved parent wires feeding another placed LV2 IC. No private
+block can address another instance directly. CV output values are
+refreshed periodically even if unchanged, to survive asynchronous READY
+publication; MIDI remains a block-timed event stream. Cross-IC zero-delay
+feedback loops are rejected. Non-IC consumers of those public outputs
+still need graph-host adapters.
+
+**Instrument execution:** an LV2 definition may expose MIDI/CV inputs
+and PCM output **without any public PCM input**. In a v4 recipe, the
+public-input node index is equal to the node count. The child supplies
+its own monotonic 20 ms DSP clock (16, 44.1 or 48 kHz), independent of
+incoming control events; it never creates a dummy parent PCM cable.
+Audio-only and CV/MIDI helper nodes may participate in the DAG if they
+contribute causally to the published audio output. The editor can place
+an instrument block without a sink pin, and can browse installed plugin
+URIs by invoking `rrlv2dsp --list`, without linking Lilv into GTK.
+
+**Standard host features:** the native processor now advertises URID
+map/unmap, an LV2 options array (sample rate, min/max/nominal block
+length, Atom sequence capacity), and bounded block processing. Plugins
+requiring unsupported features still fail explicitly before READY.
+
+**Open runtime work:** outside graph adapters for non-IC CV/MIDI consumers,
+sample-accurate CV buffers and MIDI timestamps, native typed adapters
+for BOOL, SERIAL, SPECTRUM, STRING, IQ, REAL, MESSAGE/RPC and custom
+signal classes, stereo/multiple independent PCM outputs, LV2 plugin
+state snapshots and transactional rollback, server-side execution and
+Windows validation. The graph may store these typed wires through
+INSIDE, but an unsupported worker execution contract must be reported
+rather than coerced into PCM. Control-only graphs with **no audio
+output at all** still require a dedicated event-driven worker mode.
 
 ## Modem subprocess boundary
 
