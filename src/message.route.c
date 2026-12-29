@@ -95,6 +95,21 @@ bool rr_audio_route_message_local_pin(const rr_audio_route_addon_t *node,
    if(rate)*rate=0;
    return true;
 }
+bool rr_audio_route_rpc_pin(const rr_audio_route_addon_t *node,
+   const char *pin,bool output,uint32_t *signal,uint32_t *rate) {
+   if(!node || !pin || !memchr(node->state,0,sizeof(node->state)) ||
+      node->state[0]) return false;
+   const bool client=!strcmp(node->plugin_id,RR_AUDIO_ROUTE_RPC_CLIENT_PLUGIN);
+   const bool service=!strcmp(node->plugin_id,RR_AUDIO_ROUTE_RPC_SERVICE_PLUGIN);
+   if(!client && !service)return false;
+   const char *expected=client?
+      (output?"REQUEST OUT":"REPLY IN"):
+      (output?"REPLY OUT":"REQUEST IN");
+   if(strcmp(pin,expected))return false;
+   if(signal)*signal=RR_AG_SIGNAL_MESSAGE;
+   if(rate)*rate=0;
+   return true;
+}
 static const rr_audio_route_addon_t *addon(const rr_audio_route_document_t *doc,
                                            const char *id) {
    for(unsigned i=0;i<doc->addon_count;i++)
@@ -192,6 +207,14 @@ rr_audio_graph_t *rr_audio_route_document_message_graph(
                binding.paired?RR_MSG_REMOTE_TRUNK_PAIR:
                output?RR_MSG_REMOTE_TRUNK_IN:RR_MSG_REMOTE_TRUNK_OUT))
             goto fail;
+      } else if(!strcmp(node->plugin_id,RR_AUDIO_ROUTE_RPC_CLIENT_PLUGIN) ||
+                !strcmp(node->plugin_id,RR_AUDIO_ROUTE_RPC_SERVICE_PLUGIN)) {
+         bool client=!strcmp(node->plugin_id,RR_AUDIO_ROUTE_RPC_CLIENT_PLUGIN);
+         if(!rr_audio_route_rpc_pin(node,client?"REQUEST OUT":"REPLY OUT",
+                 true,NULL,NULL) ||
+            !rr_message_graph_add_block(graph,node->id,
+                 client?RR_MSG_RPC_CLIENT:RR_MSG_RPC_SERVICE))
+            goto fail;
       } else if(!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_SOURCE_PLUGIN) ||
                 !strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_SINK_PLUGIN)) {
          output=!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_SOURCE_PLUGIN);
@@ -211,16 +234,26 @@ rr_audio_graph_t *rr_audio_route_document_message_graph(
       const rr_audio_route_addon_t *b=addon(doc,link->target);
       if(!a || !b)continue;
       bool from=rr_audio_route_message_trunk_pin(a,link->source_pin,true,NULL,NULL) ||
-                rr_audio_route_message_local_pin(a,link->source_pin,true,NULL,NULL);
+                rr_audio_route_message_local_pin(a,link->source_pin,true,NULL,NULL) ||
+                rr_audio_route_rpc_pin(a,link->source_pin,true,NULL,NULL);
       bool to=rr_audio_route_message_trunk_pin(b,link->target_pin,false,NULL,NULL) ||
-              rr_audio_route_message_local_pin(b,link->target_pin,false,NULL,NULL);
+              rr_audio_route_message_local_pin(b,link->target_pin,false,NULL,NULL) ||
+              rr_audio_route_rpc_pin(b,link->target_pin,false,NULL,NULL);
       if(!from || !to)continue; /* non-MESSAGE IC paths are owned elsewhere */
       const rr_audio_route_addon_t *src=addon(doc,link->source);
       const guint32 from_pin=src &&
           !strcmp(src->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN)?
-          RR_MSG_PORT_PAIR_OUT:RR_MSG_PORT_MESSAGE;
+          RR_MSG_PORT_PAIR_OUT:
+          src && (!strcmp(src->plugin_id,RR_AUDIO_ROUTE_RPC_CLIENT_PLUGIN) ||
+                  !strcmp(src->plugin_id,RR_AUDIO_ROUTE_RPC_SERVICE_PLUGIN))?
+             (!strcmp(link->source_pin,"REQUEST OUT")?
+                RR_MSG_PORT_REQUEST:RR_MSG_PORT_REPLY):RR_MSG_PORT_MESSAGE;
+      const guint32 to_pin=(!strcmp(b->plugin_id,RR_AUDIO_ROUTE_RPC_CLIENT_PLUGIN) ||
+                           !strcmp(b->plugin_id,RR_AUDIO_ROUTE_RPC_SERVICE_PLUGIN))?
+          (!strcmp(link->target_pin,"REQUEST IN")?
+             RR_MSG_PORT_REQUEST:RR_MSG_PORT_REPLY):RR_MSG_PORT_MESSAGE;
       if(!rr_audio_graph_port_connect(graph,link->source,from_pin,
-                                link->target,RR_MSG_PORT_MESSAGE,NULL))
+                                link->target,to_pin,NULL))
          goto fail;
    }
    return graph;
