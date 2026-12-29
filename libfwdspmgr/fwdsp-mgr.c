@@ -41,6 +41,7 @@
 #include <libfwdspmgr/pcm-backlog.h>
 #include <libfwdspmgr/fwdsp-mgr.h>
 #include <libfwdspmgr/lv2-midi-short.h>
+#include <libfwdspmgr/lv2-aux-frame.h>
 #ifndef RR_LIBEXECDIR
 #define RR_LIBEXECDIR "/usr/libexec/rustyrig"
 #endif
@@ -757,6 +758,28 @@ static void fwdsp_parse_read(struct fwdsp_io_conn *ctx) {
 
          if (ctx->sp->role == FWDSP_ROLE_PROCESSOR) {
             struct fwdsp_subproc *sp = ctx->sp;
+
+            /* Native LV2 uses the processor-only header flag for typed
+             * events; never reinterpret these bytes as PCM. */
+            if (is_header && sp->processor_io==FWDSP_PROCESSOR_IO_LV2) {
+               const uint8_t *data=(const uint8_t *)ctx->recv->data+
+                                   FWDSP_FRAME_HEADER_SIZE;
+               rr_lv2_aux_frame_t event={0};
+               if(frame_len==sizeof(event)) {
+                  memcpy(&event,data,sizeof(event));
+                  if(rr_lv2_aux_valid(&event) && sp->lv2_aux_output) {
+                     char name[sizeof(sp->processor_name)];
+                     snprintf(name,sizeof(name),"%s",sp->processor_name);
+                     fwdsp_lv2_aux_cb callback=sp->lv2_aux_output;
+                     void *user=sp->lv2_aux_data;
+                     callback(name,&event,user);
+                  }
+               } else Log(LOG_WARN,"fwdsp",
+                    "Discarding malformed LV2 auxiliary frame from %s",
+                    sp->processor_name);
+               g_byte_array_remove_range(ctx->recv,0,total_len);
+               continue;
+            }
 
             if (is_header) {
                Log(LOG_WARN, "fwdsp", "Ignoring codec header from PCM processor %s", sp->processor_name);
@@ -1524,6 +1547,15 @@ bool fwdsp_audio_native_processor_start(const char *name, const char *pipeline,
       return false;
    return fwdsp_audio_endpoint_start(name, pipeline, FWDSP_PROCESSOR_IO_NATIVE,
                                       output_cb, user_data, 0);
+}
+bool fwdsp_lv2_set_aux_callback(const char *name,
+                               fwdsp_lv2_aux_cb callback,void *user) {
+   struct fwdsp_subproc *sp=fwdsp_find_processor(name,"proc");
+   if(!sp || sp->destroying || sp->processor_io!=FWDSP_PROCESSOR_IO_LV2)
+      return false;
+   sp->lv2_aux_output=callback;
+   sp->lv2_aux_data=user;
+   return true;
 }
 bool fwdsp_lv2_processor_start(const char *name,const char *recipe,
                                fwdsp_processor_output_cb output_cb,void *user_data) {
