@@ -25,7 +25,7 @@ static inline char *rr_pipeline_compound_gst_compile(const rr_compound_catalog_t
    const size_t wires=rr_compound_graph_wire_count(graph);
    if(!count || count>128 || wires>=128) return NULL;
    rr_compound_interface_view_t input={0},output={0};
-   unsigned inputs=0,outputs=0,rate=16000;
+   unsigned inputs=0,outputs=0,rate=0;
    for(size_t i=0;i<rr_compound_graph_interface_count(graph);i++) {
       rr_compound_interface_view_t p={0};
       if(!rr_compound_graph_interface_at(graph,i,&p) || p.signal_type!=3)
@@ -43,7 +43,13 @@ static inline char *rr_pipeline_compound_gst_compile(const rr_compound_catalog_t
       input.rate_hz!=output.rate_hz)) return NULL;
    if(input.rate_hz) rate=input.rate_hz;
    else if(output.rate_hz) rate=output.rate_hz;
-   if(rate!=16000 && rate!=44100 && rate!=48000) return NULL;
+   /* AUTO must be resolved from a real connected clock before starting
+    * the worker. Never silently select 16 kHz or 48 kHz. */
+   if(rate!=16000 && rate!=44100 && rate!=48000) {
+      if(reason && capacity)
+         g_strlcpy(reason,"GStreamer: unresolved or unsupported IC PCM clock",capacity);
+      return NULL;
+   }
    rr_pipeline_graph_element_t elements[128]={0};
    rr_pipeline_graph_edge_t edges[128]={0};
    rr_compound_node_view_t nodes[128]={0};
