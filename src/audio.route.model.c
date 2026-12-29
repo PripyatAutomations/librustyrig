@@ -2594,6 +2594,15 @@ bool rr_audio_route_compound_unwrap_page(rr_audio_route_document_t *doc,
     * Otherwise the old IC remains in Add > Special as a ghost definition. */
    char *updated_catalog=NULL;
    if(catalog && rr_compound_catalog_graph(catalog,definition)) {
+      /* This page's typed graph may only exist in the catalog. Removing
+       * it would destroy the saved inside schematic, not convert it. */
+      if(rr_compound_catalog_definition_has_contents(catalog,definition)) {
+         if(error && capacity) g_snprintf(error,capacity,
+            "IC %s still contains a private schematic; migrate it before "
+            "converting this page",definition);
+         rr_compound_catalog_free(catalog);
+         return false;
+      }
       if(!rr_compound_catalog_remove(catalog,definition)) {
          if(error && capacity)
             g_snprintf(error,capacity,"Cannot retire referenced IC definition %s",
