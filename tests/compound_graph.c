@@ -535,6 +535,14 @@ int main(void) {
        * not just PCM endpoints. Reject accidental foreign targets. */
       assert(rr_compound_graph_expose_property(typed,
          "GAIN","processor","gain"));
+      rr_compound_property_view_t alias={0};
+      assert(rr_compound_graph_property_count(typed)==1);
+      assert(rr_compound_graph_property_at(typed,0,&alias));
+      assert(!strcmp(alias.external_id,"GAIN"));
+      assert(!strcmp(alias.node_id,"processor"));
+      assert(!strcmp(alias.property_id,"gain"));
+      assert(!rr_compound_graph_property_at(typed,1,&alias));
+      assert(!rr_compound_graph_property_at(typed,0,NULL));
       assert(!rr_compound_graph_expose_property(typed,
          "GAIN","processor","other"));
       assert(!rr_compound_graph_expose_property(typed,
