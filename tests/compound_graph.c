@@ -61,6 +61,7 @@ int main(void) {
    assert(!rr_compound_graph_add_native(domain,"lv20","lv2:effect","lv2"));
    assert(rr_compound_graph_set_page_type(domain,RR_COMPOUND_PAGE_GSTREAMER));
    assert(rr_compound_graph_add_native(domain,"gst0","gst:volume","gst"));
+   assert(rr_compound_graph_add_native(domain,"lv20","lv2:calf-sourceforge-net-plugins-compressor","lv2"));
    assert(!rr_compound_graph_add_native(domain,"gr0","gr:filter","gr"));
    assert(!rr_compound_graph_set_page_type(domain,RR_COMPOUND_PAGE_GRAPH));
    rr_compound_graph_free(domain);
@@ -448,7 +449,7 @@ int main(void) {
    assert(rr_compound_graph_connect(dsp,cat,"gain","out","out","pcm"));
    assert(rr_compound_graph_expose(dsp,cat,"input",false,"gain","in"));
    assert(rr_compound_graph_expose(dsp,cat,"output",true,"gain","out"));
-   assert(!rr_compound_graph_expose_property(dsp,"volume","gain","volume"));
+   assert(rr_compound_graph_expose_property(dsp,"volume","gain","volume"));
    assert(rr_compound_catalog_publish(cat,"user.dsp.gst",1,dsp,error,sizeof(error)));
    p=rr_compound_subprocess_plan_build(cat,"user.dsp.gst",error,sizeof(error));
    assert(p && rr_compound_plan_node_count(p)==3 &&
@@ -486,8 +487,9 @@ int main(void) {
    const rr_compound_plan_wire_t *entry=rr_compound_plan_wire(p,0);
    assert(entry && !strcmp(entry->target,"worker") &&
           !strcmp(entry->input,"input"));
-   assert(!rr_compound_resolve_property(cat,outer,"worker","volume",
-                                        path,sizeof(path),property,sizeof(property)));
+   assert(rr_compound_resolve_property(cat,outer,"worker","volume",
+                                       path,sizeof(path),property,sizeof(property)));
+   assert(!strcmp(path,"worker/gain") && !strcmp(property,"volume"));
    rr_compound_plan_free(p);
    rr_compound_graph_free(outer);
    /* The IC's public pins can bind directly to explicitly enumerated
@@ -519,6 +521,44 @@ int main(void) {
           strstr(launch,"rrn0.src_0 ! rrn1.sink") &&
           strstr(launch,"rrn0.src_1 ! rrn2.sink"));
    g_free(launch);
+   rr_compound_plan_free(p);
+   /* One GStreamer execution island may include LV2-wrapped elements, using
+    * the factory name resolved by the fwdsp plugin registry. */
+   rr_compound_graph_t *mixed=rr_compound_graph_new();
+   assert(mixed && rr_compound_graph_set_page_type(mixed,RR_COMPOUND_PAGE_GSTREAMER));
+   assert(rr_compound_graph_add_native(mixed,"source","gst:appsrc","gst"));
+   assert(rr_compound_graph_add_native(mixed,"effect","lv2:calf-sourceforge-net-plugins-compressor","lv2"));
+   assert(rr_compound_graph_add_native(mixed,"sink","gst:appsink","gst"));
+   assert(!rr_compound_graph_add_native(mixed,"foreign","gr:filter","gr"));
+   assert(rr_compound_graph_add_port(mixed,"source","src",AUDIO,48000,true,false));
+   assert(rr_compound_graph_add_port(mixed,"effect","sink",AUDIO,48000,false,false));
+   assert(rr_compound_graph_add_port(mixed,"effect","src",AUDIO,48000,true,false));
+   assert(rr_compound_graph_add_port(mixed,"sink","sink",AUDIO,48000,false,false));
+   assert(rr_compound_graph_connect(mixed,cat,"source","src","effect","sink"));
+   assert(rr_compound_graph_connect(mixed,cat,"effect","src","sink","sink"));
+   assert(rr_compound_graph_expose_property(mixed,"COMPRESS","effect","threshold"));
+   assert(rr_compound_graph_expose(mixed,cat,"IN",false,"effect","sink"));
+   assert(rr_compound_graph_expose(mixed,cat,"OUT",true,"effect","src"));
+   assert(rr_compound_catalog_publish(cat,"user.gst.lv2mix",1,mixed,error,sizeof(error)));
+   p=rr_compound_subprocess_plan_build(cat,"user.gst.lv2mix",error,sizeof(error));
+   assert(p && rr_compound_plan_node_count(p)==3 &&
+          rr_compound_plan_wire_count(p)==2);
+   launch=rr_gst_pipeline_generate(p,error,sizeof(error));
+   assert(launch && strstr(launch,"appsrc name=rrn0") &&
+          strstr(launch,"calf-sourceforge-net-plugins-compressor name=rrn1") &&
+          strstr(launch,"appsink name=rrn2") &&
+          strstr(launch,"rrn0.src ! rrn1.sink") &&
+          strstr(launch,"rrn1.src ! rrn2.sink"));
+   g_free(launch);
+   rr_compound_plan_free(p);
+   /* Raw LV2 URIs are not Gst element factories. */
+   rr_compound_graph_t *uri=rr_compound_graph_new();
+   assert(uri && rr_compound_graph_set_page_type(uri,RR_COMPOUND_PAGE_LV2));
+   assert(rr_compound_graph_add_native(uri,"effect","urn:example:effect","lv2"));
+   assert(rr_compound_catalog_publish(cat,"user.lv2.uri",1,uri,error,sizeof(error)));
+   p=rr_compound_subprocess_plan_build(cat,"user.lv2.uri",error,sizeof(error));
+   assert(p);
+   assert(!rr_gst_pipeline_generate(p,error,sizeof(error)));
    rr_compound_plan_free(p);
    /* The exact same public IC interface is permitted for both alternative
     * providers, but never leaks native children into a Routing page. */
