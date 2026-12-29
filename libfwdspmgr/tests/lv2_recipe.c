@@ -4,7 +4,7 @@
 #include <string.h>
 #include <glib.h>
 #include <librustyrig/compound.graph.h>
-#include <rustyscript/signal.gate.h>
+#include <librustyscript/signal.gate.h>
 #include <libfwdspmgr/lv2.recipe.h>
 
 static rr_compound_graph_t *one(const rr_compound_catalog_t *cat,
