@@ -329,6 +329,68 @@ int main(void) {
    rr_compound_plan_free(snapshot_copy);
    assert(!rr_compound_plan_clone(NULL));
 
+   /* AUTO single-clock processors inherit ONLY explicit connected
+    * clocks; unconnected pins stay unresolved, no 48k default. */
+   rr_compound_graph_t *auto_clock=rr_compound_graph_new();
+   assert(auto_clock);
+   assert(rr_compound_graph_add_native(auto_clock,"source",
+      "test:source","rr-core"));
+   assert(rr_compound_graph_add_native(auto_clock,"auto",
+      "test:filter","rr-core"));
+   assert(rr_compound_graph_add_native(auto_clock,"sink",
+      "test:sink","rr-core"));
+   assert(rr_compound_graph_add_native(auto_clock,"unwired",
+      "test:filter","rr-core"));
+   assert(rr_compound_graph_add_port(auto_clock,"source",
+      "out",3,44100,true,false));
+   assert(rr_compound_graph_add_port(auto_clock,"auto",
+      "in",3,0,false,false));
+   assert(rr_compound_graph_add_port(auto_clock,"auto",
+      "out",3,0,true,false));
+   assert(rr_compound_graph_add_port(auto_clock,"sink",
+      "in",3,0,false,false));
+   assert(rr_compound_graph_add_port(auto_clock,"unwired",
+      "in",3,0,false,false));
+   assert(rr_compound_graph_add_port(auto_clock,"unwired",
+      "out",3,0,true,false));
+   assert(rr_compound_graph_connect(auto_clock,cat,
+      "source","out","auto","in"));
+   assert(rr_compound_graph_connect(auto_clock,cat,
+      "auto","out","sink","in"));
+   rr_compound_plan_t *clockplan=rr_compound_plan_build(
+      cat,auto_clock,error,sizeof(error));
+   assert(clockplan);
+   uint32_t resolved_rate=0;
+   assert(rr_compound_plan_pcm_clock(clockplan,"auto",
+      &resolved_rate)==RR_COMPOUND_CLOCK_RESOLVED);
+   assert(resolved_rate==44100);
+   resolved_rate=1234;
+   assert(rr_compound_plan_pcm_clock(clockplan,"unwired",
+      &resolved_rate)==RR_COMPOUND_CLOCK_UNKNOWN);
+   assert(resolved_rate==0);
+   assert(rr_compound_plan_pcm_clock(clockplan,"does.not.exist",
+      &resolved_rate)==RR_COMPOUND_CLOCK_UNSUPPORTED);
+   rr_compound_plan_free(clockplan);
+   /* The opposite fixed-rate sink reveals a conflict through the AUTO
+    * node; the compiler does not insert any resampler. */
+   assert(rr_compound_graph_add_port(auto_clock,"sink",
+      "fixed",3,48000,false,false));
+   /* Replace the unconstrained sink with a separately fixed sink. */
+   assert(rr_compound_graph_add_native(auto_clock,"fixed_sink",
+      "test:sink","rr-core"));
+   assert(rr_compound_graph_add_port(auto_clock,"fixed_sink",
+      "in",3,48000,false,false));
+   assert(rr_compound_graph_disconnect(auto_clock,
+      "auto","out","sink","in"));
+   assert(rr_compound_graph_connect(auto_clock,cat,
+      "auto","out","fixed_sink","in"));
+   clockplan=rr_compound_plan_build(cat,auto_clock,error,sizeof(error));
+   assert(clockplan);
+   assert(rr_compound_plan_pcm_clock(clockplan,"auto",
+      &resolved_rate)==RR_COMPOUND_CLOCK_CONFLICT);
+   rr_compound_plan_free(clockplan);
+   rr_compound_graph_free(auto_clock);
+
    /* Independent clones share no mutable graph memory. */
    rr_compound_graph_t *independent=rr_compound_graph_clone(
       rr_compound_catalog_graph(cat,"user.rx.ssb"));
