@@ -144,7 +144,10 @@ static bool compound_provider_allowed(rr_compound_page_type_t type,
    if (type == RR_COMPOUND_PAGE_GRAPH)
       return strcmp(provider,"gst") && strcmp(provider,"gr") &&
              strcmp(provider,"lv2");
-   if (type == RR_COMPOUND_PAGE_GSTREAMER) return !strcmp(provider,"gst");
+   /* The Gst LV2 wrapper is a GStreamer element: one pipeline may include
+    * both ordinary Gst factories and resolved LV2 factories. */
+   if (type == RR_COMPOUND_PAGE_GSTREAMER)
+      return !strcmp(provider,"gst") || !strcmp(provider,"lv2");
    if (type == RR_COMPOUND_PAGE_GNURADIO) return !strcmp(provider,"gr");
    if (type == RR_COMPOUND_PAGE_LV2) return !strcmp(provider,"lv2");
    return false;
@@ -156,8 +159,8 @@ bool rr_compound_graph_set_page_type(rr_compound_graph_t *g,
                                      rr_compound_page_type_t type) {
    if (!g || (int)type < RR_COMPOUND_PAGE_GRAPH ||
        type > RR_COMPOUND_PAGE_LV2) return false;
-   /* Never turn a live mixed graph into a DSP subprocess by relabeling it.
-    * A specialized page's primitive inventory is exclusively its provider. */
+   /* Never turn a graph into a mismatched DSP subprocess by relabeling it.
+    * Gst pages admit Gst elements and LV2 elements wrapped by Gst only. */
    if (type != RR_COMPOUND_PAGE_GRAPH)
       for (size_t i=0;i<g->nodes;i++)
          if (g->node[i].compound ||
@@ -589,9 +592,9 @@ static bool compile_graph(compile_t *c, const rr_compound_graph_t *g, const char
          rr_compound_plan_node_t *host=&c->plan->node[c->plan->nodes++];
          put(host->path,path);
          put(host->plugin_id,d->id);
-         put(host->provider,d->graph->page_type==RR_COMPOUND_PAGE_GSTREAMER ?
-                            "gst-host" : d->graph->page_type==RR_COMPOUND_PAGE_GNURADIO ?
-                            "gr-host" : "lv2-host");
+         put(host->provider,d->graph->page_type==RR_COMPOUND_PAGE_GSTREAMER ||
+                            d->graph->page_type==RR_COMPOUND_PAGE_LV2 ?
+                            "gst-host" : "gr-host");
          host->page_type=d->graph->page_type;
          host->definition_revision=d->revision;
          /* Opaque workers retain only their explicitly published public
@@ -695,8 +698,9 @@ rr_compound_plan_t *rr_compound_subprocess_plan_build(
    }
    rr_compound_plan_t *plan=rr_compound_plan_build(cat,d->graph,error,capacity);
    if (!plan) return NULL;
-   /* Worker plans cannot contain nested compound hosts or any primitive
-    * from a second DSP backend, even when loaded from an external catalog. */
+   /* Worker plans cannot contain nested compound hosts or primitives
+    * outside their execution domain. LV2 nodes share the Gst execution
+    * domain when their plugin IDs resolve to Gst LV2 element factories. */
    for (size_t i=0;i<plan->nodes;i++)
       if (plan->node[i].page_type!=d->graph->page_type) {
          if (error && capacity)
@@ -1489,16 +1493,23 @@ char *rr_gst_pipeline_generate(const rr_compound_plan_t *plan,
    }
    for(size_t i=0;i<count;i++) {
       const rr_compound_plan_node_t *n=rr_compound_plan_node(plan,i);
-      if(!n || strcmp(n->provider,"gst") ||
-         n->page_type!=RR_COMPOUND_PAGE_GSTREAMER ||
-         strncmp(n->plugin_id,"gst:",4) ||
+      if(!n ||
+         (n->page_type!=RR_COMPOUND_PAGE_GSTREAMER &&
+          n->page_type!=RR_COMPOUND_PAGE_LV2) ||
+         (!strcmp(n->provider,"gst") ?
+            (n->page_type!=RR_COMPOUND_PAGE_GSTREAMER ||
+             strncmp(n->plugin_id,"gst:",4)) :
+          !strcmp(n->provider,"lv2") ?
+            strncmp(n->plugin_id,"lv2:",4) : true) ||
          !gst_generate_identifier(n->plugin_id+4,true)) {
          gst_generate_error(error,capacity,
             "GStreamer: graph contains unsupported provider or factory");
          return NULL;
       }
    }
-   /* We do not insert a tee, audioconvert, resampler, queue, or ghost pad.
+   /* LV2 element names must already be resolved to GStreamer factories by
+    * the host's registry; raw LV2 URIs cannot be inserted as launch text.
+    * We do not insert a tee, audioconvert, resampler, queue, or ghost pad.
     * A fan-out must be represented by distinct pads on an explicit element.
     * GStreamer launch syntax cannot connect a single pad twice. */
    for(size_t i=0;i<wires;i++) {
