@@ -7,17 +7,37 @@ typedef struct {
    rr_rpc_service_handler_fn handler;
    void *user;
 } entry_t;
-struct rr_rpc_service_registry { GHashTable *entries; };
+/* A retry must not execute a state-changing service twice. Keep bounded
+ * request/reply snapshots per authenticated peer and correlation ID. */
+enum { RR_RPC_REPLAY_LIMIT=128 };
+typedef struct {
+   uint64_t expires_utc_ms;
+   char request[RR_RPC_MAX_WIRE+1u];
+   char reply[RR_RPC_MAX_WIRE+1u];
+} replay_t;
+struct rr_rpc_service_registry { GHashTable *entries, *replays; };
+static gboolean replay_expired(gpointer key,gpointer value,gpointer now_ptr) {
+   (void)key;
+   return ((replay_t *)value)->expires_utc_ms<=*(const uint64_t *)now_ptr;
+}
 rr_rpc_service_registry_t *rr_rpc_service_registry_new(void) {
    rr_rpc_service_registry_t *r=g_new0(rr_rpc_service_registry_t,1);
    if(!r)return NULL;
    r->entries=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
-   if(!r->entries){g_free(r);return NULL;}
+   r->replays=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
+   if(!r->entries || !r->replays) {
+      if(r->entries)g_hash_table_destroy(r->entries);
+      if(r->replays)g_hash_table_destroy(r->replays);
+      g_free(r);
+      return NULL;
+   }
    return r;
 }
 void rr_rpc_service_registry_free(rr_rpc_service_registry_t *r) {
    if(!r)return;
-   g_hash_table_destroy(r->entries);g_free(r);
+   g_hash_table_destroy(r->entries);
+   g_hash_table_destroy(r->replays);
+   g_free(r);
 }
 bool rr_rpc_service_register(rr_rpc_service_registry_t *r,
       const char *name,rr_rpc_service_authorize_fn auth,
@@ -51,7 +71,26 @@ bool rr_rpc_service_dispatch(rr_rpc_service_registry_t *r,
    if(!rr_rpc_message_encode(request,check))return false;
    entry_t *e=g_hash_table_lookup(r->entries,request->method);
    if(!e)return false;
+   /* Check the exact original wire, not just the UUID: reusing an ID for
+    * different arguments is an error, not permission to run another call.
+    * A retry of an authorized call gets the identical original reply. */
+   g_hash_table_foreach_remove(r->replays,replay_expired,&now);
+   char key[80];
+   g_snprintf(key,sizeof(key),"%s|%s",origin,request->correlation);
+   replay_t *cached=g_hash_table_lookup(r->replays,key);
+   if(cached) {
+      if(strcmp(cached->request,check) ||
+         !e->authorize(origin,request->method,e->user))return false;
+      g_strlcpy(wire,cached->reply,RR_RPC_MAX_WIRE+1u);
+      return true;
+   }
+   /* Fail closed *before* invoking any handler if its reply cannot be
+    * remembered. A retry after an uncached side effect is unsafe. */
+   if(g_hash_table_size(r->replays)>=RR_RPC_REPLAY_LIMIT)return false;
+   replay_t *record=g_new0(replay_t,1);
+   if(!record)return false;
    rr_rpc_message_t *reply=g_new0(rr_rpc_message_t,1);
+   if(!reply){g_free(record);return false;}
    if(!reply)return false;
    reply->reply=true;
    g_strlcpy(reply->correlation,request->correlation,sizeof(reply->correlation));
@@ -82,6 +121,12 @@ bool rr_rpc_service_dispatch(rr_rpc_service_registry_t *r,
       g_strlcpy(reply->body,"response-too-large",sizeof(reply->body));
       encoded=rr_rpc_message_encode(reply,wire);
    }
+   if(encoded) {
+      record->expires_utc_ms=request->expires_utc_ms;
+      g_strlcpy(record->request,check,sizeof(record->request));
+      g_strlcpy(record->reply,wire,sizeof(record->reply));
+      g_hash_table_insert(r->replays,g_strdup(key),record);
+   } else g_free(record);
    g_free(reply);
    return encoded;
 }
