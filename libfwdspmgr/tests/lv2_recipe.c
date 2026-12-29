@@ -4,6 +4,7 @@
 #include <string.h>
 #include <glib.h>
 #include <librustyrig/compound.graph.h>
+#include <rustyscript/signal.gate.h>
 #include <libfwdspmgr/lv2.recipe.h>
 
 static rr_compound_graph_t *one(const rr_compound_catalog_t *cat,
@@ -13,8 +14,14 @@ static rr_compound_graph_t *one(const rr_compound_catalog_t *cat,
    assert(rr_compound_graph_add_native(g,"filter",uri,"lv2"));
    assert(rr_compound_graph_add_port(g,"filter","sink",3,rate,false,false));
    assert(rr_compound_graph_add_port(g,"filter","src",3,rate,true,false));
+   assert(rr_compound_graph_add_port(g,"filter","cv:cutoff",
+                                    RR_SIGNAL_NUMBER,0,false,false));
+   assert(rr_compound_graph_add_port(g,"filter","midi",
+                                    RR_SIGNAL_MIDI,0,false,false));
    assert(rr_compound_graph_expose(g,cat,"IN",false,"filter","sink"));
    assert(rr_compound_graph_expose(g,cat,"OUT",true,"filter","src"));
+   assert(rr_compound_graph_expose(g,cat,"CUTOFF",false,"filter","cv:cutoff"));
+   assert(rr_compound_graph_expose(g,cat,"NOTES",false,"filter","midi"));
    return g;
 }
 /* Build effects out of signal order: the executable must follow cables,
