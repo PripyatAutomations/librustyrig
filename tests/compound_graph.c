@@ -74,7 +74,10 @@ int main(void) {
    assert(domain && rr_compound_graph_set_page_type(domain,RR_COMPOUND_PAGE_LV2));
    assert(rr_compound_graph_add_native(domain,"plugin","urn:example:effect","lv2"));
    assert(!rr_compound_graph_add_native(domain,"gst0","gst:volume","gst"));
-   assert(!rr_compound_graph_set_page_type(domain,RR_COMPOUND_PAGE_GSTREAMER));
+   /* An existing LV2-only definition can migrate into a Gst execution
+    * page without changing its native LV2 nodes or stored control aliases. */
+   assert(rr_compound_graph_set_page_type(domain,RR_COMPOUND_PAGE_GSTREAMER));
+   assert(rr_compound_graph_add_native(domain,"gst0","gst:volume","gst"));
    rr_compound_graph_free(domain);
    rr_compound_catalog_t *cat=rr_compound_catalog_new();
    assert(cat);
