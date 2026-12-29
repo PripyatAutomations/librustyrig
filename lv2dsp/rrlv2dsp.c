@@ -11,6 +11,7 @@
 #include <math.h>
 #include <stdbool.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -118,6 +119,9 @@ static void control_message(const struct fwdsp_control_msg *cmd,
    }
 }
 int main(int argc,char **argv) {
+   /* Broken supervisor pipes must return EPIPE rather than terminate the
+    * worker unexpectedly in the middle of cleanup. */
+   signal(SIGPIPE,SIG_IGN);
    const char *recipe=NULL;
    int control_fd=-1;
    bool list=false;
@@ -253,9 +257,9 @@ int main(int argc,char **argv) {
          unsigned batch=frames-pos;
          if(batch>LV2D_BLOCK)batch=LV2D_BLOCK;
          for(unsigned j=0;j<batch;j++) {
-            int16_t sample;
-            memcpy(&sample,pcm+2*(pos+j),2);
-            audio_input[j]=(float)sample/32768.f;
+            const uint16_t raw=(uint16_t)pcm[2*(pos+j)] |
+               ((uint16_t)pcm[2*(pos+j)+1]<<8);
+            audio_input[j]=(float)(int16_t)raw/32768.f;
          }
          lilv_instance_run(instance,batch);
          for(unsigned j=0;j<batch;j++) {
@@ -263,8 +267,9 @@ int main(int argc,char **argv) {
             if(!isfinite(sample))sample=0.f;
             if(sample>0.99996948f)sample=0.99996948f;
             if(sample< -1.f)sample=-1.f;
-            int16_t value=(int16_t)lrintf(sample*32768.f);
-            memcpy(produced+2*(pos+j),&value,2);
+            const uint16_t value=(uint16_t)(int16_t)lrintf(sample*32768.f);
+            produced[2*(pos+j)]=(uint8_t)value;
+            produced[2*(pos+j)+1]=(uint8_t)(value>>8);
          }
          pos+=batch;
       }
