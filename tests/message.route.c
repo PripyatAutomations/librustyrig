@@ -113,6 +113,45 @@ int main(void) {
                                         error,sizeof(error)));
    assert(rr_audio_route_message_peer_ready(duplex_restored,
       "12345678-1234-4234-9234-123456789abc","duplex",true));
+   rr_audio_route_document_t *rpcdoc=g_new0(rr_audio_route_document_t,1);
+   assert(rpcdoc);
+   rr_audio_route_document_init(rpcdoc);
+   rr_audio_route_addon_t rpc_in={0},rpc_out={0},service={0},client={0};
+   strcpy(rpc_in.id,"mesh.rpc.in");
+   strcpy(rpc_in.plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_IN_PLUGIN);
+   strcpy(rpc_in.state,
+      "12345678-1234-4234-9234-123456789abc|rpc");
+   strcpy(rpc_out.id,"mesh.rpc.out");
+   strcpy(rpc_out.plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_OUT_PLUGIN);
+   strcpy(rpc_out.state,
+      "12345678-1234-4234-9234-123456789abc|rpc");
+   strcpy(service.id,"rpc.service");
+   strcpy(service.plugin_id,RR_AUDIO_ROUTE_RPC_SERVICE_PLUGIN);
+   strcpy(client.id,"rpc.client");
+   strcpy(client.plugin_id,RR_AUDIO_ROUTE_RPC_CLIENT_PLUGIN);
+   assert(rr_audio_route_document_addon_put(rpcdoc,&rpc_in));
+   assert(rr_audio_route_document_addon_put(rpcdoc,&rpc_out));
+   assert(rr_audio_route_document_addon_put(rpcdoc,&service));
+   assert(rr_audio_route_document_addon_put(rpcdoc,&client));
+   rr_audio_route_ic_link_t rq={
+      .source="mesh.rpc.in",.source_pin="MESSAGE OUT",
+      .target="rpc.service",.target_pin="REQUEST IN"};
+   rr_audio_route_ic_link_t rs={
+      .source="rpc.service",.source_pin="REPLY OUT",
+      .target="mesh.rpc.out",.target_pin="MESSAGE IN"};
+   assert(rr_audio_route_document_ic_link_put(rpcdoc,&rq,error,sizeof(error)));
+   assert(rr_audio_route_document_ic_link_put(rpcdoc,&rs,error,sizeof(error)));
+   assert(rr_audio_route_message_rpc_block_ready(rpcdoc,"mesh.rpc.in",true));
+   assert(!rr_audio_route_message_rpc_block_ready(rpcdoc,"mesh.rpc.in",false));
+   assert(rr_audio_route_message_rpc_block_ready(rpcdoc,"mesh.rpc.out",false));
+   assert(!rr_audio_route_message_rpc_block_ready(rpcdoc,"mesh.rpc.out",true));
+   assert(!rr_audio_route_message_rpc_block_ready(rpcdoc,"rpc.service",true));
+   rr_audio_graph_t *rg=rr_audio_route_document_message_graph(rpcdoc);
+   assert(rg && rr_audio_graph_snapshot(rg,snap) &&
+      snap->typed_wire_count==2);
+   rr_audio_graph_free(rg);
+   g_free(rpcdoc);
+
    g_free(duplex_saved);g_free(duplex_restored);g_free(duplex);
    /* Native RPC nodes are genuine MESSAGE graph endpoints, with no
     * service dispatch, implicit grants or hidden network connection. */
