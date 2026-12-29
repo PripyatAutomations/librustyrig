@@ -5,6 +5,7 @@
  * the existing native-clock fwdsp processor. No GTK or Gst linkage here.
  * The graph owner controls authorization, wires, state changes and TX/PTT. */
 #include <libfwdspmgr/compound.recipe.h>
+#include <libfwdspmgr/lv2.recipe.h>
 #include <libfwdspmgr/fwdsp-mgr.h>
 #include <librustyrig/compound.graph.h>
 #include <stdio.h>
@@ -38,9 +39,16 @@ static inline bool rr_compound_fwdsp_start(rr_compound_fwdsp_instance_t *instanc
          return false;
    const uint64_t revision=rr_compound_catalog_revision(catalog,definition);
    if (!revision) return false;
+   const rr_compound_graph_t *graph=rr_compound_catalog_graph(catalog,definition);
+   if(!graph)return false;
+   const bool native_lv2=
+      rr_compound_graph_page_type(graph)==RR_COMPOUND_PAGE_LV2;
    unsigned rate=0;
-   char *pipeline=rr_pipeline_compound_gst_compile(catalog,definition,
-                                                   &rate,reason,capacity);
+   char *pipeline=native_lv2?
+      rr_pipeline_compound_lv2_compile(catalog,definition,
+                                      &rate,reason,capacity):
+      rr_pipeline_compound_gst_compile(catalog,definition,
+                                      &rate,reason,capacity);
    if (!pipeline) return false;
    if (strlen(pipeline)>=1024) {
       if (reason && capacity)
@@ -48,8 +56,9 @@ static inline bool rr_compound_fwdsp_start(rr_compound_fwdsp_instance_t *instanc
       g_free(pipeline);
       return false;
    }
-   const bool started=fwdsp_audio_native_processor_start(processor,pipeline,
-                                                          output,user);
+   const bool started=native_lv2?
+      fwdsp_lv2_processor_start(processor,pipeline,output,user):
+      fwdsp_audio_native_processor_start(processor,pipeline,output,user);
    g_free(pipeline);
    if (!started) {
       if (reason && capacity)
