@@ -492,6 +492,13 @@ typedef struct {
 bool rr_audio_route_compound_references(const rr_audio_route_document_t *doc,
    unsigned inside_page, rr_audio_route_ic_references_t *out,
    char *details, size_t details_capacity);
+/* Opt-in removal of all direct placed instances of page.<inside_page>,
+ * including their explicit IC links and placement records. The inside
+ * schematic stays intact. Nested definition dependencies and connected
+ * legacy trunk circuits are never silently destroyed. All-or-nothing. */
+bool rr_audio_route_compound_unwrap_page_with_instances(
+   rr_audio_route_document_t *doc,unsigned inside_page,
+   bool remove_instances,char *error,size_t error_capacity);
 bool rr_audio_route_compound_unwrap_page(rr_audio_route_document_t *doc,
    unsigned inside_page, char *error, size_t error_capacity);
 bool rr_audio_route_compound_shape_set(rr_audio_route_document_t *doc,
