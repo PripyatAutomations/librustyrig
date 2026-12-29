@@ -123,6 +123,17 @@ bool rr_compound_graph_retarget_instance(rr_compound_graph_t *graph,
 /* Set the face label on this placement alone. Empty removes the override. */
 bool rr_compound_graph_set_instance_label(rr_compound_graph_t *graph,
    const char *instance, const char *label);
+/* Delete one placement and its incident typed wires. Refuses removal
+ * when a published inside binding/property still targets the instance. */
+bool rr_compound_graph_remove_instance(rr_compound_graph_t *graph,
+   const char *instance);
+/* Produce a fully validated new catalog with placements of definition_id
+ * removed from every other page (and their cables), then retire the
+ * definition itself. The source catalog is never mutated. */
+char *rr_compound_catalog_unplace_and_remove(
+   const rr_compound_catalog_t *catalog,const char *definition_id,
+   size_t *instances_removed,size_t *wires_removed,
+   char *error,size_t error_capacity);
 bool rr_compound_graph_add_port(rr_compound_graph_t *graph,
    const char *native_instance, const char *port_id,
    uint32_t signal_type, uint32_t rate_hz, bool output, bool allow_mix);
