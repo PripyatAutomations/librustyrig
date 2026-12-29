@@ -2,7 +2,7 @@ Source: librustyrig
 Section: libs
 Priority: optional
 Maintainer: Pripyat Automations <dangerousdevices@istabpeople.com>
-Build-Depends: debhelper-compat (= 13), make, gcc, pkg-config, librustyrig-patchbay-dev (>= 0.1.2), librustyrig-patchbay-audio (>= 0.1.2), libglib2.0-dev, librustyscript-dev, librustyaxe-dev (>= 0.2.10), librrprotocol-dev (>= 0.2.6-1), libgstreamer1.0-dev, libgstreamer-plugins-base1.0-dev, liblilv-dev, libasound2-dev [linux-any]
+Build-Depends: debhelper-compat (= 13), make, gcc, pkg-config, librustyrig-patchbay-dev (>= 0.1.2), librustyrig-patchbay-audio (>= 0.1.2), libglib2.0-dev, librustyscript-dev, librustyaxe-dev (>= 0.2.10), librrprotocol-dev (>= 0.2.6-1), libgstreamer1.0-dev, libgstreamer-plugins-base1.0-dev, liblilv-dev, lv2-dev, libasound2-dev [linux-any]
 Standards-Version: 4.7.2
 Homepage: https://github.com/PripyatAutomations/librustyrig
 
