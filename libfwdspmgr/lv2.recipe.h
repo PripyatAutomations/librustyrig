@@ -37,6 +37,7 @@ static inline char *rr_pipeline_compound_lv2_compile(
    for(size_t i=0;i<n;i++) {
       if(!rr_compound_graph_node_at(g,i,&nodes[i]) || nodes[i].compound ||
          !nodes[i].instance_id || !*nodes[i].instance_id ||
+         strlen(nodes[i].instance_id)>=64 ||
          !nodes[i].provider || strcmp(nodes[i].provider,"lv2") ||
          !nodes[i].plugin_id ||
          !g_str_has_prefix(nodes[i].plugin_id,"lv2:")) goto invalid;
