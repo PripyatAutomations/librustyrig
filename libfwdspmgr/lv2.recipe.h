@@ -168,6 +168,10 @@ static inline char *rr_pipeline_compound_lv2_compile(
               !g_str_has_prefix(w.input,"midi:") ||
               !w.output[5] || !w.input[5])))
             goto invalid;
+         for(size_t k=0;k<aux_count;k++)
+            if(aux_to[k]==b && aux_type[k]==source.signal_type &&
+               !strcmp(aux_in[k],w.input) && !target.allow_mix)
+               goto invalid; /* no hidden CV sum or MIDI merge */
          aux_from[aux_count]=a;aux_to[aux_count]=b;
          aux_type[aux_count]=source.signal_type;
          aux_out[aux_count]=w.output;aux_in[aux_count]=w.input;
