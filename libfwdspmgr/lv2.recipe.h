@@ -82,7 +82,7 @@ static inline char *rr_pipeline_compound_lv2_compile(
                (p.signal_type==RR_SIGNAL_NUMBER &&
                 (!g_str_has_prefix(p.port_id,"cv:") || !p.port_id[3])) ||
                (p.signal_type==RR_SIGNAL_MIDI &&
-                strcmp(p.port_id,"midi")))goto invalid;
+                (!g_str_has_prefix(p.port_id,"midi:") || !p.port_id[5])))goto invalid;
             continue;
          }
          if(p.signal_type!=RR_SIGNAL_PCM ||
@@ -104,7 +104,7 @@ static inline char *rr_pipeline_compound_lv2_compile(
             (b.signal_type==RR_SIGNAL_NUMBER &&
              (!g_str_has_prefix(b.port_id,"cv:") || !b.port_id[3])) ||
             (b.signal_type==RR_SIGNAL_MIDI &&
-             strcmp(b.port_id,"midi")))goto invalid;
+             (!g_str_has_prefix(b.port_id,"midi:") || !b.port_id[5])))goto invalid;
          continue;
       }
       if(b.signal_type!=RR_SIGNAL_PCM ||
@@ -164,7 +164,9 @@ static inline char *rr_pipeline_compound_lv2_compile(
              (!g_str_has_prefix(w.output,"cv:") ||
               !g_str_has_prefix(w.input,"cv:"))) ||
             (source.signal_type==RR_SIGNAL_MIDI &&
-             (strcmp(w.output,"midi") || strcmp(w.input,"midi"))))
+             (!g_str_has_prefix(w.output,"midi:") ||
+              !g_str_has_prefix(w.input,"midi:") ||
+              !w.output[5] || !w.input[5])))
             goto invalid;
          aux_from[aux_count]=a;aux_to[aux_count]=b;
          aux_type[aux_count]=source.signal_type;
