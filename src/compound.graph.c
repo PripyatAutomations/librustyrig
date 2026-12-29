@@ -592,9 +592,9 @@ static bool compile_graph(compile_t *c, const rr_compound_graph_t *g, const char
          rr_compound_plan_node_t *host=&c->plan->node[c->plan->nodes++];
          put(host->path,path);
          put(host->plugin_id,d->id);
-         put(host->provider,d->graph->page_type==RR_COMPOUND_PAGE_GSTREAMER ||
-                            d->graph->page_type==RR_COMPOUND_PAGE_LV2 ?
-                            "gst-host" : "gr-host");
+         put(host->provider,d->graph->page_type==RR_COMPOUND_PAGE_GSTREAMER ?
+                            "gst-host" : d->graph->page_type==RR_COMPOUND_PAGE_GNURADIO ?
+                            "gr-host" : "lv2-host");
          host->page_type=d->graph->page_type;
          host->definition_revision=d->revision;
          /* Opaque workers retain only their explicitly published public
