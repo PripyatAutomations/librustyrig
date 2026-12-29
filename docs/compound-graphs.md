@@ -1,3 +1,36 @@
+## Native patchbay IC activation boundary (December 29, 2026)
+
+Server compilation now publishes a single revisioned, immutable IC plan
+containing **separately qualified native primitive paths** and their exact
+typed pin contracts. The headless planner includes every declared port
+(including unconnected ones), and the server exposes:
+
+- `rrserver_audio_routing_ic_native_nodes()` for `rr-core` native
+  primitive identity, plugin ID, and execution island.
+- `rrserver_audio_routing_ic_native_wires()` for explicitly connected
+  typed native-to-native cables only.
+- `rrserver_audio_routing_ic_plan_snapshot(&generation)` for the
+  **atomic owned copy** of nodes, ports, wires, and matching graph epoch.
+  Free it with `rr_compound_plan_free()` and verify its epoch against
+  `rrserver_audio_routing_generation()` immediately before activation.
+
+One INSIDE master connector belongs to each reusable definition. Each
+outside IC placement gets its own instance-qualified primitive paths.
+Labels never affect execution identity. The plan port inventory also
+carries public pin contracts of opaque GStreamer/GNU Radio/LV2 hosts;
+their internal worker graphs remain private to the backend.
+
+**What this does not do yet:** Native modules are not instantiated or
+scheduled from the IC plan, and the module registry has not reconciled
+these paths with existing running instances. Physical PCM ingress/egress,
+live AUTO clock negotiation, per-instance properties/state, PTT-safe
+quiescence, rollback, and worker health remain the host's responsibility.
+An IC still must not claim active signal processing merely because it
+compiled or was placed. The next integration is to map these exact
+qualified nodes/pins to leased `librrpb-core` modules and publish the
+entire graph under the existing frame/PTT barrier, not install duplicate
+execution paths in rrclient or rrserver.
+
 ## Explicit IC cable boundary (December 2026 beta)
 
 The shared v7 routing document now has bounded, revisioned `ic-link.N`
