@@ -2590,9 +2590,36 @@ bool rr_audio_route_compound_unwrap_page(rr_audio_route_document_t *doc,
          }
       }
    }
+   /* Once all dependencies are gone, retire page.N from the catalog too.
+    * Otherwise the old IC remains in Add > Special as a ghost definition. */
+   char *updated_catalog=NULL;
+   if(catalog && rr_compound_catalog_graph(catalog,definition)) {
+      if(!rr_compound_catalog_remove(catalog,definition)) {
+         if(error && capacity)
+            g_snprintf(error,capacity,"Cannot retire referenced IC definition %s",
+               definition);
+         rr_compound_catalog_free(catalog);
+         return false;
+      }
+      updated_catalog=rr_compound_catalog_format(catalog);
+      if(!updated_catalog) {
+         rr_compound_catalog_free(catalog);
+         return false;
+      }
+   }
    rr_compound_catalog_free(catalog);
    rr_audio_route_document_t *draft=g_memdup2(doc,sizeof(*doc));
-   if(!draft) return false;
+   if(!draft) { rr_compound_catalog_text_free(updated_catalog); return false; }
+   if(updated_catalog) {
+      if(strlen(updated_catalog)>=sizeof(draft->compound_catalog)) {
+         rr_compound_catalog_text_free(updated_catalog);
+         g_free(draft);
+         return false;
+      }
+      g_strlcpy(draft->compound_catalog,updated_catalog,
+         sizeof(draft->compound_catalog));
+   }
+   rr_compound_catalog_text_free(updated_catalog);
    memmove(&draft->trunks[pair],&draft->trunks[pair+1],
       (draft->trunk_count-pair-1)*sizeof(draft->trunks[0]));
    memset(&draft->trunks[--draft->trunk_count],0,sizeof(draft->trunks[0]));
