@@ -1078,23 +1078,23 @@ int main(void) {
          "origin",pin,"external",pin)); /* private node inaccessible */
    }
    assert(rr_compound_graph_wire_count(typedparent)==G_N_ELEMENTS(signal_types));
-   /* NUMBER and other non-PCM inputs have explicit fan-in too. */
-   rr_compound_graph_t *fan=rr_compound_graph_new();
-   assert(fan && rr_compound_graph_set_page_type(fan,RR_COMPOUND_PAGE_LV2));
-   assert(rr_compound_graph_add_native(fan,"a","lv2:urn:example:a","lv2"));
-   assert(rr_compound_graph_add_native(fan,"b","lv2:urn:example:b","lv2"));
-   assert(rr_compound_graph_add_native(fan,"c","lv2:urn:example:c","lv2"));
-   assert(rr_compound_graph_add_port(fan,"a","cv:out",2,0,true,false));
-   assert(rr_compound_graph_add_port(fan,"b","cv:out",2,0,true,false));
-   assert(rr_compound_graph_add_port(fan,"c","cv:in",2,0,false,false));
-   assert(rr_compound_graph_connect(fan,typedcat,"a","cv:out","c","cv:in"));
-   assert(!rr_compound_graph_connect(fan,typedcat,"b","cv:out","c","cv:in"));
-   assert(rr_compound_graph_set_input_mix(fan,"c","cv:in",true));
-   assert(rr_compound_graph_connect(fan,typedcat,"b","cv:out","c","cv:in"));
-   assert(!rr_compound_graph_set_input_mix(fan,"c","cv:in",false));
-   assert(rr_compound_graph_disconnect(fan,"b","cv:out","c","cv:in"));
-   assert(rr_compound_graph_set_input_mix(fan,"c","cv:in",false));
-   rr_compound_graph_free(fan);
+   /* NUMBER and other non-PCM inputs have explicit cv_fan-in too. */
+   rr_compound_graph_t *cv_fan=rr_compound_graph_new();
+   assert(cv_fan && rr_compound_graph_set_page_type(cv_fan,RR_COMPOUND_PAGE_LV2));
+   assert(rr_compound_graph_add_native(cv_fan,"a","lv2:urn:example:a","lv2"));
+   assert(rr_compound_graph_add_native(cv_fan,"b","lv2:urn:example:b","lv2"));
+   assert(rr_compound_graph_add_native(cv_fan,"c","lv2:urn:example:c","lv2"));
+   assert(rr_compound_graph_add_port(cv_fan,"a","cv:out",2,0,true,false));
+   assert(rr_compound_graph_add_port(cv_fan,"b","cv:out",2,0,true,false));
+   assert(rr_compound_graph_add_port(cv_fan,"c","cv:in",2,0,false,false));
+   assert(rr_compound_graph_connect(cv_fan,typedcat,"a","cv:out","c","cv:in"));
+   assert(!rr_compound_graph_connect(cv_fan,typedcat,"b","cv:out","c","cv:in"));
+   assert(rr_compound_graph_set_input_mix(cv_fan,"c","cv:in",true));
+   assert(rr_compound_graph_connect(cv_fan,typedcat,"b","cv:out","c","cv:in"));
+   assert(!rr_compound_graph_set_input_mix(cv_fan,"c","cv:in",false));
+   assert(rr_compound_graph_disconnect(cv_fan,"b","cv:out","c","cv:in"));
+   assert(rr_compound_graph_set_input_mix(cv_fan,"c","cv:in",false));
+   rr_compound_graph_free(cv_fan);
    rr_compound_graph_free(typedparent);
    rr_compound_catalog_free(typedcat);
 
