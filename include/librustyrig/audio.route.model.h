@@ -268,6 +268,15 @@ typedef struct {
  * O: one PCM input -> 8 selectable outputs.
  * State is a strict "I:16000:1" or "O:48000:0" tuple.
  * Slot 0 is Off; 1..8 are persistent channel identities. */
+/* Native CV processors and explicit script-driven CV sources. This is
+ * data-plane graph wiring, not a PTT privilege or a PCM transport. */
+#define RR_AUDIO_ROUTE_SLEW_PLUGIN "control:slew"
+#define RR_AUDIO_ROUTE_CV_SOURCE_PLUGIN "control:cv-source"
+bool rr_audio_route_slew_config(const rr_audio_route_addon_t *node,
+                                double *rise_ms,double *fall_ms);
+bool rr_audio_route_cv_pin(const rr_audio_route_addon_t *node,
+                           const char *pin,bool output,
+                           uint32_t *signal,uint32_t *rate);
 #define RR_AUDIO_ROUTE_SWITCH_PLUGIN "rustyrig.audio.switch"
 #define RR_AUDIO_ROUTE_SWITCH_CHANNELS 8u
 bool rr_audio_route_switch_config(const rr_audio_route_addon_t *node,
