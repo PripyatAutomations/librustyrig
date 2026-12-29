@@ -12,6 +12,7 @@ typedef struct {
    char topic[96];
    bool active;
    bool paired; /* One bidirectional block: input=1, output=2. */
+   bool secure; /* Require E2E encryption for this MESSAGE lane. */
 } rr_message_trunk_t;
 /* Local block is an existing MESSAGE Remote Trunk IN or OUT descriptor.
  * Remote node is its immutable UUID; endpoint is a stable remote trunk name. */
