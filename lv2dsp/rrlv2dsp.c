@@ -472,7 +472,7 @@ static void command(const struct fwdsp_control_msg *cmd,
 }
 int main(int argc,char **argv) {
    signal(SIGPIPE,SIG_IGN);
-   const char *recipe=NULL;
+   const char *recipe=NULL,*describe=NULL;
    int control_fd=-1;
    bool list=false;
    for(int i=1;i<argc;i++) {
@@ -482,6 +482,8 @@ int main(int argc,char **argv) {
                !strcmp(argv[i],"-P")) && i+1<argc)i++;
       else if(!strcmp(argv[i],"-T")){}
       else if(!strcmp(argv[i],"--list"))list=true;
+      else if(!strcmp(argv[i],"--describe") && i+1<argc)
+         describe=argv[++i];
       else if(!strcmp(argv[i],"--help")) {
          fprintf(stderr,"rrlv2dsp -T -M native -P proc.id -C 3 -p lv2v4|rate|nodes|pcm-edges|input|output|aux-edges|nodes...|edges...\n");
          return 0;
@@ -497,6 +499,41 @@ int main(int argc,char **argv) {
          puts(lilv_node_as_uri(lilv_plugin_get_uri(p)));
       }
       lilv_world_free(world);
+      return 0;
+   }
+   if(describe) {
+      LilvNode *id=lilv_new_uri(world,describe);
+      const LilvPlugin *plugin=id?lilv_plugins_get_by_uri(plugins,id):NULL;
+      if(!plugin) {
+         fprintf(stderr,"rrlv2dsp: unknown native LV2 URI: %s\n",describe);
+         lilv_node_free(id);lilv_world_free(world);
+         return 2;
+      }
+      LilvNode *audio=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#AudioPort");
+      LilvNode *control=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#ControlPort");
+      LilvNode *cv=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#CVPort");
+      LilvNode *atom=lilv_new_uri(world,LV2_ATOM__AtomPort);
+      LilvNode *midi=lilv_new_uri(world,LV2_MIDI__MidiEvent);
+      LilvNode *input=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#InputPort");
+      LilvNode *output=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#OutputPort");
+      for(uint32_t i=0;i<lilv_plugin_get_num_ports(plugin);i++) {
+         const LilvPort *p=lilv_plugin_get_port_by_index(plugin,i);
+         const LilvNode *symbol=lilv_port_get_symbol(plugin,p);
+         const char *kind=lilv_port_is_a(plugin,p,audio)?"pcm":
+            (lilv_port_is_a(plugin,p,cv) ||
+             lilv_port_is_a(plugin,p,control))?"number":
+            (lilv_port_is_a(plugin,p,atom) &&
+             lilv_port_supports_event(plugin,p,midi))?"midi":NULL;
+         const char *direction=lilv_port_is_a(plugin,p,input)?"in":
+            lilv_port_is_a(plugin,p,output)?"out":NULL;
+         if(kind && direction && symbol)
+            printf("%s\t%s\t%s\n",kind,direction,
+                   lilv_node_as_string(symbol));
+      }
+      lilv_node_free(audio);lilv_node_free(control);lilv_node_free(cv);
+      lilv_node_free(atom);lilv_node_free(midi);
+      lilv_node_free(input);lilv_node_free(output);
+      lilv_node_free(id);lilv_world_free(world);
       return 0;
    }
    lv2d_effect_t *effects=g_new0(lv2d_effect_t,RR_LV2_CHAIN_MAX);
