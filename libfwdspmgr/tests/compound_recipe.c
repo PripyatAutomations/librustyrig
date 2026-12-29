@@ -45,11 +45,10 @@ int main(void) {
    assert(rr_compound_catalog_publish(cat,"legacy",1,
       chain(cat,RR_COMPOUND_PAGE_LV2,"lv2:calf-compressor",48000),
       error,sizeof(error)));
+   /* Native LV2 definitions must never be reinterpreted as Gst chains. */
    launch=rr_pipeline_compound_gst_compile(cat,"legacy",
       &rate,error,sizeof(error));
-   assert(launch && rate==48000 &&
-      strstr(launch,"calf-compressor name=effect"));
-   g_free(launch);
+   assert(!launch);
 
    assert(rr_compound_catalog_publish(cat,"unresolved",1,
       chain(cat,RR_COMPOUND_PAGE_LV2,"urn:example:effect",48000),
