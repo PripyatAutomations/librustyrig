@@ -194,7 +194,7 @@ bool rr_compound_graph_node_at(const rr_compound_graph_t *g, size_t i, rr_compou
    return true;
 }
 bool rr_compound_graph_set_position(rr_compound_graph_t *g, const char *id, double x, double y) {
-   if (!g || !isfinite(x) || !isfinite(y)) return false;
+   if (!g || !id || !isfinite(x) || !isfinite(y)) return false;
    for (size_t i=0;i<g->nodes;i++) if (!strcmp(g->node[i].id,id)) {
       g->node[i].x=x; g->node[i].y=y; return true;
    }
@@ -276,7 +276,7 @@ bool rr_compound_graph_add_instance(rr_compound_graph_t *g,
 }
 bool rr_compound_graph_retarget_instance(rr_compound_graph_t *g,
    const char *instance,const char *definition) {
-   if (!g || !name_ok(definition,RR_COMPOUND_NAME_MAX)) return false;
+   if (!g || !instance || !name_ok(definition,RR_COMPOUND_NAME_MAX)) return false;
    for (size_t i=0;i<g->nodes;i++)
       if (g->node[i].compound && !strcmp(g->node[i].id,instance)) {
          put(g->node[i].definition,definition);
@@ -754,9 +754,16 @@ bool rr_compound_catalog_publish(rr_compound_catalog_t *cat, const char *id,
    if (!cat || !g || !revision || !name_ok(id,RR_COMPOUND_NAME_MAX)) return false;
    size_t i=0;
    while (i<cat->count && strcmp(cat->defs[i].id,id)) i++;
-   if (i==MAX_DEFS || (i<cat->count && cat->defs[i].revision>=revision)) return false;
+   /* When full, a new ID has index MAX_DEFS: do not read defs[i]
+    * until the capacity check has rejected that out-of-bounds slot. */
+   if (i==MAX_DEFS || (i<cat->count && cat->defs[i].revision>=revision)) {
+      if (error && capacity)
+         snprintf(error,capacity,"compound: definition limit or stale revision");
+      return false;
+   }
    bool existing=i<cat->count;
-   definition_t old=cat->defs[i];
+   definition_t old={0};
+   if (existing) old=cat->defs[i];
    if (!existing) {
       cat->count++;
       put(cat->defs[i].id,id);
