@@ -261,6 +261,7 @@ typedef struct {
    char id[96];          /* Stable, unique graph instance identifier */
    char plugin_id[192];  /* Implementation ID, never a display label */
    char state[2048];     /* Opaque serialized configuration */
+   char label[96];       /* Per-placement display label; empty = default */
    double x, y;
 } rr_audio_route_addon_t;
 /* Native server PCM switches are graph-owned add-ons, not plugin workers.
@@ -345,6 +346,8 @@ const char *rr_audio_route_document_compounds(const rr_audio_route_document_t *d
 bool rr_audio_route_document_addon_put(rr_audio_route_document_t *doc,
    const rr_audio_route_addon_t *node);
 bool rr_audio_route_document_addon_remove(rr_audio_route_document_t *doc, const char *id);
+bool rr_audio_route_compound_instance_set_label(rr_audio_route_document_t *doc,
+   const char *instance_id,const char *label);
 /* A link has at least one published IC endpoint. IC pin direction/type/rate
  * is verified against the catalog; native endpoints remain inert until
  * their owning graph host validates their exact registered sockets. */
