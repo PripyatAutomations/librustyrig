@@ -90,9 +90,11 @@ bool rr_control_graph_text_validate(const char *snapshot, char **error) {
       gboolean sign = kind && !strcmp(kind, "SIGN");
       gboolean constant = kind && (!strcmp(kind, "TRUE") || !strcmp(kind, "FALSE"));
       gboolean timer = kind && !strcmp(kind, "TIMER");
+      gboolean slew = kind && !strcmp(kind,"SLEW");
       gboolean ok = graph_id_ok(id) && kind &&
                     (sign       ? g_str_has_prefix(id, "sign.")
                      : timer    ? g_str_has_prefix(id, "timer.")
+                     : slew     ? g_str_has_prefix(id, "slew.")
                      : constant ? g_str_has_prefix(id, "constant.")
                                 : g_str_has_prefix(id, "gate.")) &&
                     graph_int(kf, group, "inputs", 0, 32, &inputs) && graph_number(kf, group, "x", &x) && graph_number(kf, group, "y", &y);
@@ -177,6 +179,14 @@ bool rr_control_graph_text_validate(const char *snapshot, char **error) {
             if (ok) {
                ok = rr_control_graph_source_set(g, id, true, false);
             }
+         } else if (slew) {
+            double rise=0.,fall=0.;
+            ok=inputs==1 &&
+               graph_number(kf,group,"slew_rise_ms",&rise) &&
+               graph_number(kf,group,"slew_fall_ms",&fall) &&
+               rise>=0. && fall>=0. && rise<=86400000. && fall<=86400000. &&
+               rr_control_graph_source_add(g,id);
+            if(ok)ok=rr_control_graph_source_set_voltage(g,id,false,0.);
          } else if (constant) {
             ok = inputs == 0 && rr_control_graph_source_add(g, id);
             if (ok) {
@@ -209,7 +219,8 @@ bool rr_control_graph_text_validate(const char *snapshot, char **error) {
       if (ok && g_str_has_prefix(src, "sign.")) {
          ok = FALSE;
       }
-      if (ok && !g_str_has_prefix(src, "gate.") && !g_str_has_prefix(src, "constant.") && !g_str_has_prefix(src, "timer.")) {
+      if (ok && !g_str_has_prefix(src, "gate.") && !g_str_has_prefix(src, "constant.") && !g_str_has_prefix(src, "timer.") &&
+          !g_str_has_prefix(src,"slew.")) {
          /* Reused hardware/remote inputs are inert placeholders during
           * validation. Runtime binding requires separate authorization. */
          rr_control_graph_source_add(g, src);
@@ -223,6 +234,16 @@ bool rr_control_graph_text_validate(const char *snapshot, char **error) {
          ok = j < sign_count && !sign_wired[j] && destination_index == 0 && rr_control_graph_output(g, src, &valid_input, &high);
          if (ok) {
             sign_wired[j] = true;
+         }
+      } else if(ok && g_str_has_prefix(dst,"slew.")) {
+         /* Slew's one CV input is bound by the stateful runtime adapter.
+          * It is deliberately not a fabricated gate in the Boolean DAG. */
+         ok=destination_index==0 && strcmp(src,dst);
+         for(int j=0;ok && j<i;j++) {
+            char previous[40];g_snprintf(previous,sizeof(previous),"wire.%d",j);
+            char *target=g_key_file_get_string(kf,previous,"to",NULL);
+            if(target && !strcmp(target,dst))ok=FALSE;
+            g_free(target);
          }
       } else if (ok) {
          ok = rr_control_graph_connect_ports(g, src, src_port, dst, dst_port);
