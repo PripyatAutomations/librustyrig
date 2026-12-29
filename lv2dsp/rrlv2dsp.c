@@ -44,8 +44,8 @@ typedef struct {
    int audio_in,audio_out;
    float input[LV2D_BLOCK],output[LV2D_BLOCK];
    bool activated;
-   int midi_in;
-   uint8_t *atom_input;
+   int midi_in,midi_out;
+   uint8_t *atom_input,*atom_output;
    uint8_t midi_bytes[LV2D_MIDI_PENDING][3];
    uint8_t midi_lengths[LV2D_MIDI_PENDING];
    unsigned midi_pending;
@@ -114,23 +114,29 @@ static bool decimal(const char *s,unsigned long *value) {
 typedef struct {
    unsigned from,to;
 } lv2d_edge_t;
+typedef struct {
+   unsigned from,to,type;
+   char *source,*target;
+} lv2d_aux_edge_t;
 static bool unpack(const char *recipe,unsigned *rate,
                    lv2d_effect_t *effects,unsigned *count,
                    lv2d_edge_t *edges,unsigned *edge_count,
-                   unsigned *first,unsigned *last) {
+                   unsigned *first,unsigned *last,
+                   lv2d_aux_edge_t *aux,unsigned *aux_count) {
    if(!recipe || strlen(recipe)>RR_LV2_RECIPE_MAX ||
-      !g_str_has_prefix(recipe,"lv2v3|"))return false;
+      !g_str_has_prefix(recipe,"lv2v4|"))return false;
    gchar **f=g_strsplit(recipe,"|",-1);
-   unsigned long hz=0,n=0,e=0,src=0,dst=0;
+   unsigned long hz=0,n=0,e=0,src=0,dst=0,aux_n=0;
    bool ok=f && f[1] && f[2] && f[3] && f[4] && f[5] &&
       decimal(f[1],&hz) && decimal(f[2],&n) &&
       decimal(f[3],&e) && decimal(f[4],&src) &&
-      decimal(f[5],&dst) &&
+      decimal(f[5],&dst) && f[6] && decimal(f[6],&aux_n) &&
       (hz==16000 || hz==44100 || hz==48000) &&
       n>0 && n<=RR_LV2_CHAIN_MAX && e<=RR_LV2_EDGE_MAX &&
-      src<n && dst<n && g_strv_length(f)==6+2*n+2*e;
+      aux_n<=RR_LV2_EDGE_MAX &&
+      src<n && dst<n && g_strv_length(f)==7+2*n+2*e+5*aux_n;
    if(ok)for(unsigned i=0;i<n;i++) {
-      const char *id=f[6+2*i],*encoded=f[7+2*i];
+      const char *id=f[7+2*i],*encoded=f[8+2*i];
       if(!id || !*id || strlen(id)>=64 || !encoded || !*encoded) {
          ok=false;break;
       }
@@ -150,8 +156,8 @@ static bool unpack(const char *recipe,unsigned *rate,
    unsigned incoming[RR_LV2_CHAIN_MAX]={0};
    if(ok)for(unsigned i=0;i<e;i++) {
       unsigned long from=0,to=0;
-      if(!decimal(f[6+2*n+2*i],&from) ||
-         !decimal(f[7+2*n+2*i],&to) ||
+      if(!decimal(f[7+2*n+2*i],&from) ||
+         !decimal(f[8+2*n+2*i],&to) ||
          from>=n || to>=n || from>=to) {
          ok=false;break;
       }
@@ -160,9 +166,32 @@ static bool unpack(const char *recipe,unsigned *rate,
       /* Host validates each edge, including the required topological order. */
       if(incoming[to]>RR_LV2_EDGE_MAX)ok=false;
    }
+   if(ok)for(unsigned i=0;i<aux_n;i++) {
+      const unsigned at=7+2*n+2*e+5*i;
+      unsigned long from=0,to=0,type=0;
+      if(!decimal(f[at],&from) || !decimal(f[at+1],&to) ||
+         !decimal(f[at+2],&type) || from>=n || to>=n ||
+         from>=to || (type!=RR_SIGNAL_NUMBER && type!=RR_SIGNAL_MIDI)) {
+         ok=false;break;
+      }
+      aux[i].from=(unsigned)from;
+      aux[i].to=(unsigned)to;
+      aux[i].type=(unsigned)type;
+      aux[i].source=g_uri_unescape_string(f[at+3],NULL);
+      aux[i].target=g_uri_unescape_string(f[at+4],NULL);
+      if(!aux[i].source || !aux[i].target ||
+         (type==RR_SIGNAL_NUMBER &&
+          (!g_str_has_prefix(aux[i].source,"cv:") ||
+           !g_str_has_prefix(aux[i].target,"cv:"))) ||
+         (type==RR_SIGNAL_MIDI &&
+          (strcmp(aux[i].source,"midi") || strcmp(aux[i].target,"midi")))) {
+         ok=false;break;
+      }
+   }
    if(ok && (incoming[src] || (n>1 && !e)))ok=false;
    if(ok){*rate=(unsigned)hz;*count=(unsigned)n;
-          *edge_count=(unsigned)e;*first=(unsigned)src;*last=(unsigned)dst;}
+          *edge_count=(unsigned)e;*first=(unsigned)src;*last=(unsigned)dst;
+          *aux_count=(unsigned)aux_n;}
    g_strfreev(f);
    return ok;
 }
@@ -176,6 +205,7 @@ static void effect_free(lv2d_effect_t *e) {
       g_free(e->ports[i].cv_samples);
    }
    g_free(e->atom_input);
+   g_free(e->atom_output);
    g_free(e->id);g_free(e->uri);
 }
 static bool effect_load(lv2d_effect_t *e,LilvWorld *world,
@@ -208,7 +238,7 @@ static bool effect_load(lv2d_effect_t *e,LilvWorld *world,
    }
    e->port_count=lilv_plugin_get_num_ports(plugin);
    if(!e->port_count || e->port_count>LV2D_MAX_PORTS)return false;
-   e->audio_in=e->audio_out=e->midi_in=-1;
+   e->audio_in=e->audio_out=e->midi_in=e->midi_out=-1;
    for(uint32_t i=0;i<e->port_count;i++) {
       const LilvPort *p=lilv_plugin_get_port_by_index(plugin,i);
       const bool in=lilv_port_is_a(plugin,p,input);
@@ -219,11 +249,18 @@ static bool effect_load(lv2d_effect_t *e,LilvWorld *world,
          if(*slot>=0)return false;
          *slot=(int)i;
       } else if(lilv_port_is_a(plugin,p,atom)) {
-         if(!in || e->midi_in>=0 ||
-            !lilv_port_supports_event(plugin,p,midi))return false;
-         e->midi_in=(int)i;
-         e->atom_input=g_malloc0(LV2D_MIDI_BUFFER);
-         if(!e->atom_input)return false;
+         if(!lilv_port_supports_event(plugin,p,midi))return false;
+         if(in) {
+            if(e->midi_in>=0)return false;
+            e->midi_in=(int)i;
+            e->atom_input=g_malloc0(LV2D_MIDI_BUFFER);
+            if(!e->atom_input)return false;
+         } else {
+            if(e->midi_out>=0)return false;
+            e->midi_out=(int)i;
+            e->atom_output=g_malloc0(LV2D_MIDI_BUFFER);
+            if(!e->atom_output)return false;
+         }
       } else if(lilv_port_is_a(plugin,p,control) ||
                 lilv_port_is_a(plugin,p,cv)) {
          lv2d_port_t *c=&e->ports[i];
@@ -252,6 +289,7 @@ static bool effect_load(lv2d_effect_t *e,LilvWorld *world,
          (int)i==e->audio_in?e->input:
          (int)i==e->audio_out?e->output:
          (int)i==e->midi_in?e->atom_input:
+         (int)i==e->midi_out?e->atom_output:
          e->ports[i].cv_samples?e->ports[i].cv_samples:
          &e->ports[i].value);
    lilv_instance_activate(e->instance);
@@ -339,12 +377,13 @@ int main(int argc,char **argv) {
       return 0;
    }
    lv2d_effect_t *effects=g_new0(lv2d_effect_t,RR_LV2_CHAIN_MAX);
-   unsigned rate=0,count=0,edge_count=0,first=0,last=0;
+   unsigned rate=0,count=0,edge_count=0,first=0,last=0,aux_count=0;
    lv2d_edge_t edges[RR_LV2_EDGE_MAX]={0};
+   lv2d_aux_edge_t aux[RR_LV2_EDGE_MAX]={0};
    bool ready=false;
    lv2d_urid_registry_t registry={0}; /* survives every plugin teardown */
    if(!unpack(recipe,&rate,effects,&count,edges,&edge_count,
-              &first,&last))goto cleanup;
+              &first,&last,aux,&aux_count))goto cleanup;
    LilvNode *audio=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#AudioPort");
    LilvNode *control=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#ControlPort");
    LilvNode *cv=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#CVPort");
@@ -485,6 +524,9 @@ cleanup:
     * the map only AFTER every instance has fully shut down. */
    if(registry.forward)g_hash_table_destroy(registry.forward);
    if(registry.reverse)g_ptr_array_free(registry.reverse,TRUE);
+   for(unsigned i=0;i<RR_LV2_EDGE_MAX;i++) {
+      g_free(aux[i].source);g_free(aux[i].target);
+   }
    g_free(effects);
    lilv_world_free(world);
    return ready?0:2;
