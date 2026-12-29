@@ -524,6 +524,35 @@ int main(void) {
    rr_compound_catalog_text_free(pins_after);
    rr_compound_catalog_text_free(pins_before);
    rr_compound_catalog_free(pins);
+   /* A label belongs to a single outside instance, never its definition. */
+   rr_compound_catalog_t *labels=rr_compound_catalog_new();
+   rr_compound_graph_t *labels_child=rr_compound_graph_new();
+   rr_compound_graph_t *labels_parent=rr_compound_graph_new();
+   assert(labels && labels_child && labels_parent);
+   assert(rr_compound_catalog_publish(labels,"page.55",1,
+      labels_child,error,sizeof(error)));
+   assert(rr_compound_graph_add_instance(labels_parent,"one","page.55"));
+   assert(rr_compound_graph_add_instance(labels_parent,"two","page.55"));
+   assert(rr_compound_catalog_publish(labels,"page.1",1,
+      labels_parent,error,sizeof(error)));
+   char *labels_before=rr_compound_catalog_format(labels);
+   char *labels_after=rr_compound_catalog_set_placement_label(
+      labels_before,"page.1","one","My receiver",error,sizeof(error));
+   assert(labels_after);
+   rr_compound_catalog_t *labels_read=rr_compound_catalog_parse(
+      labels_after,error,sizeof(error));
+   rr_compound_node_view_t la={0},lb={0};
+   const rr_compound_graph_t *labels_root=rr_compound_catalog_graph(labels_read,"page.1");
+   assert(labels_root && rr_compound_graph_node_at(labels_root,0,&la));
+   assert(rr_compound_graph_node_at(labels_root,1,&lb));
+   assert(!strcmp(la.label,"My receiver") && !lb.label[0]);
+   assert(rr_compound_catalog_revision(labels_read,"page.1")==2);
+   assert(rr_compound_catalog_revision(labels,"page.1")==1);
+   rr_compound_catalog_free(labels_read);
+   rr_compound_catalog_text_free(labels_after);
+   rr_compound_catalog_text_free(labels_before);
+   rr_compound_catalog_free(labels);
+
    /* Changing an inside pin is rejected while any public instance wire
     * uses that pin. No partial publication or source mutation. */
    rr_compound_catalog_t *wired=rr_compound_catalog_new();
