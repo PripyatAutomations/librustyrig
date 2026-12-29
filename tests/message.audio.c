@@ -90,5 +90,30 @@ int main(void) {
    strcpy(addon.state,"12345678-1234-4234-9234-123456789abc|station|audio=garbage,16,1");
    assert(!rr_audio_route_message_trunk_config(&addon,&binding,NULL));
    assert(!rr_remote_audio_profile_from_trunk(&addon,&loaded));
+   /* MESSAGE encryption belongs to the trunk, not its PCM codec. */
+   strcpy(addon.state,"12345678-1234-4234-9234-123456789abc|station|secure");
+   assert(rr_audio_route_message_trunk_config(&addon,&binding,NULL));
+   assert(binding.secure);
+   assert(rr_remote_audio_profile_from_trunk(&addon,&loaded));
+   assert(loaded.codec==RR_REMOTE_AUDIO_OFF);
+   p=(rr_remote_audio_profile_t){RR_REMOTE_AUDIO_OPUS,48000,1};
+   assert(rr_remote_audio_profile_set_trunk(&addon,&p));
+   assert(strstr(addon.state,"|audio=opus,48000,1|secure"));
+   assert(rr_audio_route_message_trunk_config(&addon,&binding,NULL));
+   assert(binding.secure);
+   assert(rr_remote_audio_profile_from_trunk(&addon,&loaded));
+   assert(loaded.codec==RR_REMOTE_AUDIO_OPUS);
+   strcpy(addon.state,"12345678-1234-4234-9234-123456789abc|station|audio=opus,48000,1|secure|secure");
+   assert(!rr_audio_route_message_trunk_config(&addon,&binding,NULL));
+   strcpy(addon.state,"12345678-1234-4234-9234-123456789abc|station|audio=opus,48000,1|unknown");
+   assert(!rr_audio_route_message_trunk_config(&addon,&binding,NULL));
+   rr_audio_route_addon_t message={
+      .id="remote.out",.plugin_id=RR_AUDIO_ROUTE_MESSAGE_TRUNK_OUT_PLUGIN,
+      .state="12345678-1234-4234-9234-123456789abc|station|secure"
+   };
+   assert(rr_audio_route_message_trunk_config(&message,&binding,NULL));
+   assert(binding.secure);
+   strcpy(message.state,"12345678-1234-4234-9234-123456789abc|station|audio=opus,48000,1");
+   assert(!rr_audio_route_message_trunk_config(&message,&binding,NULL));
    return 0;
 }
