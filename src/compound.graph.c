@@ -1502,8 +1502,7 @@ bool rr_gst_pipeline_element_name(const rr_compound_plan_t *plan,
    size_t found=gst_generate_node_index(plan,node_path);
    if(found==rr_compound_plan_node_count(plan)) return false;
    const rr_compound_plan_node_t *node=rr_compound_plan_node(plan,found);
-   if(!node || (node->page_type!=RR_COMPOUND_PAGE_GSTREAMER &&
-                node->page_type!=RR_COMPOUND_PAGE_LV2) ||
+   if(!node || node->page_type!=RR_COMPOUND_PAGE_GSTREAMER ||
       (!strcmp(node->provider,"gst") ?
          (node->page_type!=RR_COMPOUND_PAGE_GSTREAMER ||
           strncmp(node->plugin_id,"gst:",4)) :
@@ -1530,14 +1529,11 @@ char *rr_gst_pipeline_generate(const rr_compound_plan_t *plan,
    }
    for(size_t i=0;i<count;i++) {
       const rr_compound_plan_node_t *n=rr_compound_plan_node(plan,i);
-      if(!n ||
-         (n->page_type!=RR_COMPOUND_PAGE_GSTREAMER &&
-          n->page_type!=RR_COMPOUND_PAGE_LV2) ||
+      if(!n || n->page_type!=RR_COMPOUND_PAGE_GSTREAMER ||
          (!strcmp(n->provider,"gst") ?
-            (n->page_type!=RR_COMPOUND_PAGE_GSTREAMER ||
-             strncmp(n->plugin_id,"gst:",4)) :
+             strncmp(n->plugin_id,"gst:",4) :
           !strcmp(n->provider,"lv2") ?
-            strncmp(n->plugin_id,"lv2:",4) : true) ||
+             strncmp(n->plugin_id,"lv2:",4) : true) ||
          !gst_generate_identifier(n->plugin_id+4,true)) {
          gst_generate_error(error,capacity,
             "GStreamer: graph contains unsupported provider or factory");
