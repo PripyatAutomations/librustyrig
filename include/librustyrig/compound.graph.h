@@ -262,6 +262,19 @@ size_t rr_compound_plan_wire_count(const rr_compound_plan_t *plan);
 size_t rr_compound_plan_port_count(const rr_compound_plan_t *plan);
 const rr_compound_plan_port_t *rr_compound_plan_port(
    const rr_compound_plan_t *plan,size_t index);
+/* Resolve one single-clock PCM primitive from explicitly declared port
+ * rates and its incident typed wires. Never guess 48 kHz or manufacture
+ * an SRC. RATE_UNKNOWN means AUTO has no fixed clock source yet; CONFLICT
+ * means the node has incompatible fixed-rate obligations. This function
+ * intentionally does not traverse through another processor/resampler. */
+typedef enum {
+   RR_COMPOUND_CLOCK_UNSUPPORTED=0,
+   RR_COMPOUND_CLOCK_UNKNOWN=1,
+   RR_COMPOUND_CLOCK_RESOLVED=2,
+   RR_COMPOUND_CLOCK_CONFLICT=3
+} rr_compound_clock_status_t;
+rr_compound_clock_status_t rr_compound_plan_pcm_clock(
+   const rr_compound_plan_t *plan,const char *path,uint32_t *rate_hz);
 size_t rr_compound_plan_island_count(const rr_compound_plan_t *plan);
 const rr_compound_plan_node_t *rr_compound_plan_node(const rr_compound_plan_t *plan, size_t index);
 const rr_compound_plan_wire_t *rr_compound_plan_wire(const rr_compound_plan_t *plan, size_t index);
