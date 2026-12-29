@@ -38,6 +38,26 @@ static rr_compound_graph_t *serial(const rr_compound_catalog_t *cat,
    assert(rr_compound_graph_expose(g,cat,"OUT",true,"limiter","src"));
    return g;
 }
+static rr_compound_graph_t *branches(const rr_compound_catalog_t *cat,
+                                     bool mix) {
+   rr_compound_graph_t *g=rr_compound_graph_new();
+   assert(g && rr_compound_graph_set_page_type(g,RR_COMPOUND_PAGE_LV2));
+   const char *ids[]={"join","split","side"};
+   for(unsigned i=0;i<3;i++) {
+      assert(rr_compound_graph_add_native(g,ids[i],
+         "lv2:urn:rustyrig:test:gain","lv2"));
+      assert(rr_compound_graph_add_port(g,ids[i],"sink",3,48000,false,
+         mix && i==0));
+      assert(rr_compound_graph_add_port(g,ids[i],"src",3,48000,true,false));
+   }
+   assert(rr_compound_graph_connect(g,cat,"split","src","side","sink"));
+   assert(rr_compound_graph_connect(g,cat,"split","src","join","sink"));
+   if(mix)
+      assert(rr_compound_graph_connect(g,cat,"side","src","join","sink"));
+   assert(rr_compound_graph_expose(g,cat,"IN",false,"split","sink"));
+   assert(rr_compound_graph_expose(g,cat,"OUT",true,"join","src"));
+   return g;
+}
 int main(void) {
    char error[192]={0};
    rr_compound_catalog_t *cat=rr_compound_catalog_new();
@@ -49,7 +69,7 @@ int main(void) {
    char *recipe=rr_pipeline_compound_lv2_compile(cat,"native.test",
                                                  &rate,error,sizeof(error));
    assert(recipe && rate==44100 &&
-      g_str_has_prefix(recipe,"lv2v2|44100|1|filter|") &&
+      g_str_has_prefix(recipe,"lv2v3|44100|1|0|0|0|filter|") &&
       strstr(recipe,"%3A") && strstr(recipe,"%23"));
    g_free(recipe);
 
@@ -58,12 +78,26 @@ int main(void) {
    recipe=rr_pipeline_compound_lv2_compile(cat,"native.chain",
                                            &rate,error,sizeof(error));
    assert(recipe && rate==48000 &&
-      g_str_has_prefix(recipe,"lv2v2|48000|3|input_eq|"));
+      g_str_has_prefix(recipe,"lv2v3|48000|3|2|0|2|input_eq|"));
    const char *first=strstr(recipe,"|input_eq|");
    const char *second=strstr(recipe,"|compress|");
    const char *third=strstr(recipe,"|limiter|");
    assert(first && second && third && first<second && second<third);
    g_free(recipe);
+
+   assert(rr_compound_catalog_publish(cat,"native.branch",1,
+      branches(cat,true),error,sizeof(error)));
+   recipe=rr_pipeline_compound_lv2_compile(cat,"native.branch",
+                                            &rate,error,sizeof(error));
+   assert(recipe && g_str_has_prefix(recipe,"lv2v3|48000|3|3|"));
+   assert(strstr(recipe,"|split|") && strstr(recipe,"|side|") &&
+          strstr(recipe,"|join|"));
+   g_free(recipe);
+   assert(rr_compound_catalog_publish(cat,"native.branch.unjoined",1,
+      branches(cat,false),error,sizeof(error)));
+   assert(!rr_pipeline_compound_lv2_compile(cat,"native.branch.unjoined",
+                                            &rate,error,sizeof(error)));
+   assert(strstr(error,"invalid graph"));
 
    assert(rr_compound_catalog_publish(cat,"native.unclocked",1,
       one(cat,0,"lv2:http://example.org/plugin#amp"),
