@@ -16,6 +16,7 @@ typedef struct {
    char id[RR_COMPOUND_NAME_MAX], plugin[160], provider[64], definition[RR_COMPOUND_NAME_MAX];
    bool compound;
    double x, y;
+   char label[RR_COMPOUND_NAME_MAX];
 } node_t;
 typedef struct {
    char node[RR_COMPOUND_NAME_MAX], id[RR_COMPOUND_NAME_MAX];
@@ -188,7 +189,7 @@ bool rr_compound_graph_node_at(const rr_compound_graph_t *g, size_t i, rr_compou
    const node_t *n=&g->node[i];
    *v=(rr_compound_node_view_t){.instance_id=n->id,.plugin_id=n->compound?NULL:n->plugin,
       .provider=n->compound?NULL:n->provider,.definition_id=n->compound?n->definition:NULL,
-      .compound=n->compound,.x=n->x,.y=n->y};
+      .compound=n->compound,.x=n->x,.y=n->y,.label=n->label};
    return true;
 }
 bool rr_compound_graph_set_position(rr_compound_graph_t *g, const char *id, double x, double y) {
@@ -278,6 +279,19 @@ bool rr_compound_graph_retarget_instance(rr_compound_graph_t *g,
    for (size_t i=0;i<g->nodes;i++)
       if (g->node[i].compound && !strcmp(g->node[i].id,instance)) {
          put(g->node[i].definition,definition);
+         return true;
+      }
+   return false;
+}
+bool rr_compound_graph_set_instance_label(rr_compound_graph_t *g,
+   const char *instance, const char *label) {
+   if (!g || !instance || !label || strlen(label)>=RR_COMPOUND_NAME_MAX ||
+       !g_utf8_validate(label,-1,NULL)) return false;
+   for (const unsigned char *p=(const unsigned char *)label;*p;p++)
+      if (*p<32 || *p==127) return false;
+   for (size_t i=0;i<g->nodes;i++)
+      if (g->node[i].compound && !strcmp(g->node[i].id,instance)) {
+         strcpy(g->node[i].label,label);
          return true;
       }
    return false;
@@ -851,6 +865,7 @@ char *rr_compound_catalog_format(const rr_compound_catalog_t *cat) {
          g_key_file_set_string(kf,group,"plugin",n->plugin);
          g_key_file_set_string(kf,group,"provider",n->provider);
          g_key_file_set_string(kf,group,"definition",n->definition);
+         if (n->label[0]) g_key_file_set_string(kf,group,"label",n->label);
          g_key_file_set_double(kf,group,"x",n->x);
          g_key_file_set_double(kf,group,"y",n->y);
       }
@@ -1002,6 +1017,17 @@ rr_compound_catalog_t *rr_compound_catalog_parse(const char *text,
                   (!text_ok(v->plugin,sizeof(v->plugin)) ||
                    !name_ok(v->provider,sizeof(v->provider)) ||
                    !compound_provider_allowed(g->page_type,v->provider)))) goto bad;
+         if (g_key_file_has_key(kf,group,"label",NULL)) {
+            gchar *label=g_key_file_get_string(kf,group,"label",NULL);
+            const bool ok=v->compound && label &&
+               strlen(label)<sizeof(v->label) &&
+               g_utf8_validate(label,-1,NULL);
+            if (ok) strcpy(v->label,label);
+            g_free(label);
+            if (!ok) goto bad;
+            for (const unsigned char *p=(const unsigned char *)v->label;*p;p++)
+               if (*p<32 || *p==127) goto bad;
+         }
          for (size_t j=0;j<i;j++) if (!strcmp(g->node[j].id,v->id)) goto bad;
       }
       for (size_t i=0;i<g->ports;i++) {
