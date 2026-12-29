@@ -560,7 +560,7 @@ libfwdspmgr.so: libfwdspmgr.so.0
 # Explicit WITH_LV2DSP selection, never inferred from ambient Lilv SDKs.
 .PHONY: lv2dsp
 lv2dsp: rrlv2dsp
-rrlv2dsp: lv2dsp/rrlv2dsp.c libfwdspmgr/fwdsp-mgr.h libfwdspmgr/lv2.recipe.h
+rrlv2dsp: lv2dsp/rrlv2dsp.c libfwdspmgr/fwdsp-child-protocol.h libfwdspmgr/lv2-worker-limits.h libfwdspmgr/lv2-midi-short.h libfwdspmgr/lv2-aux-frame.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -I. -Iinclude \
 		$(shell $(PKG_CONFIG) --cflags lilv-0 glib-2.0 librustyscript) \
 		-o $@ lv2dsp/rrlv2dsp.c \
