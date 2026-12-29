@@ -373,8 +373,6 @@ int main(void) {
    rr_compound_plan_free(clockplan);
    /* The opposite fixed-rate sink reveals a conflict through the AUTO
     * node; the compiler does not insert any resampler. */
-   assert(rr_compound_graph_add_port(auto_clock,"sink",
-      "fixed",3,48000,false,false));
    /* Replace the unconstrained sink with a separately fixed sink. */
    assert(rr_compound_graph_add_native(auto_clock,"fixed_sink",
       "test:sink","rr-core"));
@@ -388,6 +386,15 @@ int main(void) {
    assert(clockplan);
    assert(rr_compound_plan_pcm_clock(clockplan,"auto",
       &resolved_rate)==RR_COMPOUND_CLOCK_CONFLICT);
+   assert(resolved_rate==0);
+   /* The fixed-rate source remains independently 44.1 kHz. */
+   assert(rr_compound_plan_pcm_clock(clockplan,"source",
+      &resolved_rate)==RR_COMPOUND_CLOCK_RESOLVED);
+   assert(resolved_rate==44100);
+   /* A disconnected node must remain AUTO regardless of nearby wires. */
+   assert(rr_compound_plan_pcm_clock(clockplan,"unwired",
+      &resolved_rate)==RR_COMPOUND_CLOCK_UNKNOWN);
+   assert(resolved_rate==0);
    rr_compound_plan_free(clockplan);
    rr_compound_graph_free(auto_clock);
 
