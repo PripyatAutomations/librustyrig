@@ -162,6 +162,9 @@ int main(void) {
    assert(recipe && rate==48000 &&
       g_str_has_prefix(recipe,"lv2v4|48000|2|1|0|1|2|"));
    assert(strstr(recipe,"|0|1|2|") && strstr(recipe,"|0|1|9|"));
+   /* Each MIDI link addresses the plugin's actual AtomPort symbol.
+    * The worker must accept midi:<symbol>, never legacy bare "midi". */
+   assert(strstr(recipe,"midi%3Aoutput|midi%3Ainput"));
    g_free(recipe);
 
    assert(rr_compound_catalog_publish(cat,"native.instrument",1,
