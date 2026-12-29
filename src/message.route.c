@@ -97,10 +97,14 @@ bool rr_audio_route_message_local_pin(const rr_audio_route_addon_t *node,
 }
 bool rr_audio_route_rpc_pin(const rr_audio_route_addon_t *node,
    const char *pin,bool output,uint32_t *signal,uint32_t *rate) {
-   if(!node || !pin || !memchr(node->state,0,sizeof(node->state)) ||
-      node->state[0]) return false;
+   if(!node || !pin || !memchr(node->state,0,sizeof(node->state)))
+      return false;
    const bool client=!strcmp(node->plugin_id,RR_AUDIO_ROUTE_RPC_CLIENT_PLUGIN);
    const bool service=!strcmp(node->plugin_id,RR_AUDIO_ROUTE_RPC_SERVICE_PLUGIN);
+   /* RPC Client state is an optional secure-by-default property; all RPC
+    * Service blocks remain host-controlled and stateless. */
+   if((client && *node->state && strcmp(node->state,"secure")) ||
+      (service && *node->state))return false;
    if(!client && !service)return false;
    const char *expected=client?
       (output?"REQUEST OUT":"REPLY IN"):
