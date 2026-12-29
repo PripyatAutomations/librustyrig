@@ -139,6 +139,15 @@ bool rr_compound_graph_expose(rr_compound_graph_t *graph,
    const rr_compound_catalog_t *catalog, const char *external_port,
    bool output, const char *internal_node, const char *internal_port);
 
+/* Called from the INSIDE IC interface editor, never from an outside
+ * instance. Unexpose only the specified native binding; a shared input
+ * may have several bindings, in which case its public pin remains until
+ * the last binding is removed. The caller must publish a new validated
+ * catalog revision before activating the changed definition. */
+bool rr_compound_graph_unexpose(rr_compound_graph_t *graph,
+   const char *external_port, bool output,
+   const char *internal_node, const char *internal_port);
+
 /* A promoted property is a forwarding alias, not a duplicate property
  * value or schema. Ask the ultimate provider for its typed descriptor. */
 bool rr_compound_graph_expose_property(rr_compound_graph_t *graph,
