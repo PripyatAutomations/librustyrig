@@ -416,11 +416,15 @@ bool rr_compound_graph_unexpose(rr_compound_graph_t *g,
 }
 bool rr_compound_graph_expose_property(rr_compound_graph_t *g,
    const char *external, const char *node, const char *property) {
-   if (!g || g->page_type != RR_COMPOUND_PAGE_GRAPH ||
-       g->properties==MAX_PROPERTIES ||
+   if (!g || g->properties==MAX_PROPERTIES ||
        !name_ok(external,RR_COMPOUND_NAME_MAX) ||
        !name_ok(node,RR_COMPOUND_NAME_MAX) ||
-       !name_ok(property,RR_COMPOUND_NAME_MAX) || !node_find(g,node)) return false;
+       !name_ok(property,RR_COMPOUND_NAME_MAX)) return false;
+   const node_t *owner=node_find(g,node);
+   if (!owner || (g->page_type != RR_COMPOUND_PAGE_GRAPH &&
+       (owner->compound ||
+        !compound_provider_allowed(g->page_type,owner->provider))))
+      return false;
    for (size_t i=0;i<g->properties;i++)
       if (!strcmp(g->property[i].external,external)) return false;
    property_t *p=&g->property[g->properties++];
