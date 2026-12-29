@@ -478,6 +478,21 @@ int main(void) {
    rr_compound_catalog_free(after_catalog);
    rr_compound_catalog_text_free(after_unwrap);
    rr_compound_catalog_free(teardown);
+   rr_compound_catalog_t *preserve_catalog=rr_compound_catalog_new();
+   rr_compound_graph_t *preserve_graph=rr_compound_graph_new();
+   assert(preserve_catalog && preserve_graph);
+   assert(rr_compound_graph_add_native(preserve_graph,
+      "decoder","rr:decoder","rr-core"));
+   assert(rr_compound_catalog_publish(preserve_catalog,"page.77",1,
+      preserve_graph,error,sizeof(error)));
+   assert(rr_compound_catalog_definition_has_contents(
+      preserve_catalog,"page.77"));
+   char *refused=rr_compound_catalog_unplace_and_remove(
+      preserve_catalog,"page.77",NULL,NULL,error,sizeof(error));
+   assert(!refused && strstr(error,"migrate"));
+   assert(rr_compound_catalog_graph(preserve_catalog,"page.77"));
+   rr_compound_catalog_free(preserve_catalog);
+
    /* Public bindings are an API contract. Even an explicit destructive
     * conversion must refuse to strand an exported inside pin. */
    rr_compound_catalog_t *blocked_catalog=rr_compound_catalog_new();
