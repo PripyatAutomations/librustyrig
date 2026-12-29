@@ -296,6 +296,32 @@ bool rr_compound_graph_set_instance_label(rr_compound_graph_t *g,
       }
    return false;
 }
+bool rr_compound_graph_remove_instance(rr_compound_graph_t *g,const char *id) {
+   if(!g || !id) return false;
+   size_t at=0;
+   while(at<g->nodes && strcmp(g->node[at].id,id)) at++;
+   if(at==g->nodes) return false;
+   for(size_t i=0;i<g->bindings;i++)
+      if(!strcmp(g->binding[i].node,id)) return false;
+   for(size_t i=0;i<g->properties;i++)
+      if(!strcmp(g->property[i].node,id)) return false;
+   for(size_t i=0;i<g->wires;)
+      if(!strcmp(g->wire[i].src,id) || !strcmp(g->wire[i].dst,id)) {
+         memmove(&g->wire[i],&g->wire[i+1],
+            (g->wires-i-1)*sizeof(g->wire[0]));
+         memset(&g->wire[--g->wires],0,sizeof(g->wire[0]));
+      } else i++;
+   for(size_t i=0;i<g->ports;)
+      if(!strcmp(g->port[i].node,id)) {
+         memmove(&g->port[i],&g->port[i+1],
+            (g->ports-i-1)*sizeof(g->port[0]));
+         memset(&g->port[--g->ports],0,sizeof(g->port[0]));
+      } else i++;
+   memmove(&g->node[at],&g->node[at+1],
+      (g->nodes-at-1)*sizeof(g->node[0]));
+   memset(&g->node[--g->nodes],0,sizeof(g->node[0]));
+   return true;
+}
 bool rr_compound_graph_add_port(rr_compound_graph_t *g, const char *id,
    const char *port, uint32_t type, uint32_t rate, bool output, bool mix) {
    const node_t *n=node_find(g,id);
@@ -676,6 +702,76 @@ bool rr_compound_catalog_remove(rr_compound_catalog_t *cat,const char *id) {
       (cat->count-index-1)*sizeof(cat->defs[0]));
    memset(&cat->defs[--cat->count],0,sizeof(cat->defs[0]));
    return true;
+}
+char *rr_compound_catalog_unplace_and_remove(
+   const rr_compound_catalog_t *source,const char *definition,
+   size_t *instances_removed,size_t *wires_removed,
+   char *error,size_t capacity) {
+   if(error && capacity) *error=0;
+   if(instances_removed) *instances_removed=0;
+   if(wires_removed) *wires_removed=0;
+   if(!source || !definition || !rr_compound_catalog_graph(source,definition))
+      return NULL;
+   char *snapshot=rr_compound_catalog_format(source);
+   rr_compound_catalog_t *draft=snapshot?
+      rr_compound_catalog_parse(snapshot,error,capacity):NULL;
+   rr_compound_catalog_text_free(snapshot);
+   if(!draft) return NULL;
+   size_t removed=0,wires=0;
+   bool ok=true;
+   /* Never edit the definition's own private graph: it will be retired,
+    * and its original contents belong to the surviving normal page. */
+   for(size_t d=0;d<draft->count && ok;d++) {
+      definition_t *owner=&draft->defs[d];
+      if(!strcmp(owner->id,definition)) continue;
+      rr_compound_graph_t *graph=owner->graph;
+      bool changed=false;
+      for(size_t n=0;n<graph->nodes;) {
+         node_t *node=&graph->node[n];
+         if(!node->compound || strcmp(node->definition,definition)) {
+            n++;continue;
+         }
+         char id[RR_COMPOUND_NAME_MAX];
+         put(id,node->id);
+         size_t before=graph->wires;
+         if(!rr_compound_graph_remove_instance(graph,id)) {
+            if(error && capacity) snprintf(error,capacity,
+               "IC %s is exposed by %s; disconnect its public interface first",
+               id,owner->id);
+            ok=false;break;
+         }
+         wires+=before-graph->wires;
+         removed++;
+         changed=true;
+      }
+      if(changed) {
+         rr_compound_graph_t *copy=rr_compound_graph_clone(graph);
+         if(!copy || owner->revision==UINT64_MAX) {
+            rr_compound_graph_free(copy);ok=false;break;
+         }
+         /* Publish revision through the normal validator. */
+         char id[RR_COMPOUND_NAME_MAX];
+         put(id,owner->id);
+         uint64_t revision=owner->revision+1;
+         ok=rr_compound_catalog_publish(draft,id,revision,copy,error,capacity);
+         if(!ok) rr_compound_graph_free(copy);
+      }
+   }
+   if(ok) ok=rr_compound_catalog_remove(draft,definition);
+   char *result=ok?rr_compound_catalog_format(draft):NULL;
+   if(result) {
+      rr_compound_catalog_t *verified=rr_compound_catalog_parse(result,error,capacity);
+      if(!verified) { rr_compound_catalog_text_free(result);result=NULL; }
+      rr_compound_catalog_free(verified);
+   }
+   if(!result && error && capacity && !*error)
+      snprintf(error,capacity,"IC dependent graph cannot be safely converted");
+   if(result) {
+      if(instances_removed) *instances_removed=removed;
+      if(wires_removed) *wires_removed=wires;
+   }
+   rr_compound_catalog_free(draft);
+   return result;
 }
 static bool property_resolve(const rr_compound_catalog_t *cat, const rr_compound_graph_t *g,
    const char *prefix, const char *instance, const char *prop,
