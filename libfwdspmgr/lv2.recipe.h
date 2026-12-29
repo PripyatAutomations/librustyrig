@@ -63,7 +63,9 @@ static inline char *rr_pipeline_compound_lv2_compile(
       if(p.rate_hz)rate=p.rate_hz;
       if(p.output)outputs++;else inputs++;
    }
-   if(inputs!=1 || outputs!=1 ||
+   /* Instrument pages may expose MIDI/CV in and PCM out, without an
+    * invented PCM input or resampler. Every output still has a real clock. */
+   if(inputs>1 || outputs!=1 ||
       (rate!=16000 && rate!=44100 && rate!=48000)) {
       if(reason && capacity)g_strlcpy(reason,
          "LV2: unresolved or unsupported public PCM clock",capacity);
@@ -92,7 +94,9 @@ static inline char *rr_pipeline_compound_lv2_compile(
             sink++;can_mix[i]=p.allow_mix;
          } else goto invalid;
       }
-      if(src!=1 || sink!=1)goto invalid;
+      /* Native MIDI/CV helpers and instruments need not consume PCM.
+       * Physical LV2 port availability is validated by the child. */
+      if(src>1 || sink>1)goto invalid;
    }
    int first=-1,last=-1;
    for(size_t i=0;i<rr_compound_graph_binding_count(g);i++) {
@@ -120,7 +124,8 @@ static inline char *rr_pipeline_compound_lv2_compile(
          first=k;
       } else goto invalid;
    }
-   if(first<0 || last<0)goto invalid;
+   if((inputs && first<0) || (!inputs && first>=0) || last<0)
+      goto invalid;
    unsigned pcm_in[RR_LV2_CHAIN_MAX]={0};
    for(size_t i=0;i<wire_count;i++) {
       rr_compound_wire_view_t w={0};
@@ -186,8 +191,8 @@ static inline char *rr_pipeline_compound_lv2_compile(
    }
    /* Public input must not also take a private producer. Every node must
     * descend from that input and lead eventually to public output. */
-   if(pcm_in[first] || (first==last && n!=1))goto invalid;
-   if(first==last && edge_count)goto invalid;
+   if(first>=0 && pcm_in[first])goto invalid;
+   if(first>=0 && first==last && edge_count)goto invalid;
    gboolean scheduled[RR_LV2_CHAIN_MAX]={0};
    int remaining[RR_LV2_CHAIN_MAX];
    memcpy(remaining,degree,n*sizeof(int));
@@ -206,24 +211,30 @@ static inline char *rr_pipeline_compound_lv2_compile(
       for(size_t e=0;e<aux_count;e++)
          if(aux_from[e]==candidate)remaining[aux_to[e]]--;
    }
-   gboolean reach[RR_LV2_CHAIN_MAX]={0},to_last[RR_LV2_CHAIN_MAX]={0};
-   reach[first]=TRUE;to_last[last]=TRUE;
-   for(size_t i=0;i<n;i++)
+   /* Every internal node must contribute causally to the published
+    * PCM output, via PCM, CV or MIDI. This permits independent MIDI/CV
+    * generators and synths, but rejects arbitrary disconnected effects. */
+   gboolean to_last[RR_LV2_CHAIN_MAX]={0};
+   to_last[last]=TRUE;
+   for(size_t i=n;i>0;i--) {
+      const int target=order[i-1];
       for(size_t e=0;e<edge_count;e++)
-         if(edges_from[e]==order[i] && reach[edges_from[e]])
-            reach[edges_to[e]]=TRUE;
-   for(size_t i=n;i>0;i--)
-      for(size_t e=0;e<edge_count;e++)
-         if(edges_to[e]==order[i-1] && to_last[edges_to[e]])
+         if(edges_to[e]==target && to_last[target])
             to_last[edges_from[e]]=TRUE;
-   for(size_t i=0;i<n;i++)
-      if(!reach[i] || !to_last[i])goto invalid;
+      for(size_t e=0;e<aux_count;e++)
+         if(aux_to[e]==target && to_last[target])
+            to_last[aux_from[e]]=TRUE;
+   }
+   for(size_t i=0;i<n;i++)if(!to_last[i])goto invalid;
    int serial[RR_LV2_CHAIN_MAX];
    for(size_t i=0;i<n;i++)serial[order[i]]=(int)i;
    GString *result=g_string_new(NULL);
-   g_string_append_printf(result,"lv2v4|%u|%zu|%zu|%d|%d|%zu",
-                          rate,n,edge_count,serial[first],serial[last],
-                          aux_count);
+   /* An input-index == node-count means a self-clocked instrument.
+    * It must never receive a fabricated outer PCM cable. */
+   g_string_append_printf(result,"lv2v4|%u|%zu|%zu|%zu|%d|%zu",
+                          rate,n,edge_count,
+                          first>=0?(size_t)serial[first]:n,
+                          serial[last],aux_count);
    for(size_t i=0;i<n;i++) {
       int k=order[i];
       char *uri=g_uri_escape_string(nodes[k].plugin_id+4,NULL,FALSE);
