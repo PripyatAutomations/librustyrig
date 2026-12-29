@@ -190,6 +190,14 @@ void rr_compound_catalog_free(rr_compound_catalog_t *catalog);
 bool rr_compound_catalog_publish(rr_compound_catalog_t *catalog,
    const char *definition_id, uint64_t revision, rr_compound_graph_t *graph,
    char *error, size_t error_capacity);
+/* Shared, transactional inside-connector edit for GTK, TUI and server.
+ * Only the matched binding is removed; publishing verifies all dependent
+ * outside ICs before returning a replacement catalog text. */
+char *rr_compound_catalog_unexpose_binding(
+   const char *serialized,const char *definition_id,
+   const char *external_port,bool output,
+   const char *inside_node,const char *inside_port,
+   char *error,size_t error_capacity);
 /* A nonempty private schematic cannot be discarded during conversion
  * unless the host has explicitly migrated its contents to another page.
  * Includes opaque imported launch provenance as well as native objects. */
