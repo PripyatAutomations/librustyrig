@@ -19,7 +19,8 @@ typedef struct rr_compound_plan rr_compound_plan_t;
  * compound through its public interface only; neither Gst nor GR primitives
  * are legal on ordinary routing pages. GSTREAMER pages accept both native Gst
  * elements and LV2 elements resolved to Gst factories, in one worker graph.
- * Legacy LV2-only pages are preserved for stored-catalog compatibility. */
+ * LV2 pages execute in their own native rrlv2dsp subprocess using Lilv;
+ * this is a distinct execution domain, not a legacy compatibility mode. */
 typedef enum {
    RR_COMPOUND_PAGE_GRAPH = 0,
    RR_COMPOUND_PAGE_GSTREAMER = 1,
