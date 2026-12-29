@@ -369,6 +369,14 @@ test-compound-runtime:
 
 # Pure native LV2 recipe validation (no plugin host loaded).
 # Pure MIDI message validation: no Lilv, audio worker, or hardware.
+# Native subprocess typed-output framing (no Lilv/worker).
+.PHONY: test-lv2-aux-frame
+test-lv2-aux-frame:
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -I. -Iinclude \
+		libfwdspmgr/tests/lv2_aux_frame.c -o build/test-lv2-aux-frame -lm
+	./build/test-lv2-aux-frame
+
 .PHONY: test-lv2-midi-short
 test-lv2-midi-short:
 	@mkdir -p build
@@ -400,7 +408,7 @@ test-block-properties: $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(GRAPH_CFLAGS) -o build/test-block-properties tests/block_properties.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
 	./build/test-block-properties
 
-check test: test-message-audio test-message-pair test-message-route test-message-integration test-rpc-service test-message-trunk test-rpc-message test-message-blocks test-message-graph test-tci test-tci-graph test-tci-iq test-tci-spectrum test-audio-route-compounds test-compound-graph test-compound-worker-recipe test-compound-runtime test-lv2-recipe test-lv2-midi-short test-gr-worker test-script-uptime test-graph-downstream test-iq-graph test-block-properties test-addon-graph test-addon-loader test-directory-schema test-modem-link test-graph-rename libfwdspmgr.so fwdsp-worker
+check test: test-message-audio test-message-pair test-message-route test-message-integration test-rpc-service test-message-trunk test-rpc-message test-message-blocks test-message-graph test-tci test-tci-graph test-tci-iq test-tci-spectrum test-audio-route-compounds test-compound-graph test-compound-worker-recipe test-compound-runtime test-lv2-recipe test-lv2-midi-short test-lv2-aux-frame test-gr-worker test-script-uptime test-graph-downstream test-iq-graph test-block-properties test-addon-graph test-addon-loader test-directory-schema test-modem-link test-graph-rename libfwdspmgr.so fwdsp-worker
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-iq tests/iq.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
 	./build/test-iq
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-aprs-kiss tests/aprs_kiss.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
