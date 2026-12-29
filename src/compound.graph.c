@@ -414,6 +414,18 @@ bool rr_compound_graph_unexpose(rr_compound_graph_t *g,
    }
    return false;
 }
+size_t rr_compound_graph_property_count(const rr_compound_graph_t *g) {
+   return g ? g->properties : 0;
+}
+bool rr_compound_graph_property_at(const rr_compound_graph_t *g,
+   size_t index, rr_compound_property_view_t *view) {
+   if (!g || !view || index >= g->properties) return false;
+   const property_t *p=&g->property[index];
+   *view=(rr_compound_property_view_t){
+      .external_id=p->external,.node_id=p->node,.property_id=p->property
+   };
+   return true;
+}
 bool rr_compound_graph_expose_property(rr_compound_graph_t *g,
    const char *external, const char *node, const char *property) {
    if (!g || g->properties==MAX_PROPERTIES ||
