@@ -484,6 +484,14 @@ bool rr_audio_route_compound_page(rr_audio_route_document_t *doc,
 /* Safely unwrap an unused server IC interface. The inside page remains a
  * normal page with its blocks; external connections or live references must
  * be resolved explicitly first. This operation never silently deletes ICs. */
+/* Count and describe references before an IC interface is removed.
+ * The text lists affected placements/pages and nested definitions. */
+typedef struct {
+   unsigned instances, wires, nested_definitions, interface_circuits;
+} rr_audio_route_ic_references_t;
+bool rr_audio_route_compound_references(const rr_audio_route_document_t *doc,
+   unsigned inside_page, rr_audio_route_ic_references_t *out,
+   char *details, size_t details_capacity);
 bool rr_audio_route_compound_unwrap_page(rr_audio_route_document_t *doc,
    unsigned inside_page, char *error, size_t error_capacity);
 bool rr_audio_route_compound_shape_set(rr_audio_route_document_t *doc,
