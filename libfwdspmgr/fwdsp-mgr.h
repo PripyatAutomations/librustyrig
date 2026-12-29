@@ -225,7 +225,7 @@ extern bool fwdsp_lv2_processor_start(const char *name,const char *recipe,
 bool fwdsp_lv2_processor_cv(const char *processor,const char *element,
                            const char *port,double value);
 bool fwdsp_lv2_processor_midi(const char *processor,const char *element,
-                             const uint8_t *bytes,size_t count);
+                             const char *port,const uint8_t *bytes,size_t count);
 extern bool fwdsp_audio_capture_start(const char *name, const char *pipeline, fwdsp_processor_output_cb output_cb, void *user_data);
 extern bool fwdsp_audio_playback_start(const char *name, const char *pipeline);
 /* The rate applies to the physical device boundary. Playback's framed processor-src PCM uses the same rate; capture's framed appsink remains legacy 16 kHz mono
