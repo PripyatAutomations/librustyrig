@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+static unsigned echo_calls;
 static bool allow(const char *origin,const char *method,void *user) {
    (void)method;(void)user;
    return !strcmp(origin,"12345678-1234-4234-9234-123456789abc");
@@ -10,6 +11,7 @@ static bool allow(const char *origin,const char *method,void *user) {
 static bool echo(const char *origin,const char *method,const char *in,
                  char *out,size_t cap,void *user) {
    (void)origin;(void)method;(void)user;
+   echo_calls++;
    return snprintf(out,cap,"echo:%s",in)>0;
 }
 /* A service may produce valid UTF-8 larger than the RPC reply body.
@@ -42,13 +44,27 @@ int main(void) {
    assert(rr_rpc_service_dispatch(r,peer,&req,1000,wire));
    assert(rr_rpc_message_decode(wire,strlen(wire),&result));
    assert(result.reply && !strcmp(result.method,"ok"));
-   assert(!strcmp(result.body,"echo:ping"));
+   assert(!strcmp(result.body,"echo:ping") && echo_calls==1);
+   char original_reply[RR_RPC_MAX_WIRE+1u];
+   strcpy(original_reply,wire);
+   assert(rr_rpc_service_dispatch(r,peer,&req,1000,wire));
+   assert(!strcmp(wire,original_reply) && echo_calls==1);
+   /* Case differences in the authenticated UUID cannot bypass dedup. */
+   assert(rr_rpc_service_dispatch(r,
+      "12345678-1234-4234-9234-123456789ABC",&req,1000,wire));
+   assert(echo_calls==1);
+   rr_rpc_message_t collision=req;
+   strcpy(collision.body,"different action");
+   assert(!rr_rpc_service_dispatch(r,peer,&collision,1000,wire));
+   assert(!wire[0] && echo_calls==1);
    assert(rr_rpc_service_register(r,"user.large",allow,large_reply,NULL));
    strcpy(req.method,"user.large");
+   strcpy(req.correlation,"cccccccc-cccc-4ccc-8ccc-cccccccccccc");
    assert(rr_rpc_service_dispatch(r,peer,&req,1000,wire));
    assert(rr_rpc_message_decode(wire,strlen(wire),&result));
    assert(result.reply && !strcmp(result.method,"error"));
    assert(!strcmp(result.body,"response-too-large"));
+   /* Reusing a correlation ID for another method is rejected too. */
    strcpy(req.method,"user.echo");
    assert(rr_rpc_service_dispatch(r,bad,&req,1000,wire));
    assert(rr_rpc_message_decode(wire,strlen(wire),&result));
