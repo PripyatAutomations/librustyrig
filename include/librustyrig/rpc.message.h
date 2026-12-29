@@ -50,7 +50,6 @@ typedef struct {
    rr_rpc_service_entry_t services[RR_RPC_MAX_SERVICES];
    unsigned service_count;
    rr_rpc_replay_entry_t recent[RR_RPC_REPLAY_SLOTS];
-   unsigned recent_cursor;
    rr_rpc_authorize_fn authorize;
    void *host_context;
 } rr_rpc_dispatcher_t;
@@ -63,7 +62,9 @@ bool rr_rpc_dispatcher_register(rr_rpc_dispatcher_t *dispatcher,
  * A validated authorized handler failure produces an "error" reply.
  * All inputs are bounded; the handler reply is a UTF-8 text payload.
  * Only this dispatcher instance's replay cache is maintained. Hosts must
- * serialize access and must not use this cache as durable replay storage. */
+ * serialize access; the bounded cache fails closed when full and is not
+ * durable across restarts. Avoid non-idempotent remote actions until the host
+ * provides persistent replay protection. */
 bool rr_rpc_dispatcher_handle(rr_rpc_dispatcher_t *dispatcher,
    const char *authenticated_peer,const char *wire,size_t wire_length,
    uint64_t now_utc_ms,char reply[RR_RPC_MAX_WIRE+1u]);
