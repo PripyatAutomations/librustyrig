@@ -1495,6 +1495,20 @@ static const rr_compound_plan_port_t *gst_generate_port(
    }
    return NULL;
 }
+bool rr_gst_pipeline_element_name(const rr_compound_plan_t *plan,
+   const char *node_path,char *name,size_t capacity) {
+   if(!plan || !node_path || !*node_path || !name || !capacity)
+      return false;
+   size_t found=gst_generate_node_index(plan,node_path);
+   if(found==rr_compound_plan_node_count(plan)) return false;
+   const rr_compound_plan_node_t *node=rr_compound_plan_node(plan,found);
+   if(!node || (node->page_type!=RR_COMPOUND_PAGE_GSTREAMER &&
+                node->page_type!=RR_COMPOUND_PAGE_LV2) ||
+      (strcmp(node->provider,"gst") && strcmp(node->provider,"lv2")))
+      return false;
+   int written=snprintf(name,capacity,"rrn%zu",found);
+   return written>0 && (size_t)written<capacity;
+}
 char *rr_gst_pipeline_generate(const rr_compound_plan_t *plan,
    char *error,size_t capacity) {
    if(error && capacity) *error=0;
