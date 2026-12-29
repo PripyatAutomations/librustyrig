@@ -357,7 +357,10 @@ bool rr_compound_graph_set_input_mix(rr_compound_graph_t *g,
    for(size_t i=0;i<g->ports;i++) {
       port_t *p=&g->port[i];
       if(strcmp(p->node,instance) || strcmp(p->id,port))continue;
-      if(p->output || p->type!=3u)return false;
+      /* Mixing policy is independent of signal type. The concrete
+       * executor must define how same-type producers combine; this
+       * metadata never authorizes coercing a signal into PCM. */
+      if(p->output)return false;
       if(!allow_mix) {
          unsigned producers=0;
          for(size_t j=0;j<g->wires;j++)
