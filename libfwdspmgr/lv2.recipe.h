@@ -12,11 +12,9 @@
  */
 #include <librustyrig/compound.graph.h>
 #include <rustyscript/signal.gate.h>
+#include <libfwdspmgr/lv2-worker-limits.h>
 #include <glib.h>
 #include <string.h>
-#define RR_LV2_CHAIN_MAX 16u
-#define RR_LV2_EDGE_MAX 64u
-#define RR_LV2_RECIPE_MAX 1023u
 
 static inline char *rr_pipeline_compound_lv2_compile(
     const rr_compound_catalog_t *catalog,const char *definition,
