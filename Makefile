@@ -346,10 +346,10 @@ test-gr-worker:
 .PHONY: test-compound-worker-recipe
 test-compound-worker-recipe:
 	@mkdir -p build
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -Wall -Wextra -I. -Iinclude \\
-		$(shell $(PKG_CONFIG) --cflags glib-2.0) src/compound.graph.c \\
-		libfwdspmgr/pipeline.recipe.c libfwdspmgr/tests/compound_recipe.c \\
-		-o build/test-compound-worker-recipe \\
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -Wall -Wextra -I. -Iinclude \
+		$(shell $(PKG_CONFIG) --cflags glib-2.0) src/compound.graph.c \
+		libfwdspmgr/pipeline.recipe.c libfwdspmgr/tests/compound_recipe.c \
+		-o build/test-compound-worker-recipe \
 		$(shell $(PKG_CONFIG) --libs glib-2.0) -lm
 	./build/test-compound-worker-recipe
 
