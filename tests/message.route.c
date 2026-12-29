@@ -127,6 +127,7 @@ int main(void) {
                                         error,sizeof(error)));
    assert(rr_audio_route_message_peer_ready(duplex_restored,
       "12345678-1234-4234-9234-123456789abc","duplex",true));
+   {
    rr_audio_route_document_t *rpcdoc=g_new0(rr_audio_route_document_t,1);
    assert(rpcdoc);
    rr_audio_route_document_init(rpcdoc);
@@ -175,6 +176,7 @@ int main(void) {
    assert(rep_check.received==1);
    rr_audio_graph_free(rg);
    g_free(rpcdoc);
+   }
 
    g_free(duplex_saved);g_free(duplex_restored);g_free(duplex);
    /* Native RPC nodes are genuine MESSAGE graph endpoints, with no
