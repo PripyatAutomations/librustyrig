@@ -62,6 +62,15 @@ bool rr_rpc_service_unregister(rr_rpc_service_registry_t *r,const char *name) {
    g_hash_table_remove_all(r->replays);
    return true;
 }
+bool rr_rpc_service_has_method(const rr_rpc_service_registry_t *r,
+      const char *method) {
+   if(!r || !method)return false;
+   /* A caller may pass an untrusted in-memory request; bound the lookup
+    * before g_hash_table_contains hashes the NUL-terminated method. */
+   const size_t length=strnlen(method,RR_RPC_MAX_METHOD+1u);
+   if(!length || length>RR_RPC_MAX_METHOD)return false;
+   return g_hash_table_contains(r->entries,method);
+}
 bool rr_rpc_service_dispatch(rr_rpc_service_registry_t *r,
       const char *origin,const rr_rpc_message_t *request,
       uint64_t now,char wire[RR_RPC_MAX_WIRE+1u]) {
