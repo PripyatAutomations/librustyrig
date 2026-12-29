@@ -452,6 +452,32 @@ int main(void) {
    assert(restored_child && rr_compound_graph_wire_count(restored_child)==1);
    assert(rr_compound_graph_interface_count(restored_child)==2);
    assert(!rr_compound_catalog_parse("not a compound catalog",error,sizeof(error)));
+   /* Opt-in catalog teardown removes placements and their cables, while
+    * preserving the source catalog and unrelated reusable definitions. */
+   rr_compound_catalog_t *teardown=rr_compound_catalog_new();
+   rr_compound_graph_t *teardown_child=rr_compound_graph_new();
+   rr_compound_graph_t *teardown_parent=rr_compound_graph_new();
+   assert(teardown && teardown_child && teardown_parent);
+   assert(rr_compound_catalog_publish(teardown,"page.42",1,
+      teardown_child,error,sizeof(error)));
+   assert(rr_compound_graph_add_instance(teardown_parent,"first","page.42"));
+   assert(rr_compound_graph_add_instance(teardown_parent,"second","page.42"));
+   assert(rr_compound_catalog_publish(teardown,"page.1",1,
+      teardown_parent,error,sizeof(error)));
+   size_t removed_count=0,removed_wires=0;
+   char *after_unwrap=rr_compound_catalog_unplace_and_remove(
+      teardown,"page.42",&removed_count,&removed_wires,error,sizeof(error));
+   assert(after_unwrap && removed_count==2 && removed_wires==0);
+   rr_compound_catalog_t *after_catalog=rr_compound_catalog_parse(
+      after_unwrap,error,sizeof(error));
+   assert(after_catalog && !rr_compound_catalog_graph(after_catalog,"page.42"));
+   assert(rr_compound_graph_node_count(rr_compound_catalog_graph(
+      after_catalog,"page.1"))==0);
+   assert(rr_compound_graph_node_count(rr_compound_catalog_graph(
+      teardown,"page.1"))==2);
+   rr_compound_catalog_free(after_catalog);
+   rr_compound_catalog_text_free(after_unwrap);
+   rr_compound_catalog_free(teardown);
    rr_compound_catalog_text_free(serialized);
    rr_compound_catalog_free(restored);
    rr_compound_catalog_free(cat);
