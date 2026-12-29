@@ -25,6 +25,10 @@ bool rr_rpc_service_register(rr_rpc_service_registry_t *registry,
       rr_rpc_service_handler_fn handler,void *user);
 bool rr_rpc_service_unregister(rr_rpc_service_registry_t *registry,
       const char *method);
+/* Read-only registry lookup; a registered method must never fall back to
+ * the generic script event bus merely because dispatch failed. */
+bool rr_rpc_service_has_method(const rr_rpc_service_registry_t *registry,
+      const char *method);
 /* false = no registered method or invalid request; no response generated.
  * true = explicitly registered method handled (reply says ok/error).
  * Never interpret a remote method as local script text. */
