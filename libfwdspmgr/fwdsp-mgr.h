@@ -25,6 +25,12 @@ enum fwdsp_pipeline_role { FWDSP_ROLE_NONE = 0, FWDSP_ROLE_CODEC, FWDSP_ROLE_PRO
 enum fwdsp_processor_io { FWDSP_PROCESSOR_IO_BIDIRECTIONAL = 0, FWDSP_PROCESSOR_IO_CAPTURE, FWDSP_PROCESSOR_IO_PLAYBACK, FWDSP_PROCESSOR_IO_RESAMPLE, FWDSP_PROCESSOR_IO_NATIVE, FWDSP_PROCESSOR_IO_LV2 };
 
 typedef void (*fwdsp_processor_output_cb)(const char *name, const void *samples, size_t len, void *user_data);
+/* Separate typed output from the native LV2 subprocess. Called only on
+ * the manager reactor; data is borrowed for the duration of the call. */
+struct rr_lv2_aux_frame;
+typedef void (*fwdsp_lv2_aux_cb)(const char *processor,
+                                const struct rr_lv2_aux_frame *event,
+                                void *user_data);
 /* Encoded frames from client-local TX encoders. The shared manager knows no rrclient connection; its owner forwards frames using negotiated media. */
 typedef void (*fwdsp_encoded_output_cb)(const char codec[5], const void *data, size_t len, bool setup, void *user_data);
 void fwdsp_set_encoded_output_callback(fwdsp_encoded_output_cb callback, void *user_data);
@@ -141,6 +147,8 @@ struct fwdsp_subproc {
    volatile gint native_ready; /* RRREADY1 PLAYING received over child stderr. */
    fwdsp_processor_output_cb processor_output;
    void *processor_output_data;
+   fwdsp_lv2_aux_cb lv2_aux_output;
+   void *lv2_aux_data;
    fwdsp_named_encoded_output_cb encoded_output;
    void *encoded_output_data;
    fwdsp_proc_stats_t stats;
@@ -214,11 +222,15 @@ extern bool fwdsp_audio_native_processor_start(const char *name, const char *pip
  * PLAYING transition. Nonblocking; false before ready and after teardown.
  * Poll from the core/reactor context, not the real-time PCM callback. */
 extern bool fwdsp_audio_native_processor_ready(const char *name);
-/* Isolated native Lilv worker. Recipe is lv2v1|rate|node|escaped-URI.
+/* Isolated native Lilv worker. Recipe is the versioned lv2v4 typed IC DAG.
  * Same framed S16LE mono PCM, fd3 control, and ready/stop contracts.
  * It does NOT launch GStreamer or grant any TX/graph authority. */
 extern bool fwdsp_lv2_processor_start(const char *name,const char *recipe,
    fwdsp_processor_output_cb output_cb,void *user_data);
+/* Register immediately after start, before any worker output can be
+ * published. NULL unbinds. Callback never runs on audio hardware threads. */
+bool fwdsp_lv2_set_aux_callback(const char *name,
+                               fwdsp_lv2_aux_cb callback,void *user_data);
 /* Reactor-thread only. Native LV2 process controls; targeted by exact
  * internal effect ID and LV2 port symbol, not graph display labels.
  * MIDI status/data are raw MIDI 1.0 short messages (no SysEx). */
