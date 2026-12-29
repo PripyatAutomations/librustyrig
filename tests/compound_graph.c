@@ -556,8 +556,20 @@ int main(void) {
       assert(rr_compound_catalog_publish(cat,definition,1,typed,error,sizeof(error)));
       rr_compound_graph_t *shell=rr_compound_graph_new();
       assert(shell && rr_compound_graph_add_instance(shell,"ic",definition));
+      assert(rr_compound_graph_add_instance(shell,"ic2",definition));
+      char path1[RR_COMPOUND_PATH_MAX],path2[RR_COMPOUND_PATH_MAX];
+      char prop1[RR_COMPOUND_NAME_MAX],prop2[RR_COMPOUND_NAME_MAX];
+      assert(rr_compound_resolve_property(cat,shell,"ic","GAIN",
+         path1,sizeof(path1),prop1,sizeof(prop1)));
+      assert(rr_compound_resolve_property(cat,shell,"ic2","GAIN",
+         path2,sizeof(path2),prop2,sizeof(prop2)));
+      assert(!strcmp(path1,"ic/processor") &&
+             !strcmp(path2,"ic2/processor") &&
+             !strcmp(prop1,"gain") && !strcmp(prop2,"gain"));
+      assert(!rr_compound_resolve_property(cat,shell,"ic","SECRET",
+         path1,sizeof(path1),prop1,sizeof(prop1)));
       p=rr_compound_plan_build(cat,shell,error,sizeof(error));
-      assert(p && rr_compound_plan_node_count(p)==1);
+      assert(p && rr_compound_plan_node_count(p)==2);
       assert(rr_compound_plan_node(p,0)->page_type==
          (rr_compound_page_type_t)domain_type);
       rr_compound_plan_free(p);
