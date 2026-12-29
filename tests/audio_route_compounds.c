@@ -470,7 +470,7 @@ int main(void) {
    assert(rr_audio_route_compound_instance_set_label(doc,first_ic,
       "My SSB Receiver"));
    assert(!rr_audio_route_compound_instance_set_label(doc,first_ic,
-      "Invalid\\nLabel"));
+      "Invalid\nLabel"));
    assert(!strcmp(doc->addons[0].label,"My SSB Receiver"));
    assert(!doc->addons[1].label[0]);
    char *labeled_snapshot=rr_audio_route_document_format(doc);
