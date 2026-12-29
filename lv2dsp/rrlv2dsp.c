@@ -131,6 +131,7 @@ int main(int argc,char **argv) {
          return 0;
       } else {fprintf(stderr,"rrlv2dsp: unsupported argument\n");return 2;}
    }
+   int exit_status=2;
    unsigned rate=0;
    char *node=NULL,*uri=NULL;
    if(!unpack_recipe(recipe,&rate,&node,&uri))goto fail;
@@ -154,6 +155,11 @@ int main(int argc,char **argv) {
    LilvNode *control=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#ControlPort");
    LilvNode *in=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#InputPort");
    LilvNode *out=lilv_new_uri(world,"http://lv2plug.in/ns/lv2core#OutputPort");
+   if(!audio || !control || !in || !out) {
+      lilv_node_free(audio);lilv_node_free(control);
+      lilv_node_free(in);lilv_node_free(out);
+      goto cleanup;
+   }
    lv2d_port_t ports[LV2D_MAX_PORTS]={0};
    int audio_in=-1,audio_out=-1;
    bool valid=true;
@@ -205,6 +211,8 @@ int main(int argc,char **argv) {
       };
       int n=poll(pending,control_fd>=0?2:1,-1);
       if(n<0){if(errno==EINTR)continue;break;}
+      if(control_fd>=0 && (pending[1].revents&(POLLERR|POLLHUP|POLLNVAL)))
+         break;
       if(control_fd>=0 && (pending[1].revents&POLLIN)) {
          struct fwdsp_control_msg msg={0};
          int got=read_full(control_fd,&msg,sizeof(msg));
@@ -249,15 +257,20 @@ int main(int argc,char **argv) {
    }
    lilv_instance_deactivate(instance);
    lilv_instance_free(instance);
+   exit_status=0;
 ports_cleanup:
    for(uint32_t i=0;i<count;i++)free(ports[i].symbol);
    lilv_node_free(audio);lilv_node_free(control);
    lilv_node_free(in);lilv_node_free(out);
 cleanup:
+   if(exit_status!=0) {
+      fprintf(stderr,"RRFAIL1 PLAYING\n");
+      fflush(stderr);
+   }
    lilv_node_free(plugin_uri);
    lilv_world_free(world);
    free(node);g_free(uri);
-   return 0;
+   return exit_status;
 fail:
    fprintf(stderr,"RRFAIL1 PLAYING\n");
    fprintf(stderr,"rrlv2dsp: malformed native LV2 recipe\n");
