@@ -32,6 +32,12 @@ int main(void) {
    rr_rpc_service_registry_t *r=rr_rpc_service_registry_new();
    assert(r);
    assert(rr_rpc_service_register(r,"user.echo",allow,echo,NULL));
+   assert(rr_rpc_service_has_method(r,"user.echo"));
+   assert(!rr_rpc_service_has_method(r,"user.missing"));
+   assert(!rr_rpc_service_has_method(NULL,"user.echo"));
+   char unterminated[RR_RPC_MAX_METHOD+1u];
+   memset(unterminated,'x',sizeof(unterminated));
+   assert(!rr_rpc_service_has_method(r,unterminated));
    assert(!rr_rpc_service_register(r,"user.echo",allow,echo,NULL));
    assert(!rr_rpc_service_register(r,"bad method",allow,echo,NULL));
    rr_rpc_message_t req={.reply=false,.expires_utc_ms=9999,
@@ -74,6 +80,7 @@ int main(void) {
    assert(!strcmp(result.body,"permission-denied"));
    assert(!rr_rpc_service_dispatch(r,peer,&req,9999,wire));
    assert(rr_rpc_service_unregister(r,"user.echo"));
+   assert(!rr_rpc_service_has_method(r,"user.echo"));
    assert(!rr_rpc_service_dispatch(r,peer,&req,1000,wire));
    assert(rr_rpc_service_register(r,"user.echo",allow,echo,NULL));
    strcpy(req.correlation,"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
