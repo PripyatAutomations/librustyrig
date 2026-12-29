@@ -378,7 +378,7 @@ test-block-properties: $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(GRAPH_CFLAGS) -o build/test-block-properties tests/block_properties.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) $(GRAPH_LIBS) -lm
 	./build/test-block-properties
 
-check test: test-message-audio test-message-pair test-message-route test-message-integration test-rpc-service test-message-trunk test-rpc-message test-message-blocks test-message-graph test-tci test-tci-graph test-tci-iq test-tci-spectrum test-audio-route-compounds test-compound-graph test-gr-worker test-script-uptime test-graph-downstream test-iq-graph test-block-properties test-addon-graph test-addon-loader test-directory-schema test-modem-link test-graph-rename libfwdspmgr.so fwdsp-worker
+check test: test-message-audio test-message-pair test-message-route test-message-integration test-rpc-service test-message-trunk test-rpc-message test-message-blocks test-message-graph test-tci test-tci-graph test-tci-iq test-tci-spectrum test-audio-route-compounds test-compound-graph test-compound-worker-recipe test-compound-runtime test-gr-worker test-script-uptime test-graph-downstream test-iq-graph test-block-properties test-addon-graph test-addon-loader test-directory-schema test-modem-link test-graph-rename libfwdspmgr.so fwdsp-worker
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-iq tests/iq.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
 	./build/test-iq
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -o build/test-aprs-kiss tests/aprs_kiss.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB)
