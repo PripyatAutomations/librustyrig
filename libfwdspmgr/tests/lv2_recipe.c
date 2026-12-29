@@ -180,7 +180,7 @@ int main(void) {
       error,sizeof(error)));
    assert(!rr_pipeline_compound_lv2_compile(cat,"native.unclocked",
                                             &rate,error,sizeof(error)));
-   assert(strstr(error,"unresolved/unsupported"));
+   assert(strstr(error,"unresolved or unsupported public PCM clock"));
 
    assert(rr_compound_catalog_publish(cat,"native.factory",1,
       one(cat,48000,"lv2:calf-compressor"),
