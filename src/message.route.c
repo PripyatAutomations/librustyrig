@@ -132,6 +132,29 @@ bool rr_audio_route_remote_pcm_block_ready(
    }
    return false;
 }
+bool rr_audio_route_message_rpc_block_ready(
+   const rr_audio_route_document_t *doc,const char *id,bool incoming) {
+   if(!doc || !id || doc->addon_count>RR_AUDIO_ROUTE_MAX_ADDONS ||
+      doc->ic_link_count>RR_AUDIO_ROUTE_MAX_IC_LINKS)return false;
+   const rr_audio_route_addon_t *trunk=addon(doc,id);
+   rr_message_trunk_t binding={0};
+   bool output=false;
+   if(!rr_audio_route_message_trunk_config(trunk,&binding,&output) ||
+      (!binding.paired && output!=incoming))return false;
+   for(unsigned k=0;k<doc->ic_link_count;k++) {
+      const rr_audio_route_ic_link_t *link=&doc->ic_links[k];
+      const char *on_trunk=incoming?link->source:link->target;
+      const char *peer_id=incoming?link->target:link->source;
+      const char *trunk_pin=incoming?link->source_pin:link->target_pin;
+      const char *rpc_pin=incoming?link->target_pin:link->source_pin;
+      if(strcmp(on_trunk,id) ||
+         strcmp(trunk_pin,incoming?"MESSAGE OUT":"MESSAGE IN"))continue;
+      const rr_audio_route_addon_t *rpc=addon(doc,peer_id);
+      if(rpc && rr_audio_route_rpc_pin(rpc,rpc_pin,!incoming,NULL,NULL))
+         return true;
+   }
+   return false;
+}
 bool rr_audio_route_message_block_ready(const rr_audio_route_document_t *doc,
      const char *block_id,bool incoming) {
    if(!doc || !block_id ||
