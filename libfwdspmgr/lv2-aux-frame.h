@@ -11,7 +11,7 @@
 #define RR_LV2_AUX_MAGIC 0x4c564131u /* LVA1 */
 #define RR_LV2_AUX_CV 2u
 #define RR_LV2_AUX_MIDI 9u
-typedef struct {
+typedef struct rr_lv2_aux_frame {
    uint32_t magic;
    uint32_t type;
    char node[64];
