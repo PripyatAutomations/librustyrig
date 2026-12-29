@@ -525,6 +525,38 @@ int main(void) {
           strstr(launch,"rrn0.src_1 ! rrn2.sink"));
    g_free(launch);
    rr_compound_plan_free(p);
+   /* A Gst output pad is single-consumer. The typed graph permits
+    * ordinary PCM fanout, but the Gst launcher must require an explicit
+    * tee with separately numbered request pads. */
+   rr_compound_graph_t *fanout=rr_compound_graph_new();
+   assert(fanout && rr_compound_graph_set_page_type(fanout,RR_COMPOUND_PAGE_GSTREAMER));
+   assert(rr_compound_graph_add_native(fanout,"source","gst:appsrc","gst"));
+   assert(rr_compound_graph_add_native(fanout,"one","gst:queue","gst"));
+   assert(rr_compound_graph_add_native(fanout,"two","gst:queue","gst"));
+   assert(rr_compound_graph_add_port(fanout,"source","src",AUDIO,48000,true,false));
+   assert(rr_compound_graph_add_port(fanout,"one","sink",AUDIO,48000,false,false));
+   assert(rr_compound_graph_add_port(fanout,"two","sink",AUDIO,48000,false,false));
+   assert(rr_compound_graph_connect(fanout,cat,"source","src","one","sink"));
+   assert(rr_compound_graph_connect(fanout,cat,"source","src","two","sink"));
+   p=rr_compound_plan_build(cat,fanout,error,sizeof(error));
+   assert(p && !rr_gst_pipeline_generate(p,error,sizeof(error)));
+   assert(strstr(error,"pad is wired more than once"));
+   rr_compound_plan_free(p);
+   rr_compound_graph_free(fanout);
+   /* Graph names can contain punctuation not legal in Gst pad identifiers:
+    * reject those at compilation rather than emitting an unsafe launcher. */
+   rr_compound_graph_t *badpad=rr_compound_graph_new();
+   assert(badpad && rr_compound_graph_set_page_type(badpad,RR_COMPOUND_PAGE_GSTREAMER));
+   assert(rr_compound_graph_add_native(badpad,"src","gst:appsrc","gst"));
+   assert(rr_compound_graph_add_native(badpad,"sink","gst:appsink","gst"));
+   assert(rr_compound_graph_add_port(badpad,"src","src-bad",AUDIO,48000,true,false));
+   assert(rr_compound_graph_add_port(badpad,"sink","sink",AUDIO,48000,false,false));
+   assert(rr_compound_graph_connect(badpad,cat,"src","src-bad","sink","sink"));
+   p=rr_compound_plan_build(cat,badpad,error,sizeof(error));
+   assert(p && !rr_gst_pipeline_generate(p,error,sizeof(error)));
+   assert(strstr(error,"non-concrete pad identifier"));
+   rr_compound_plan_free(p);
+   rr_compound_graph_free(badpad);
    /* One GStreamer execution island may include LV2-wrapped elements, using
     * the factory name resolved by the fwdsp plugin registry. */
    rr_compound_graph_t *mixed=rr_compound_graph_new();
