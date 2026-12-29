@@ -7,7 +7,8 @@ static unsigned invoked;
 static bool allow(const char *peer,const char *method,void *opaque) {
    (void)opaque;
    return !strcmp(peer,"12345678-1234-4234-9234-123456789abc") &&
-      !strcmp(method,"user.repeater.echo");
+      (!strcmp(method,"user.repeater.echo") ||
+       !strcmp(method,"user.repeater.bad"));
 }
 static bool echo(const char *peer,const char *body,size_t bytes,
    char *answer,size_t capacity,void *opaque) {
