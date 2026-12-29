@@ -170,6 +170,10 @@ void rr_compound_catalog_free(rr_compound_catalog_t *catalog);
 bool rr_compound_catalog_publish(rr_compound_catalog_t *catalog,
    const char *definition_id, uint64_t revision, rr_compound_graph_t *graph,
    char *error, size_t error_capacity);
+/* Retire an unreferenced reusable definition. Refuse removal if any
+ * other published definition still has an instance of it. */
+bool rr_compound_catalog_remove(rr_compound_catalog_t *catalog,
+   const char *definition_id);
 /* Borrowed graph; open it as the compound's internal schematic page. */
 const rr_compound_graph_t *rr_compound_catalog_graph(
    const rr_compound_catalog_t *catalog, const char *definition_id);
