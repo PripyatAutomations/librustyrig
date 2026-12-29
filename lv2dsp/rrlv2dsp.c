@@ -359,14 +359,16 @@ static bool effect_load(lv2d_effect_t *e,LilvWorld *world,
     * verifies their downstream typed connections and the last PCM sink. */
    e->instance=lilv_plugin_instantiate(plugin,rate,features);
    if(!e->instance)return false;
-   for(uint32_t i=0;i<e->port_count;i++)
-      lilv_instance_connect_port(e->instance,i,
-         (int)i==e->audio_in?e->input:
-         (int)i==e->audio_out?e->output:
-         (int)i==e->midi_in?e->atom_input:
-         (int)i==e->midi_out?e->atom_output:
-         e->ports[i].cv_samples?e->ports[i].cv_samples:
-         &e->ports[i].value);
+   for(uint32_t i=0;i<e->port_count;i++) {
+      void *buffer=NULL;
+      if((int)i==e->audio_in)buffer=e->input;
+      else if((int)i==e->audio_out)buffer=e->output;
+      else if((int)i==e->midi_in)buffer=e->atom_input;
+      else if((int)i==e->midi_out)buffer=e->atom_output;
+      else if(e->ports[i].cv_samples)buffer=e->ports[i].cv_samples;
+      else buffer=&e->ports[i].value;
+      lilv_instance_connect_port(e->instance,i,buffer);
+   }
    lilv_instance_activate(e->instance);
    e->activated=true;
    return true;
