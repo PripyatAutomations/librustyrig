@@ -105,20 +105,10 @@ bool rr_remote_audio_profile_from_trunk(const rr_audio_route_addon_t *addon,
    rr_remote_audio_profile_t parsed={0};
    if(b) {
       if(strncmp(b+1,"audio=",6))return false;
-      const char *codec=b+7;
-      const char *comma=strchr(codec,',');
-      if(!comma || comma==codec)return false;
-      size_t length=(size_t)(comma-codec);
-      bool found=false;
-      for(unsigned i=0;i<G_N_ELEMENTS(names);i++)
-         if(strlen(names[i])==length &&
-            !strncmp(names[i],codec,length)) {
-            parsed.codec=(rr_remote_audio_codec_t)i;found=true;break;
-         }
-      if(!found)return false;
-      char trailer=0;
-      if(sscanf(comma+1,"%u,%u%c",&parsed.rate_hz,
-                &parsed.channels,&trailer)!=2)return false;
+      /* The serialized trunk state and the peer offer must obey the same
+       * canonical codec/rate/channel contract. sscanf accepts whitespace,
+       * signs and noncanonical numbers that the offer parser rejects. */
+      if(!rr_remote_audio_profile_parse_offer(b+7,&parsed))return false;
    }
    if(!rr_remote_audio_profile_valid(&parsed))return false;
    *profile=parsed;
