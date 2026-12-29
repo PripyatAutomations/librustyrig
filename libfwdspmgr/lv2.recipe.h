@@ -11,7 +11,7 @@
  * Nodes are in deterministic topological order; edges index that order.
  */
 #include <librustyrig/compound.graph.h>
-#include <rustyscript/signal.gate.h>
+#include <librustyscript/signal.gate.h>
 #include <libfwdspmgr/lv2-worker-limits.h>
 #include <glib.h>
 #include <string.h>
