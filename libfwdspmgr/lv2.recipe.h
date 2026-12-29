@@ -3,8 +3,11 @@
 #define RR_LV2_RECIPE_H
 /* One isolated native LV2 subprocess per IC page placement.
  * Explicit mono PCM DAG (fanout and opt-in mixing), no implicit conversion.
- * lv2v3|rate|nodes|edges|input-index|output-index|
- *   id|escaped-uri ... |from-index|to-index ...
+ * lv2v4|rate|nodes|pcm-edges|input-index|output-index|aux-edges|
+ *   id|escaped-uri ... |pcm-from|pcm-to ... |
+ *   aux-from|aux-to|type|escaped-output-pin|escaped-input-pin ...
+ * The INSIDE connector is the only public boundary; all other edges
+ * remain entirely within this placed instance's subprocess.
  * Nodes are in deterministic topological order; edges index that order.
  */
 #include <librustyrig/compound.graph.h>
@@ -21,13 +24,17 @@ static inline char *rr_pipeline_compound_lv2_compile(
    if(reason && capacity)*reason=0;
    const rr_compound_graph_t *g=rr_compound_catalog_graph(catalog,definition);
    size_t n=g?rr_compound_graph_node_count(g):0;
-   size_t edge_count=g?rr_compound_graph_wire_count(g):0;
+   size_t edge_count=0,aux_count=0;
+   const size_t wire_count=g?rr_compound_graph_wire_count(g):0;
    if(!g || rr_compound_graph_page_type(g)!=RR_COMPOUND_PAGE_LV2 ||
-      !n || n>RR_LV2_CHAIN_MAX || edge_count>RR_LV2_EDGE_MAX ||
+      !n || n>RR_LV2_CHAIN_MAX || wire_count>RR_LV2_EDGE_MAX ||
       rr_compound_graph_binding_count(g)<2)goto invalid;
    rr_compound_node_view_t nodes[RR_LV2_CHAIN_MAX]={0};
    int edges_from[RR_LV2_EDGE_MAX]={0},edges_to[RR_LV2_EDGE_MAX]={0};
    int degree[RR_LV2_CHAIN_MAX]={0},order[RR_LV2_CHAIN_MAX]={0};
+   int aux_from[RR_LV2_EDGE_MAX]={0},aux_to[RR_LV2_EDGE_MAX]={0};
+   uint32_t aux_type[RR_LV2_EDGE_MAX]={0};
+   const char *aux_out[RR_LV2_EDGE_MAX]={0},*aux_in[RR_LV2_EDGE_MAX]={0};
    unsigned rate=0,inputs=0,outputs=0;
    for(size_t i=0;i<n;i++) {
       if(!rr_compound_graph_node_at(g,i,&nodes[i]) ||
@@ -114,23 +121,66 @@ static inline char *rr_pipeline_compound_lv2_compile(
       } else goto invalid;
    }
    if(first<0 || last<0)goto invalid;
-   for(size_t i=0;i<edge_count;i++) {
+   unsigned pcm_in[RR_LV2_CHAIN_MAX]={0};
+   for(size_t i=0;i<wire_count;i++) {
       rr_compound_wire_view_t w={0};
-      if(!rr_compound_graph_wire_at(g,i,&w) ||
-         strcmp(w.output,"src") || strcmp(w.input,"sink"))goto invalid;
+      if(!rr_compound_graph_wire_at(g,i,&w))goto invalid;
       int a=-1,b=-1;
       for(size_t j=0;j<n;j++) {
          if(!strcmp(nodes[j].instance_id,w.source))a=(int)j;
          if(!strcmp(nodes[j].instance_id,w.target))b=(int)j;
       }
       if(a<0 || b<0 || a==b)goto invalid;
-      edges_from[i]=a;edges_to[i]=b;
+      rr_compound_port_view_t source={0},target={0};
+      gboolean have_source=FALSE,have_target=FALSE;
+      for(size_t j=0;j<rr_compound_graph_port_count(g);j++) {
+         rr_compound_port_view_t p={0};
+         if(!rr_compound_graph_port_at(g,j,&p))goto invalid;
+         if(p.output && !strcmp(p.node_id,w.source) &&
+            !strcmp(p.port_id,w.output)) {
+            source=p;have_source=TRUE;
+         }
+         if(!p.output && !strcmp(p.node_id,w.target) &&
+            !strcmp(p.port_id,w.input)) {
+            target=p;have_target=TRUE;
+         }
+      }
+      if(!have_source || !have_target ||
+         source.signal_type!=target.signal_type ||
+         (source.rate_hz && target.rate_hz &&
+          source.rate_hz!=target.rate_hz))goto invalid;
+      if(source.signal_type==RR_SIGNAL_PCM) {
+         if(strcmp(w.output,"src") || strcmp(w.input,"sink") ||
+            edge_count==RR_LV2_EDGE_MAX)goto invalid;
+         edges_from[edge_count]=a;edges_to[edge_count++]=b;
+         if(++pcm_in[b]>1 && !can_mix[b])goto invalid;
+      } else if(source.signal_type==RR_SIGNAL_NUMBER ||
+                source.signal_type==RR_SIGNAL_MIDI) {
+         /* CV and MIDI are explicit, typed private ports. These are
+          * scheduled in the same causal DAG as PCM, not used as audio. */
+         if(source.rate_hz || target.rate_hz ||
+            aux_count==RR_LV2_EDGE_MAX ||
+            (source.signal_type==RR_SIGNAL_NUMBER &&
+             (!g_str_has_prefix(w.output,"cv:") ||
+              !g_str_has_prefix(w.input,"cv:"))) ||
+            (source.signal_type==RR_SIGNAL_MIDI &&
+             (strcmp(w.output,"midi") || strcmp(w.input,"midi"))))
+            goto invalid;
+         aux_from[aux_count]=a;aux_to[aux_count]=b;
+         aux_type[aux_count]=source.signal_type;
+         aux_out[aux_count]=w.output;aux_in[aux_count]=w.input;
+         aux_count++;
+      } else {
+         /* Other graph wire types remain legal on this page and may be
+          * published via INSIDE. Their execution adapter is a separate
+          * typed runtime contract; never coerce them into PCM. */
+         goto invalid;
+      }
       degree[b]++;
-      if(degree[b]>1 && !can_mix[b])goto invalid;
    }
    /* Public input must not also take a private producer. Every node must
     * descend from that input and lead eventually to public output. */
-   if(degree[first] || first==last && n!=1)goto invalid;
+   if(pcm_in[first] || (first==last && n!=1))goto invalid;
    if(first==last && edge_count)goto invalid;
    gboolean scheduled[RR_LV2_CHAIN_MAX]={0};
    int remaining[RR_LV2_CHAIN_MAX];
@@ -147,6 +197,8 @@ static inline char *rr_pipeline_compound_lv2_compile(
       order[i]=candidate;scheduled[candidate]=TRUE;
       for(size_t e=0;e<edge_count;e++)
          if(edges_from[e]==candidate)remaining[edges_to[e]]--;
+      for(size_t e=0;e<aux_count;e++)
+         if(aux_from[e]==candidate)remaining[aux_to[e]]--;
    }
    gboolean reach[RR_LV2_CHAIN_MAX]={0},to_last[RR_LV2_CHAIN_MAX]={0};
    reach[first]=TRUE;to_last[last]=TRUE;
@@ -163,8 +215,9 @@ static inline char *rr_pipeline_compound_lv2_compile(
    int serial[RR_LV2_CHAIN_MAX];
    for(size_t i=0;i<n;i++)serial[order[i]]=(int)i;
    GString *result=g_string_new(NULL);
-   g_string_append_printf(result,"lv2v3|%u|%zu|%zu|%d|%d",
-                          rate,n,edge_count,serial[first],serial[last]);
+   g_string_append_printf(result,"lv2v4|%u|%zu|%zu|%d|%d|%zu",
+                          rate,n,edge_count,serial[first],serial[last],
+                          aux_count);
    for(size_t i=0;i<n;i++) {
       int k=order[i];
       char *uri=g_uri_escape_string(nodes[k].plugin_id+4,NULL,FALSE);
@@ -175,6 +228,16 @@ static inline char *rr_pipeline_compound_lv2_compile(
    for(size_t e=0;e<edge_count;e++)
       g_string_append_printf(result,"|%d|%d",
           serial[edges_from[e]],serial[edges_to[e]]);
+   for(size_t e=0;e<aux_count;e++) {
+      char *from=g_uri_escape_string(aux_out[e],NULL,FALSE);
+      char *to=g_uri_escape_string(aux_in[e],NULL,FALSE);
+      if(!from || !to) {
+         g_free(from);g_free(to);g_string_free(result,TRUE);goto invalid;
+      }
+      g_string_append_printf(result,"|%d|%d|%u|%s|%s",
+          serial[aux_from[e]],serial[aux_to[e]],aux_type[e],from,to);
+      g_free(from);g_free(to);
+   }
    if(result->len>RR_LV2_RECIPE_MAX){
       g_string_free(result,TRUE);
       if(reason && capacity)
