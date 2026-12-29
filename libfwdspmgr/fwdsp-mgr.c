@@ -1527,7 +1527,7 @@ bool fwdsp_audio_native_processor_start(const char *name, const char *pipeline,
 }
 bool fwdsp_lv2_processor_start(const char *name,const char *recipe,
                                fwdsp_processor_output_cb output_cb,void *user_data) {
-   if(!name || !*name || !recipe || !g_str_has_prefix(recipe,"lv2v3|") ||
+   if(!name || !*name || !recipe || !g_str_has_prefix(recipe,"lv2v4|") ||
       !output_cb)return false;
    return fwdsp_audio_endpoint_start(name,recipe,FWDSP_PROCESSOR_IO_LV2,
                                      output_cb,user_data,0);
