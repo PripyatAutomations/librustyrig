@@ -73,6 +73,10 @@ int main(void) {
    assert(!rr_rpc_service_dispatch(r,peer,&req,9999,wire));
    assert(rr_rpc_service_unregister(r,"user.echo"));
    assert(!rr_rpc_service_dispatch(r,peer,&req,1000,wire));
+   assert(rr_rpc_service_register(r,"user.echo",allow,echo,NULL));
+   strcpy(req.correlation,"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
+   assert(rr_rpc_service_dispatch(r,peer,&req,1000,wire));
+   assert(echo_calls==2); /* Fresh handler call, not stale cached reply. */
    rr_rpc_service_registry_free(r);
 
    /* At capacity, fail closed before invoking a handler. After expiry,
