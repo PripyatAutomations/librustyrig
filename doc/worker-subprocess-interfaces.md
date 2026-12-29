@@ -62,63 +62,72 @@ Native LV2 startup uses the existing processor API family:
 The source keeps the supervisor's historical prefix; that is **not** a
 requirement for future public API names.
 
-### Native LV2 executable
+### Native LV2 executable and the INSIDE boundary
 
-`rrlv2dsp --list` lists the installed LV2 plugins' canonical URIs.
-A native page stores `lv2:<canonical URI>`; a GStreamer page continues
-using GStreamer factory IDs. There is no silent backend substitution.
+A specialized page is still a **typed RustyRig graph**, not a PCM-only
+canvas. Its normal graph representation permits BOOL, NUMBER/CV, PCM,
+SERIAL, SPECTRUM, STRING, IQ, REAL, MIDI, MESSAGE/RPC, and other registered
+signal contracts. Types, clock constraints and explicit fan-in belong to
+each pin. A connection is always private to that definition unless the
+user explicitly **Exposes** it on the single **INSIDE** connector. The
+outside parent graph references only those public IC pins and cannot
+address or share a private block. Every placed IC owns its own graph
+execution identity and plugin state; sharing a definition never shares
+live state. This is a permanent topology rule, not a compatibility shim.
 
-The native recipe now describes a bounded **directed acyclic graph**:
+The type-neutral graph model is broader than the execution capabilities
+of any one backend. Do **not** coerce unsupported events to PCM, export
+private pins implicitly, or claim all signal types are executable by the
+current Lilv host.
+
+`rrlv2dsp --list` enumerates canonical LV2 URIs. A native page stores
+`lv2:<canonical URI>`, while GStreamer pages retain factory IDs.
+
+The **v4** native recipe serializes a bounded mixed-type DAG:
 
 ```text
-lv2v3|48000|3|3|0|2|split|urn%3Aexample%3Asplit|side|urn%3Aexample%3Aside|join|urn%3Aexample%3Ajoin|0|1|0|2|1|2
+lv2v4|48000|2|1|0|1|2|source|urn%3Aexample%3Asrc|target|urn%3Aexample%3Adst|0|1|0|1|2|cv%3Aout|cv%3Ain|0|1|9|midi%3Aout|midi%3Ain
 ```
 
-The header fields are sample rate, node count, PCM-edge count, public-input
-node index, and public-output node index. They are followed by pairs of
-internal node IDs and percent-encoded canonical plugin URIs, then pairs
-of edge indices. The compiler sorts nodes topologically from actual graph
-wires; it does not depend on placement order. Native chains allow up to
-16 effects and 64 explicit PCM edges, bounded by the 1023-byte process
-recipe limit. Source fan-out is supported. A join requires the destination
-PCM input to be explicitly marked **allow_mix**; the worker sums source
-buffers and clamps nonfinite/out-of-range audio rather than inventing a
-hidden mixer or resampler. Cycles, disconnected nodes and invalid clock or
-port contracts fail before worker activation.
+Header: sample rate, node count, number of PCM edges, public PCM input
+and output node indices, and number of auxiliary edges. Next come
+instance-private node/URI pairs, PCM edge pairs, and auxiliary edges
+`source-index|target-index|signal-type|source-port|destination-port`.
+Port names are percent-encoded and must match the actual plugin symbols.
+All edges participate in cycle rejection and topological scheduling;
+PCM connectivity and explicit mix policy are validated separately.
 
-Lilv instantiates the entire graph in one external process *per placed IC*.
-Each scheduled node receives its upstream float buffers; S16LE is converted
-only at the process boundary. The shared supervisor provides start, READY,
-bounded backpressure, error, pause, flush, shutdown, process identity and
-worker-control facilities. The plugin code has no radio/PTT authority.
+The worker currently runs up to 16 mono LV2 effects with up to 64 private
+typed edges, subject to the 1023-byte recipe budget. PCM fan-out and
+opt-in PCM joins remain supported; processing converts S16LE to float
+only at the subprocess boundary.
 
-**CV input:** LV2 `CVPort` input ports receive an audio-rate float buffer
-filled with the most recently accepted scalar CV value for that processing
-block. An IC may expose a `NUMBER` input pin named `cv:<LV2 symbol>`.
-The client reactor resolves the public binding to a specific placed worker
-and forwards a finite numeric value with `FWDSP_CTRL_LV2_CV`.
-That is a block-held CV value, **not yet a sample-accurate CV graph cable**.
-CV output/inter-effect CV wiring remains a separate typed-executor task.
+**NUMBER/CV:** `cv:<LV2 port symbol>` connects real LV2 CVPort
+float buffers or scalar ControlPorts between scheduled effects.
+An input may also be exposed through INSIDE, where a saved outer
+NUMBER cable and the core reactor deliver held CV values. The worker
+refreshes each block from the held value before applying internal
+modulation, preventing cumulative offsets.
 
-**MIDI input:** the common patchbay signal type is
-`RR_SIGNAL_MIDI=9` (distinct from `SERIAL=4` and `MESSAGE=0x10`).
-An IC may expose a `MIDI` input pin named `midi`, targeting a native LV2
-AtomPort that advertises MIDI event support. The client core reactor resolves
-the exact public binding and sends validated MIDI 1.0 short messages
-(one to three bytes) over the control channel. `rrlv2dsp` maintains a
-shared URID map and a bounded queue per effect; events are written into
-LV2 Atom Sequences at the start of the next DSP processing block.
-SysEx and arbitrary SERIAL data are rejected. This is **block-timed**,
-not yet timestamped/sample-accurate MIDI. Automatic MIDI device/graph
-wire subscriptions, MIDI output routing, and synth plugins with no audio
-input remain open.
+**MIDI:** `midi:<LV2 Atom port symbol>` identifies an actual Atom MIDI
+input or output. Plugins may carry both directions under distinct names.
+The subprocess uses a shared URID table and bounded per-effect Atom queues
+to forward validated MIDI 1.0 short events along private MIDI edges.
+Public MIDI inputs must be explicitly exposed through INSIDE and wired
+to a typed parent MIDI source. Worker control messages carry both the
+private effect identity and Atom input symbol. MIDI events are currently
+block-timed, not sample-accurately timestamped. SysEx is not supported.
 
-A native plugin may expose normal scalar ControlPorts, mono audio in/out,
-CVPorts, and one MIDI Atom input port. Plugins with unsupported required
-host features, multichannel audio, unsupported Atom outputs, or other port
-classes fail before READY. Stereo, live plugin state transfer, arbitrary
-mixed signal edges, server-side worker activation and Windows validation
-remain incomplete.
+**Open runtime work:** transferring non-PCM outputs (including CV and MIDI)
+through the subprocess supervisor to public INSIDE outputs; timing and
+transport for BOOL, SERIAL, SPECTRUM, STRING, IQ, REAL, MESSAGE/RPC and
+custom signal classes; standalone CV/MIDI generator nodes, stereo and
+multi-output audio, server execution, plugin state rollback, Windows
+validation. These remain valid graph pins/wires, but runtime activation
+must report unsupported configurations rather than pretend they execute.
+The compiler's current native mono schedule still requires an audio
+path from a public PCM input to public PCM output; it does not yet
+execute synth-only or control-only LV2 subgraphs.
 
 ## Modem subprocess boundary
 
