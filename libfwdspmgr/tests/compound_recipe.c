@@ -58,10 +58,11 @@ int main(void) {
    assert(!rr_pipeline_compound_gst_compile(cat,"absent",
       &rate,error,sizeof(error)));
 
-   /* An all-AUTO definition cannot launch a worker without receiving
-    * an explicit negotiated clock from the surrounding IC graph. */
+   /* An all-AUTO GStreamer definition cannot launch without an
+    * explicitly negotiated clock. Native LV2 pages are *never* passed
+    * to this GStreamer compiler, regardless of their clock. */
    assert(rr_compound_catalog_publish(cat,"unclocked",1,
-      chain(cat,RR_COMPOUND_PAGE_LV2,"lv2:calf-compressor",0),
+      chain(cat,RR_COMPOUND_PAGE_GSTREAMER,"lv2:calf-compressor",0),
       error,sizeof(error)));
    assert(!rr_pipeline_compound_gst_compile(cat,"unclocked",
       &rate,error,sizeof(error)));
