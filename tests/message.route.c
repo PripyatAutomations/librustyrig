@@ -3,6 +3,20 @@
 #include <assert.h>
 #include <glib.h>
 #include <string.h>
+typedef struct {
+   const char *destination;
+   guint32 socket;
+   unsigned received;
+} rpc_delivery_check_t;
+static gboolean rpc_delivery_check(const char *dst,guint32 socket,
+   guint32 signal,const void *message,gsize length,void *context) {
+   rpc_delivery_check_t *check=context;
+   assert(check && dst && !strcmp(dst,check->destination));
+   assert(socket==check->socket && signal==RR_AG_SIGNAL_MESSAGE);
+   assert(message && length==4u && !memcmp(message,"ping",4u));
+   check->received++;
+   return TRUE;
+}
 int main(void) {
    rr_audio_route_document_t *d=g_new0(rr_audio_route_document_t,1);
    rr_audio_route_document_t *restored=g_new0(rr_audio_route_document_t,1);
@@ -149,6 +163,16 @@ int main(void) {
    rr_audio_graph_t *rg=rr_audio_route_document_message_graph(rpcdoc);
    assert(rg && rr_audio_graph_snapshot(rg,snap) &&
       snap->typed_wire_count==2);
+   rpc_delivery_check_t req_check={.destination="rpc.service",
+      .socket=RR_MSG_PORT_REQUEST};
+   assert(rr_audio_graph_port_emit(rg,"mesh.rpc.in",RR_MSG_PORT_MESSAGE,
+      RR_AG_SIGNAL_MESSAGE,"ping",4,rpc_delivery_check,&req_check)==1);
+   assert(req_check.received==1);
+   rpc_delivery_check_t rep_check={.destination="mesh.rpc.out",
+      .socket=RR_MSG_PORT_MESSAGE};
+   assert(rr_audio_graph_port_emit(rg,"rpc.service",RR_MSG_PORT_REPLY,
+      RR_AG_SIGNAL_MESSAGE,"ping",4,rpc_delivery_check,&rep_check)==1);
+   assert(rep_check.received==1);
    rr_audio_graph_free(rg);
    g_free(rpcdoc);
 
