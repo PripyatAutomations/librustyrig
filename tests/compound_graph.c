@@ -1028,6 +1028,59 @@ int main(void) {
    rr_compound_graph_free(auxroot);
    rr_compound_catalog_free(auxcat);
 
+   /* All supported signal classes are legal INSIDE a specialized LV2
+    * page; this graph contract does not imply every native plugin executes
+    * every class. The parent is allowed ONLY the exposed IC pins. */
+   rr_compound_catalog_t *typedcat=rr_compound_catalog_new();
+   rr_compound_graph_t *typedinside=rr_compound_graph_new();
+   rr_compound_graph_t *typedparent=rr_compound_graph_new();
+   assert(typedcat && typedinside && typedparent);
+   assert(rr_compound_graph_set_page_type(typedinside,RR_COMPOUND_PAGE_LV2));
+   assert(rr_compound_graph_add_native(typedinside,"origin",
+      "lv2:urn:example:source","lv2"));
+   assert(rr_compound_graph_add_native(typedinside,"receiver",
+      "lv2:urn:example:destination","lv2"));
+   const uint32_t signal_types[]={1,2,3,4,5,6,7,8,9,0x1001u};
+   for(size_t t=0;t<G_N_ELEMENTS(signal_types);t++) {
+      char pin[32],exported[32];
+      g_snprintf(pin,sizeof(pin),"signal_%u",signal_types[t]);
+      g_snprintf(exported,sizeof(exported),"PUBLIC_%u",signal_types[t]);
+      const uint32_t clock=(signal_types[t]==3 ||
+          signal_types[t]==7 || signal_types[t]==8)?48000:0;
+      assert(rr_compound_graph_add_port(typedinside,"origin",pin,
+                                       signal_types[t],clock,true,false));
+      assert(rr_compound_graph_add_port(typedinside,"receiver",pin,
+                                       signal_types[t],clock,false,false));
+      assert(rr_compound_graph_connect(typedinside,typedcat,
+         "origin",pin,"receiver",pin));
+      assert(rr_compound_graph_expose(typedinside,typedcat,exported,
+                                      true,"origin",pin));
+   }
+   assert(rr_compound_catalog_publish(typedcat,"user.all.wires",1,
+      typedinside,error,sizeof(error)));
+   assert(rr_compound_graph_add_instance(typedparent,"ic_one",
+      "user.all.wires"));
+   assert(rr_compound_graph_add_instance(typedparent,"ic_two",
+      "user.all.wires"));
+   assert(rr_compound_graph_add_native(typedparent,"external",
+      "rr-core:source","rr-core"));
+   for(size_t t=0;t<G_N_ELEMENTS(signal_types);t++) {
+      char pin[32],exported[32];
+      g_snprintf(pin,sizeof(pin),"signal_%u",signal_types[t]);
+      g_snprintf(exported,sizeof(exported),"PUBLIC_%u",signal_types[t]);
+      const uint32_t clock=(signal_types[t]==3 ||
+          signal_types[t]==7 || signal_types[t]==8)?48000:0;
+      assert(rr_compound_graph_add_port(typedparent,"external",pin,
+                                       signal_types[t],clock,false,true));
+      assert(rr_compound_graph_connect(typedparent,typedcat,
+         "ic_one",exported,"external",pin));
+      assert(!rr_compound_graph_connect(typedparent,typedcat,
+         "origin",pin,"external",pin)); /* private node inaccessible */
+   }
+   assert(rr_compound_graph_wire_count(typedparent)==G_N_ELEMENTS(signal_types));
+   rr_compound_graph_free(typedparent);
+   rr_compound_catalog_free(typedcat);
+
    rr_compound_catalog_text_free(serialized);
    rr_compound_catalog_free(restored);
    rr_compound_catalog_free(cat);
