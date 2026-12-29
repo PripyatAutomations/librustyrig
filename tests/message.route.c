@@ -114,6 +114,45 @@ int main(void) {
    assert(rr_audio_route_message_peer_ready(duplex_restored,
       "12345678-1234-4234-9234-123456789abc","duplex",true));
    g_free(duplex_saved);g_free(duplex_restored);g_free(duplex);
+   /* Native RPC nodes are genuine MESSAGE graph endpoints, with no
+    * service dispatch, implicit grants or hidden network connection. */
+   rr_audio_route_document_t *rpcdoc=g_new0(rr_audio_route_document_t,1);
+   assert(rpcdoc);
+   rr_audio_route_document_init(rpcdoc);
+   rr_audio_route_addon_t client={0},service={0};
+   strcpy(client.id,"rpc.client");
+   strcpy(client.plugin_id,RR_AUDIO_ROUTE_RPC_CLIENT_PLUGIN);
+   strcpy(service.id,"rpc.service");
+   strcpy(service.plugin_id,RR_AUDIO_ROUTE_RPC_SERVICE_PLUGIN);
+   assert(rr_audio_route_rpc_pin(&client,"REQUEST OUT",true,NULL,NULL));
+   assert(rr_audio_route_rpc_pin(&client,"REPLY IN",false,NULL,NULL));
+   assert(!rr_audio_route_rpc_pin(&client,"REPLY OUT",true,NULL,NULL));
+   assert(rr_audio_route_rpc_pin(&service,"REQUEST IN",false,NULL,NULL));
+   assert(rr_audio_route_rpc_pin(&service,"REPLY OUT",true,NULL,NULL));
+   assert(!rr_audio_route_rpc_pin(&service,"REQUEST OUT",true,NULL,NULL));
+   assert(rr_audio_route_document_addon_put(rpcdoc,&client));
+   assert(rr_audio_route_document_addon_put(rpcdoc,&service));
+   rr_audio_route_ic_link_t request={
+      .source="rpc.client",.source_pin="REQUEST OUT",
+      .target="rpc.service",.target_pin="REQUEST IN"};
+   rr_audio_route_ic_link_t reply={
+      .source="rpc.service",.source_pin="REPLY OUT",
+      .target="rpc.client",.target_pin="REPLY IN"};
+   assert(rr_audio_route_document_ic_link_put(rpcdoc,&request,error,sizeof(error)));
+   assert(rr_audio_route_document_ic_link_put(rpcdoc,&reply,error,sizeof(error)));
+   rr_audio_graph_t *rpcgraph=rr_audio_route_document_message_graph(rpcdoc);
+   assert(rpcgraph && rr_audio_graph_snapshot(rpcgraph,snap));
+   assert(snap->node_count==2 && snap->typed_port_count==4 &&
+      snap->typed_wire_count==2);
+   rr_audio_graph_free(rpcgraph);
+   char *rpcwire=rr_audio_route_document_format(rpcdoc);
+   rr_audio_route_document_t *rpcread=g_new0(rr_audio_route_document_t,1);
+   assert(rpcwire && rpcread && rr_audio_route_document_parse(
+      rpcwire,rpcread,error,sizeof(error)));
+   assert(rpcread->addon_count==2 && rpcread->ic_link_count==2);
+   service.state[0]='x';
+   assert(!rr_audio_route_document_addon_put(rpcdoc,&service));
+   g_free(rpcread);g_free(rpcwire);g_free(rpcdoc);
    g_free(saved);g_free(snap);g_free(d);g_free(restored);
    return 0;
 }
