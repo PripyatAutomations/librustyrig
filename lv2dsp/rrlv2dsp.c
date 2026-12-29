@@ -98,9 +98,13 @@ static bool unpack_recipe(const char *s,unsigned *rate,
 }
 static void control_message(const struct fwdsp_control_msg *cmd,
                             const char *node,lv2d_port_t *ports,
-                            unsigned count,bool *running) {
+                            unsigned count,bool *running,bool *paused) {
    if(cmd->magic!=FWDSP_CTRL_MAGIC)return;
    if(cmd->type==FWDSP_CTRL_SHUTDOWN){*running=false;return;}
+   if(cmd->type==FWDSP_CTRL_PAUSE){*paused=true;return;}
+   if(cmd->type==FWDSP_CTRL_RESUME){*paused=false;return;}
+   /* This first version has no internal frame queue to flush. */
+   if(cmd->type==FWDSP_CTRL_FLUSH)return;
    if(cmd->type!=FWDSP_CTRL_SET_PROPERTY ||
       !memchr(cmd->record_user,0,sizeof(cmd->record_user)) ||
       !memchr(cmd->record_id,0,sizeof(cmd->record_id)) ||
@@ -220,7 +224,7 @@ int main(int argc,char **argv) {
    fprintf(stderr,"RRREADY1 PLAYING\n");
    fflush(stderr);
 
-   bool running=true;
+   bool running=true,paused=false;
    uint8_t pcm[LV2D_MAX_FRAME];
    uint8_t produced[LV2D_MAX_FRAME];
    while(running) {
@@ -236,7 +240,7 @@ int main(int argc,char **argv) {
          struct fwdsp_control_msg msg={0};
          int got=read_full(control_fd,&msg,sizeof(msg));
          if(got!=1)break;
-         control_message(&msg,node,ports,count,&running);
+         control_message(&msg,node,ports,count,&running,&paused);
       }
       if(!running)break;
       if(!(pending[0].revents&POLLIN)) {
@@ -252,6 +256,7 @@ int main(int argc,char **argv) {
          fprintf(stderr,"rrlv2dsp: invalid PCM frame\n");break;
       }
       if(read_full(STDIN_FILENO,pcm,bytes)!=1)break;
+      if(paused)continue; /* fail closed; no stale output during clock edit */
       const unsigned frames=bytes/2;
       for(unsigned pos=0;pos<frames;) {
          unsigned batch=frames-pos;
