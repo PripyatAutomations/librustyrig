@@ -22,7 +22,7 @@ enum fwdsp_io_type {
 
 enum fwdsp_pipeline_role { FWDSP_ROLE_NONE = 0, FWDSP_ROLE_CODEC, FWDSP_ROLE_PROCESSOR };
 
-enum fwdsp_processor_io { FWDSP_PROCESSOR_IO_BIDIRECTIONAL = 0, FWDSP_PROCESSOR_IO_CAPTURE, FWDSP_PROCESSOR_IO_PLAYBACK, FWDSP_PROCESSOR_IO_RESAMPLE, FWDSP_PROCESSOR_IO_NATIVE };
+enum fwdsp_processor_io { FWDSP_PROCESSOR_IO_BIDIRECTIONAL = 0, FWDSP_PROCESSOR_IO_CAPTURE, FWDSP_PROCESSOR_IO_PLAYBACK, FWDSP_PROCESSOR_IO_RESAMPLE, FWDSP_PROCESSOR_IO_NATIVE, FWDSP_PROCESSOR_IO_LV2 };
 
 typedef void (*fwdsp_processor_output_cb)(const char *name, const void *samples, size_t len, void *user_data);
 /* Encoded frames from client-local TX encoders. The shared manager knows no rrclient connection; its owner forwards frames using negotiated media. */
@@ -212,6 +212,11 @@ extern bool fwdsp_audio_native_processor_start(const char *name, const char *pip
  * PLAYING transition. Nonblocking; false before ready and after teardown.
  * Poll from the core/reactor context, not the real-time PCM callback. */
 extern bool fwdsp_audio_native_processor_ready(const char *name);
+/* Isolated native Lilv worker. Recipe is lv2v1|rate|node|escaped-URI.
+ * Same framed S16LE mono PCM, fd3 control, and ready/stop contracts.
+ * It does NOT launch GStreamer or grant any TX/graph authority. */
+extern bool fwdsp_lv2_processor_start(const char *name,const char *recipe,
+   fwdsp_processor_output_cb output_cb,void *user_data);
 extern bool fwdsp_audio_capture_start(const char *name, const char *pipeline, fwdsp_processor_output_cb output_cb, void *user_data);
 extern bool fwdsp_audio_playback_start(const char *name, const char *pipeline);
 /* The rate applies to the physical device boundary. Playback's framed processor-src PCM uses the same rate; capture's framed appsink remains legacy 16 kHz mono
