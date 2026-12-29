@@ -1663,6 +1663,46 @@ bool fwdsp_processor_set_property(const char *name, const char *element, const c
 #endif
 }
 
+/* Typed native LV2 control events travel over the existing control fd;
+ * they are not PCM frames and never imply a graph connection or TX grant. */
+static bool lv2_control_send(const char *processor,
+                             struct fwdsp_control_msg *msg) {
+   if(!processor || !*processor || !msg)return false;
+   struct fwdsp_subproc *sp=fwdsp_find_processor(processor,"proc");
+   if(!sp || sp->role!=FWDSP_ROLE_PROCESSOR ||
+      sp->processor_io!=FWDSP_PROCESSOR_IO_LV2 ||
+      sp->process.pid<=0 || sp->fw_control<0 || sp->destroying ||
+      !g_atomic_int_get(&sp->native_ready))return false;
+#ifndef _WIN32
+   return send(sp->fw_control,msg,sizeof(*msg),
+               MSG_NOSIGNAL|MSG_DONTWAIT)==(ssize_t)sizeof(*msg);
+#else
+   return write(sp->fw_control,msg,sizeof(*msg))==(ssize_t)sizeof(*msg);
+#endif
+}
+bool fwdsp_lv2_processor_cv(const char *processor,const char *element,
+                           const char *port,double value) {
+   if(!element || !*element || strlen(element)>=FWDSP_RECORD_USER_LEN ||
+      !port || !*port || strlen(port)>=FWDSP_RECORD_ID_LEN ||
+      !isfinite(value))return false;
+   struct fwdsp_control_msg msg={.magic=FWDSP_CTRL_MAGIC,
+                                 .type=FWDSP_CTRL_LV2_CV};
+   g_strlcpy(msg.record_user,element,sizeof(msg.record_user));
+   g_strlcpy(msg.record_id,port,sizeof(msg.record_id));
+   memcpy(msg.record_file,&value,sizeof(value));
+   return lv2_control_send(processor,&msg);
+}
+bool fwdsp_lv2_processor_midi(const char *processor,const char *element,
+                             const uint8_t *bytes,size_t count) {
+   if(!element || !*element || strlen(element)>=FWDSP_RECORD_USER_LEN ||
+      !bytes || !count || count>3 || bytes[0]<0x80)return false;
+   struct fwdsp_control_msg msg={.magic=FWDSP_CTRL_MAGIC,
+                                 .type=FWDSP_CTRL_LV2_MIDI,
+                                 .value=(uint8_t)count};
+   g_strlcpy(msg.record_user,element,sizeof(msg.record_user));
+   memcpy(msg.record_file,bytes,count);
+   return lv2_control_send(processor,&msg);
+}
 bool fwdsp_processor_set_property_string(const char *name, const char *element, const char *property, const char *value) {
    if (!name || !*name || !element || !*element || !property || !*property || !value || strlen(element) >= FWDSP_RECORD_USER_LEN ||
        strlen(property) >= FWDSP_RECORD_ID_LEN || strlen(value) >= FWDSP_RECORD_FILE_LEN) {
