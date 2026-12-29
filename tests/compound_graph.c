@@ -290,6 +290,19 @@ int main(void) {
       cat,single,error,sizeof(error));
    assert(one_plan && rr_compound_plan_node_count(one_plan)==3 &&
       rr_compound_plan_wire_count(one_plan)==2);
+   assert(rr_compound_plan_port_count(one_plan)==4);
+   bool found_filter_in=false,found_filter_out=false;
+   for(size_t i=0;i<rr_compound_plan_port_count(one_plan);i++) {
+      const rr_compound_plan_port_t *port=rr_compound_plan_port(one_plan,i);
+      assert(port && port->rate_hz==16000 && port->signal_type==AUDIO);
+      if(!strcmp(port->path,"filter.ic/filter") &&
+         !strcmp(port->pin,"in") && !port->output)
+         found_filter_in=true;
+      if(!strcmp(port->path,"filter.ic/filter") &&
+         !strcmp(port->pin,"out") && port->output)
+         found_filter_out=true;
+   }
+   assert(found_filter_in && found_filter_out);
    rr_compound_plan_free(one_plan);
    rr_compound_graph_free(single);
 
@@ -305,8 +318,14 @@ int main(void) {
           rr_compound_plan_node_count(snapshot_copy));
    assert(rr_compound_plan_wire_count(snapshot_root)==
           rr_compound_plan_wire_count(snapshot_copy));
+   assert(rr_compound_plan_port_count(snapshot_copy)==
+          rr_compound_plan_port_count(snapshot_root));
+   const rr_compound_plan_port_t *clone_port=
+      rr_compound_plan_port(snapshot_copy,0);
+   assert(clone_port && clone_port->signal_type==IQ);
    rr_compound_plan_free(snapshot_root);
    assert(rr_compound_plan_node_count(snapshot_copy)>0);
+   assert(rr_compound_plan_port(snapshot_copy,0)==clone_port);
    rr_compound_plan_free(snapshot_copy);
    assert(!rr_compound_plan_clone(NULL));
 
