@@ -90,6 +90,17 @@ int main(void) {
    rr_compound_graph_t *two_hosts=rr_compound_graph_new();
    assert(two_hosts && rr_compound_graph_add_instance(two_hosts,"instance0","user.fx.gain"));
    assert(rr_compound_graph_add_instance(two_hosts,"instance1","user.fx.gain"));
+   assert(rr_compound_graph_set_instance_label(two_hosts,"instance0","RX Filter A"));
+   assert(rr_compound_graph_set_instance_label(two_hosts,"instance1","RX Filter B"));
+   rr_compound_node_view_t face0={0},face1={0};
+   assert(rr_compound_graph_node_at(two_hosts,0,&face0));
+   assert(rr_compound_graph_node_at(two_hosts,1,&face1));
+   assert(!strcmp(face0.label,"RX Filter A") &&
+          !strcmp(face1.label,"RX Filter B"));
+   assert(rr_compound_graph_set_instance_label(two_hosts,"instance0","Front End"));
+   assert(!strcmp(face1.label,"RX Filter B"));
+   assert(!rr_compound_graph_set_instance_label(two_hosts,"missing","Bad"));
+   assert(!rr_compound_graph_set_instance_label(two_hosts,"instance0","Bad\nLabel"));
    rr_compound_plan_t *hosts=rr_compound_plan_build(cat,two_hosts,error,sizeof(error));
    assert(hosts && rr_compound_plan_node_count(hosts)==2);
    const rr_compound_plan_node_t *host0=rr_compound_plan_node(hosts,0);
@@ -242,6 +253,14 @@ int main(void) {
    assert(rr_compound_catalog_publish(cat,"user.rx.ssb.copy",1,independent,error,sizeof(error)));
    assert(rr_compound_catalog_revision(cat,"user.rx.ssb")==1);
 
+   /* Routing IC instances also preserve independent face labels in catalog. */
+   rr_compound_graph_t *labelled=rr_compound_graph_new();
+   assert(labelled && rr_compound_graph_add_instance(labelled,"a","user.rx.ssb"));
+   assert(rr_compound_graph_add_instance(labelled,"b","user.rx.ssb"));
+   assert(rr_compound_graph_set_instance_label(labelled,"a","First receiver"));
+   assert(rr_compound_graph_set_instance_label(labelled,"b","Second receiver"));
+   assert(rr_compound_catalog_publish(cat,"user.rx.placements",1,labelled,
+                                      error,sizeof(error)));
    /* New definition revisions update every instance, preserving references. */
    rr_compound_graph_t *duplicate_revision=receiver(cat);
    assert(!rr_compound_catalog_publish(cat,"user.rx.ssb",1,duplicate_revision,error,sizeof(error)));
@@ -407,6 +426,13 @@ int main(void) {
    assert(saved_gst && rr_compound_graph_import_source(saved_gst) &&
       !strcmp(rr_compound_graph_import_source(saved_gst),
               "appsrc name=rx-src ! volume ! appsink name=hub-sink"));
+   const rr_compound_graph_t *faces=rr_compound_catalog_graph(restored,
+      "user.rx.placements");
+   rr_compound_node_view_t a_face={0},b_face={0};
+   assert(faces && rr_compound_graph_node_at(faces,0,&a_face) &&
+          rr_compound_graph_node_at(faces,1,&b_face));
+   assert(!strcmp(a_face.label,"First receiver") &&
+          !strcmp(b_face.label,"Second receiver"));
    if (!restored) fprintf(stderr,"catalog parse failed: %s\n",error);
    assert(restored);
    assert(rr_compound_catalog_definition_count(restored)==rr_compound_catalog_definition_count(cat));
