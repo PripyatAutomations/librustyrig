@@ -21,6 +21,10 @@ int main(void) {
    assert(rr_message_graph_add_block(g,"mesh.rpc.service",RR_MSG_RPC_SERVICE));
    assert(!rr_message_graph_add_block(g,"mesh.rpc.client",RR_MSG_RPC_CLIENT));
    assert(!rr_message_graph_add_block(g,"invalid name",RR_MSG_NODE_TX));
+   assert(!rr_message_graph_add_block(g,"invalid.kind",
+      (rr_message_block_kind_t)-1));
+   assert(!rr_message_graph_add_block(g,"future.kind",
+      (rr_message_block_kind_t)99));
    guint64 cable=0;
    assert(rr_audio_graph_port_connect(g,"mesh.node.rx",1,"mesh.remote.out",1,&cable));
    assert(rr_audio_graph_port_emit(g,"mesh.node.rx",1,RR_AG_SIGNAL_MESSAGE,
