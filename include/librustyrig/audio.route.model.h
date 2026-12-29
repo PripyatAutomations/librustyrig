@@ -481,6 +481,11 @@ bool rr_audio_route_compound_page(rr_audio_route_document_t *doc,
    const char *const *block_ids, size_t block_count,
    double x, double y, unsigned *child_page, unsigned *trunk_index,
    char *error, size_t error_capacity);
+/* Safely unwrap an unused server IC interface. The inside page remains a
+ * normal page with its blocks; external connections or live references must
+ * be resolved explicitly first. This operation never silently deletes ICs. */
+bool rr_audio_route_compound_unwrap_page(rr_audio_route_document_t *doc,
+   unsigned inside_page, char *error, size_t error_capacity);
 bool rr_audio_route_compound_shape_set(rr_audio_route_document_t *doc,
    unsigned trunk_index, unsigned shape);
 bool rr_audio_route_compound_control_put(rr_audio_route_document_t *doc,
