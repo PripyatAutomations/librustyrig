@@ -18,7 +18,9 @@ static gboolean delivered(const char *id,guint32 socket,guint32 signal,
    received++;return TRUE;
 }
 int main(void) {
-   rr_message_trunk_t out={0},in={0};
+   rr_message_trunk_t out={0},in={0},unconfigured={0};
+   rr_message_trunk_set_active(&unconfigured,true);
+   assert(!unconfigured.active);
    const char *uuid="12345678-1234-4234-9234-123456789abc";
    assert(rr_message_trunk_configure(&out,"trunk.out",uuid,"repeater"));
    assert(rr_message_trunk_configure(&in,"trunk.in",uuid,"repeater"));
@@ -29,6 +31,11 @@ int main(void) {
    rr_message_trunk_set_active(&in,true);
    assert(rr_message_trunk_forward(&out,"trunk.out",1,RR_AG_SIGNAL_MESSAGE,
       "COS",3,enqueue,NULL) && sent==1);
+   rr_message_trunk_set_active(&out,false);
+   assert(!rr_message_trunk_forward(&out,"trunk.out",1,RR_AG_SIGNAL_MESSAGE,
+      "COS",3,enqueue,NULL) && sent==1);
+   rr_message_trunk_set_active(&out,true);
+   assert(out.active);
    assert(!rr_message_trunk_forward(&out,"wrong",1,RR_AG_SIGNAL_MESSAGE,
       "COS",3,enqueue,NULL));
    rr_audio_graph_t *g=rr_audio_graph_new();
@@ -48,6 +55,14 @@ int main(void) {
    rr_message_trunk_set_active(&in,false);
    assert(!rr_message_trunk_ingest(&in,uuid,"user.trunk.repeater",
       "COS",3,g,delivered,NULL));
+   /* The graph cable is still present while the transport is inactive. */
+   rr_audio_graph_snapshot_t *snap=g_new0(rr_audio_graph_snapshot_t,1);
+   assert(snap && rr_audio_graph_snapshot(g,snap));
+   assert(snap->typed_wire_count==1);
+   g_free(snap);
+   rr_message_trunk_set_active(&in,true);
+   assert(rr_message_trunk_ingest(&in,uuid,"user.trunk.repeater",
+      "COS",3,g,delivered,NULL)==1 && received==2);
    rr_audio_graph_free(g);
    return 0;
 }
