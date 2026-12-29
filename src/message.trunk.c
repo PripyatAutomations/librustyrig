@@ -28,7 +28,13 @@ bool rr_message_trunk_configure(rr_message_trunk_t *t,
    return true;
 }
 void rr_message_trunk_set_active(rr_message_trunk_t *t,bool active) {
-   if(t)t->active=active;
+   if(!t)return;
+   /* Authorization can enable only an already validated peer binding.
+    * Unconfigured zero-state trunks must never appear transport-ready. */
+   t->active=active && t->local_block[0] && t->endpoint[0] &&
+             g_uuid_string_is_valid(t->remote_node) &&
+             g_str_has_prefix(t->topic,"user.trunk.") &&
+             !strcmp(t->topic+strlen("user.trunk."),t->endpoint);
 }
 static bool payload_valid(const void *p,gsize n) {
    return p && n && n<=RR_AG_MESSAGE_MAX_BYTES &&
