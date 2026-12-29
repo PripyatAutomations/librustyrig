@@ -602,6 +602,9 @@ int main(void) {
    p=rr_compound_subprocess_plan_build(cat,"user.lv2.uri",error,sizeof(error));
    assert(p);
    assert(!rr_gst_pipeline_generate(p,error,sizeof(error)));
+   char unsupported_name[16]={0};
+   assert(!rr_gst_pipeline_element_name(p,"effect",
+      unsupported_name,sizeof(unsupported_name)));
    rr_compound_plan_free(p);
    /* The exact same public IC interface is permitted for both alternative
     * providers, but never leaks native children into a Routing page. */
