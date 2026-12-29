@@ -55,6 +55,8 @@ struct fwdsp_io_conn;
 #define FWDSP_CTRL_SET_QUALITY 9          // normalized encoder quality hint, 25..100
 #define FWDSP_CTRL_SET_PROPERTY 10        /* processor element control, finite numeric value */
 #define FWDSP_CTRL_SET_PROPERTY_STRING 11 /* bounded string GObject property */
+#define FWDSP_CTRL_LV2_CV 12             /* native LV2 CVPort constant value */
+#define FWDSP_CTRL_LV2_MIDI 13           /* native LV2 short MIDI event (1-3 bytes) */
 #define FWDSP_CTRL_STOP_RECORD 8          // Stop recording the raw audio
 #define FWDSP_RECORD_USER_LEN 64
 #define FWDSP_RECORD_ID_LEN 64
@@ -217,6 +219,13 @@ extern bool fwdsp_audio_native_processor_ready(const char *name);
  * It does NOT launch GStreamer or grant any TX/graph authority. */
 extern bool fwdsp_lv2_processor_start(const char *name,const char *recipe,
    fwdsp_processor_output_cb output_cb,void *user_data);
+/* Reactor-thread only. Native LV2 process controls; targeted by exact
+ * internal effect ID and LV2 port symbol, not graph display labels.
+ * MIDI status/data are raw MIDI 1.0 short messages (no SysEx). */
+bool fwdsp_lv2_processor_cv(const char *processor,const char *element,
+                           const char *port,double value);
+bool fwdsp_lv2_processor_midi(const char *processor,const char *element,
+                             const uint8_t *bytes,size_t count);
 extern bool fwdsp_audio_capture_start(const char *name, const char *pipeline, fwdsp_processor_output_cb output_cb, void *user_data);
 extern bool fwdsp_audio_playback_start(const char *name, const char *pipeline);
 /* The rate applies to the physical device boundary. Playback's framed processor-src PCM uses the same rate; capture's framed appsink remains legacy 16 kHz mono
