@@ -74,8 +74,10 @@ static inline bool rr_compound_fwdsp_write(const rr_compound_fwdsp_instance_t *i
           fwdsp_processor_write(instance->processor,pcm,bytes);
 }
 
-/* Public IC property -> instance-qualified native path -> Gst element alias.
- * Only aliases published by the definition can reach fwdsp's typed setter. */
+/* Public IC property -> named instance-private Gst element.
+ * The conservative worker recipe emits stable native instance IDs as names,
+ * whereas rr_gst_pipeline_generate uses rrnN. Do not mix their namespaces.
+ * Only published aliases can reach fwdsp's typed property setter. */
 static inline bool rr_compound_fwdsp_set_property(
    const rr_compound_fwdsp_instance_t *instance,
    const rr_compound_catalog_t *catalog,const char *public_property,
@@ -85,23 +87,23 @@ static inline bool rr_compound_fwdsp_set_property(
    const rr_compound_graph_t *definition=rr_compound_catalog_graph(
       catalog,instance->definition);
    if (!definition) return false;
-   rr_compound_plan_t *plan=rr_compound_subprocess_plan_build(
-      catalog,instance->definition,NULL,0);
-   if (!plan) return false;
-   bool found=false;
    for (size_t i=0;i<rr_compound_graph_property_count(definition);i++) {
       rr_compound_property_view_t property={0};
       if (!rr_compound_graph_property_at(definition,i,&property) ||
           strcmp(property.external_id,public_property)) continue;
-      char element[64]={0};
-      if (rr_gst_pipeline_element_name(plan,property.node_id,
-                                       element,sizeof(element)))
-         found=fwdsp_processor_set_property(instance->processor,element,
-                                            property.property_id,value);
-      break;
+      for(size_t j=0;j<rr_compound_graph_node_count(definition);j++) {
+         rr_compound_node_view_t node={0};
+         if (rr_compound_graph_node_at(definition,j,&node) &&
+             !node.compound &&
+             !strcmp(node.instance_id,property.node_id) &&
+             node.provider &&
+             (!strcmp(node.provider,"gst") || !strcmp(node.provider,"lv2")))
+            return fwdsp_processor_set_property(instance->processor,
+                       property.node_id,property.property_id,value);
+      }
+      return false;
    }
-   rr_compound_plan_free(plan);
-   return found;
+   return false;
 }
 
 /* Teardown only this placement. The reusable definition is unaffected. */
