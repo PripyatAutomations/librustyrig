@@ -28,8 +28,16 @@ bool rr_audio_route_message_trunk_config(const rr_audio_route_addon_t *node,
    if(!sep || (size_t)(sep-node->state)!=36u)return false;
    const char *audio=strchr(sep+1,'|');
    const bool paired=!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN);
-   if((audio && !paired) || (audio && strchr(audio+1,'|')))
-      return false;
+   const char *extra=audio?audio+1:NULL;
+   bool secure=false;
+   if(extra && !strcmp(extra,"secure"))secure=true;
+   else if(extra && paired && !strncmp(extra,"audio=",6)) {
+      const char *end=strchr(extra,'|');
+      if(end && strcmp(end+1,"secure"))return false;
+      secure=end!=NULL;
+   } else if(extra)return false;
+   /* Only one terminal secure marker is permitted; never silently
+    * interpret unrecognized trunk state as a working encrypted link. */
    char peer[37],endpoint[65];
    const size_t endpoint_length=audio?(size_t)(audio-sep-1):
                                     strlen(sep+1);
@@ -47,6 +55,7 @@ bool rr_audio_route_message_trunk_config(const rr_audio_route_addon_t *node,
          return false;
    }
    binding.paired=paired;
+   binding.secure=secure;
    if(out)*out=binding;
    if(output)*output=source;
    return true;
