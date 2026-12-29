@@ -111,10 +111,16 @@ static bool port_meta(const rr_compound_catalog_t *catalog, const rr_compound_gr
    if (n->compound) {
       const definition_t *d=def_find(catalog,n->definition);
       if (!d) return false;
-      for (size_t i=0;i<d->graph->bindings;i++) {
-         const binding_t *b=&d->graph->binding[i];
-         if (!strcmp(b->external,port) && b->output==output) {
-            *type=b->type; *rate=b->rate; *mix=b->mix;
+      /* Shared public inputs can bind to multiple internal pins.
+       * Resolve their effective contract, not the first binding's
+       * potentially unconstrained rate or mix capability. */
+      for (size_t i=0;i<rr_compound_graph_interface_count(d->graph);i++) {
+         rr_compound_interface_view_t iface;
+         if (rr_compound_graph_interface_at(d->graph,i,&iface) &&
+             iface.output==output && !strcmp(iface.id,port)) {
+            *type=iface.signal_type;
+            *rate=iface.rate_hz;
+            *mix=iface.allow_mix;
             return true;
          }
       }
@@ -220,11 +226,17 @@ bool rr_compound_graph_interface_at(const rr_compound_graph_t *g, size_t index,
       if (index--) continue;
       const binding_t *b=&g->binding[i];
       bool mix=b->mix;
-      for (size_t k=i+1;k<g->bindings;k++)
-         if (!strcmp(b->external,g->binding[k].external) && !g->binding[k].mix)
-            mix=false;
+      uint32_t rate=b->rate;
+      for (size_t k=i+1;k<g->bindings;k++) {
+         const binding_t *other=&g->binding[k];
+         if (strcmp(b->external,other->external)) continue;
+         if (!other->mix) mix=false;
+         /* Zero means unconstrained; a concrete internal rate must
+          * still be visible regardless of insertion order. */
+         if (!rate) rate=other->rate;
+      }
       *v=(rr_compound_interface_view_t){.id=b->external,.signal_type=b->type,
-         .rate_hz=b->rate,.output=b->output,.allow_mix=mix};
+         .rate_hz=rate,.output=b->output,.allow_mix=mix};
       return true;
    }
    return false;
