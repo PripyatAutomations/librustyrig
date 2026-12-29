@@ -64,5 +64,26 @@ int main(void) {
    assert(rr_message_trunk_ingest(&in,uuid,"user.trunk.repeater",
       "COS",3,g,delivered,NULL)==1 && received==2);
    rr_audio_graph_free(g);
+   /* A paired Remote Trunk has separate MESSAGE IN/OUT sockets and
+    * does not dispatch its own inbound message back onto the network. */
+   rr_message_trunk_t pair={0};
+   assert(rr_message_trunk_configure(&pair,"trunk.pair",uuid,"repeater"));
+   pair.paired=true;
+   rr_message_trunk_set_active(&pair,true);
+   rr_audio_graph_t *duplex=rr_audio_graph_new();
+   assert(duplex);
+   assert(rr_message_graph_add_block(duplex,"trunk.pair",RR_MSG_REMOTE_TRUNK_PAIR));
+   assert(rr_audio_graph_add_node(duplex,"cos.consumer",RR_AG_SINK));
+   assert(rr_audio_graph_port_register(duplex,"cos.consumer",1,
+      RR_AG_SIGNAL_MESSAGE,FALSE,0,FALSE));
+   assert(rr_audio_graph_port_connect(duplex,"trunk.pair",
+      RR_MSG_PORT_PAIR_OUT,"cos.consumer",1,NULL));
+   assert(rr_message_trunk_forward(&pair,"trunk.pair",RR_MSG_PORT_MESSAGE,
+      RR_AG_SIGNAL_MESSAGE,"COS",3,enqueue,NULL) && sent==2);
+   assert(!rr_message_trunk_forward(&pair,"trunk.pair",RR_MSG_PORT_PAIR_OUT,
+      RR_AG_SIGNAL_MESSAGE,"COS",3,enqueue,NULL));
+   assert(rr_message_trunk_ingest(&pair,uuid,"user.trunk.repeater",
+      "COS",3,duplex,delivered,NULL)==1 && received==3);
+   rr_audio_graph_free(duplex);
    return 0;
 }
