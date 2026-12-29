@@ -1906,7 +1906,8 @@ bool rr_audio_route_compound_instance_set_label(rr_audio_route_document_t *doc,
    for(unsigned i=0;i<doc->addon_count;i++) {
       rr_audio_route_addon_t *addon=&doc->addons[i];
       if(strcmp(addon->id,instance) ||
-         !rr_audio_route_compound_instance_definition(addon)) continue;
+         strcmp(addon->plugin_id,RR_AUDIO_ROUTE_IC_PLUGIN) ||
+         !g_str_has_prefix(addon->state,"definition-id=")) continue;
       g_strlcpy(addon->label,label,sizeof(addon->label));
       return true;
    }
