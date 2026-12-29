@@ -685,6 +685,12 @@ bool rr_compound_catalog_publish(rr_compound_catalog_t *cat, const char *id,
    if (existing && old.graph!=g) rr_compound_graph_free(old.graph);
    return true;
 }
+bool rr_compound_catalog_definition_has_contents(
+   const rr_compound_catalog_t *cat,const char *id) {
+   const rr_compound_graph_t *g=rr_compound_catalog_graph(cat,id);
+   return g && (g->nodes || g->ports || g->wires ||
+      g->bindings || g->properties || g->import_source[0]);
+}
 bool rr_compound_catalog_remove(rr_compound_catalog_t *cat,const char *id) {
    if(!cat || !id) return false;
    size_t index=0;
@@ -712,6 +718,15 @@ char *rr_compound_catalog_unplace_and_remove(
    if(wires_removed) *wires_removed=0;
    if(!source || !definition || !rr_compound_catalog_graph(source,definition))
       return NULL;
+   /* A catalog definition may be the ONLY persisted copy of a typed or
+    * Routing schematic. The legacy page registry cannot represent its
+    * private nodes: unplace must never silently discard that content. */
+   if(rr_compound_catalog_definition_has_contents(source,definition)) {
+      if(error && capacity) snprintf(error,capacity,
+         "IC %s contains a private schematic; migrate its nodes and "
+         "interface before converting the page",definition);
+      return NULL;
+   }
    char *snapshot=rr_compound_catalog_format(source);
    rr_compound_catalog_t *draft=snapshot?
       rr_compound_catalog_parse(snapshot,error,capacity):NULL;
