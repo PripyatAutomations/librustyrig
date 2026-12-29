@@ -83,7 +83,7 @@ static rr_compound_graph_t *mixed(const rr_compound_catalog_t *cat) {
       assert(rr_compound_graph_add_port(g,id,"src",3,48000,true,false));
       assert(rr_compound_graph_add_port(g,id,"cv:gain",RR_SIGNAL_NUMBER,
                                        0,false,false));
-      if(i)assert(rr_compound_graph_add_port(g,id,"midi",RR_SIGNAL_MIDI,
+      if(i)assert(rr_compound_graph_add_port(g,id,"midi:input",RR_SIGNAL_MIDI,
                                              0,false,false));
    }
    assert(rr_compound_graph_add_port(g,"first","cv:envelope",
