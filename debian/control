@@ -2,7 +2,7 @@ Source: librustyrig
 Section: libs
 Priority: optional
 Maintainer: Pripyat Automations <dangerousdevices@istabpeople.com>
-Build-Depends: debhelper-compat (= 13), make, gcc, pkg-config, librustyrig-patchbay-dev (>= 0.1.2), librustyrig-patchbay-audio (>= 0.1.2), libglib2.0-dev, librustyscript-dev, librustyaxe-dev (>= 0.2.10), librrprotocol-dev (>= 0.2.6-1), libgstreamer1.0-dev, libgstreamer-plugins-base1.0-dev, liblilv-dev, lv2-dev, libasound2-dev [linux-any]
+Build-Depends: debhelper-compat (= 13), make, gcc, pkg-config, librustyrig-patchbay-dev (>= 0.1.2), librustyrig-patchbay-audio (>= 0.1.2), libglib2.0-dev, librustyscript-dev, librustyaxe-dev (>= 0.2.10), librrprotocol-dev (>= 0.2.6-1), libgstreamer1.0-dev, libgstreamer-plugins-base1.0-dev, liblilv-dev <!pkg.rustyrig.no-lv2>, lv2-dev <!pkg.rustyrig.no-lv2>, libasound2-dev [linux-any]
 Standards-Version: 4.7.2
 Homepage: https://github.com/PripyatAutomations/librustyrig
 
@@ -56,6 +56,15 @@ Depends: gstreamer1.0-tools, gstreamer1.0-plugins-base,
 Suggests: gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-pulseaudio, gstreamer1.0-alsa
 Conflicts: libfwdspmgr (<< 1.0.2-4~), libfwdspmgr-dev (<< 1.0.2-4~)
 Replaces: libfwdspmgr (<< 1.0.2-4~), libfwdspmgr-dev (<< 1.0.2-4~)
-Description: RustyRig shared audio processing worker
- Shared GStreamer FWDSP and separate native Lilv rrlv2dsp processes used
- by clients and servers. Managed by the common worker supervisor.
+Description: RustyRig shared GStreamer audio processing worker
+ Shared GStreamer FWDSP process used by clients and servers, supervised
+ by the common worker manager.
+
+Package: rustyrig-lv2dsp
+Architecture: any
+Build-Profiles: <!pkg.rustyrig.no-lv2>
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Enhances: rustyrig-client, rustyrig-server
+Description: RustyRig optional native LV2 audio and control worker
+ Isolated Lilv-based LV2 plugin host, supervised through the common
+ worker interface. Installs independently of GStreamer FWDSP.
