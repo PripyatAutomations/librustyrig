@@ -522,7 +522,7 @@ clean:
 world: all
 
 deb:
-	dpkg-buildpackage -us -uc -b -j$(or $(DEB_BUILD_JOBS),4)
+	dpkg-buildpackage $(if $(filter 1,$(RRPK_INCREMENTAL_PACKAGE)),-nc,) -us -uc -b -j$(or $(DEB_BUILD_JOBS),4)
 
 DSP_PKGS := glib-2.0 librustyaxe librrprotocol
 DSP_SOURCES := $(wildcard libfwdspmgr/*.c)
