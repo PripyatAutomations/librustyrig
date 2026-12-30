@@ -340,6 +340,33 @@ bool rr_audio_graph_port_register_accepted(rr_audio_graph_t *g,
    p->accepted_types=accepted_types;
    return true;
 }
+bool rr_audio_graph_port_register_contract(rr_audio_graph_t *g,
+   const char *node, guint32 socket_id,
+   const rr_signal_port_contract_t *contract,
+   guint32 rate_hz, gboolean allow_mix, const char *label) {
+   if (!g || !contract || !rr_signal_contract_types(contract) ||
+       !contract->port.id || !*contract->port.id ||
+       contract->port.pin.role > RR_SIGNAL_ROLE_COS)
+      return false;
+   const guint32 type=(guint32)contract->port.pin.type;
+   const guint32 mask=rr_signal_contract_types(contract);
+   const gboolean output=contract->port.direction==RR_SIGNAL_OUTPUT;
+   if (contract->port.direction!=RR_SIGNAL_OUTPUT &&
+       contract->port.direction!=RR_SIGNAL_INPUT)
+      return false;
+   gboolean ok=type==RR_SIGNAL_ANY ?
+      rr_audio_graph_port_register_accepted(g,node,socket_id,mask,
+                                            output,rate_hz,allow_mix,label) :
+      rr_audio_graph_port_register_named(g,node,socket_id,type,
+                                         output,rate_hz,allow_mix,label);
+   if (!ok) return false;
+   const gint index=lookup(g,node);
+   const gint slot=typed_port_lookup(g,(guint)index,socket_id);
+   if (slot < 0) return false;
+   g_array_index(g->typed_ports,rr_ag_view_port_t,(guint)slot).role=
+      (guint32)contract->port.pin.role;
+   return true;
+}
 bool rr_audio_graph_port_register(rr_audio_graph_t *g, const char *node,
                                   guint32 socket_id, guint32 signal_type,
                                   gboolean output, guint32 rate_hz,
@@ -410,12 +437,12 @@ bool rr_audio_graph_port_connect_typed(rr_audio_graph_t *g,
    } else {
       rr_signal_port_contract_t from={
          .port={.id=source,.pin={(rr_signal_type_t)src->signal_type,
-                                RR_SIGNAL_ROLE_GENERIC},
+                                (rr_signal_role_t)src->role},
                 .direction=RR_SIGNAL_OUTPUT},
          .accepted_types=src->accepted_types};
       rr_signal_port_contract_t to={
          .port={.id=destination,.pin={(rr_signal_type_t)dst->signal_type,
-                                     RR_SIGNAL_ROLE_GENERIC},
+                                     (rr_signal_role_t)dst->role},
                 .direction=RR_SIGNAL_INPUT},
          .accepted_types=dst->accepted_types};
       rr_signal_pin_t resolved={0};
@@ -1046,16 +1073,21 @@ bool rr_audio_graph_append_pcm_snapshot(rr_audio_graph_t *graph, const rr_audio_
       const rr_ag_view_port_t *p = &source->typed_ports[i];
       if (p->node >= source->node_count) {
          ok = false;
-      } else if (p->signal_type == RR_SIGNAL_ANY) {
-         ok = rr_audio_graph_port_register_accepted(draft, ids[p->node],
-              p->socket_id, p->accepted_types, p->output, p->rate_hz,
-              p->allow_mix, p->label);
+      } else if (p->signal_type == RR_AG_SIGNAL_MESSAGE) {
+         ok = !p->accepted_types && !p->role &&
+            rr_audio_graph_port_register_named(draft,ids[p->node],
+              p->socket_id,p->signal_type,p->output,p->rate_hz,
+              p->allow_mix,p->label);
       } else {
-         /* Fixed sockets must not disguise a wildcard mask. */
-         ok = !p->accepted_types &&
-            rr_audio_graph_port_register_named(draft, ids[p->node],
-              p->socket_id, p->signal_type, p->output,
-              p->rate_hz, p->allow_mix, p->label);
+         rr_signal_port_contract_t contract={
+            .port={.id=p->label[0]?p->label:"socket",
+               .pin={(rr_signal_type_t)p->signal_type,
+                     (rr_signal_role_t)p->role},
+               .direction=p->output?RR_SIGNAL_OUTPUT:RR_SIGNAL_INPUT},
+            .accepted_types=p->accepted_types
+         };
+         ok = rr_audio_graph_port_register_contract(draft,ids[p->node],
+              p->socket_id,&contract,p->rate_hz,p->allow_mix,p->label);
       }
    }
    for (unsigned i = 0; ok && i < source->typed_wire_count; i++) {
