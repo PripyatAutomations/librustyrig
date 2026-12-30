@@ -316,6 +316,30 @@ bool rr_audio_graph_port_register_named(rr_audio_graph_t *g, const char *node,
    g_array_append_val(g->typed_ports, port);
    return true;
 }
+/* Keep the existing register path untouched; only explicitly declared
+ * polymorphic ports take this opt-in route. Uses the same bounded graph
+ * inventory and immutable stable socket identity. */
+bool rr_audio_graph_port_register_accepted(rr_audio_graph_t *g,
+   const char *node, guint32 socket_id, guint32 accepted_types,
+   gboolean output, guint32 rate_hz, gboolean allow_mix, const char *label) {
+   /* The existing audio graph transports the concrete 1..REAL types.
+    * MIDI and MESSAGE require their separate provider transport contracts;
+    * never claim execution support merely because a UI can display them. */
+   const guint32 supported=(RR_SIGNAL_TYPE_BIT(RR_SIGNAL_REAL+1) - 2u);
+   if (!accepted_types || (accepted_types & ~supported) ||
+       (rate_hz && accepted_types != RR_SIGNAL_TYPE_BIT(RR_SIGNAL_PCM)))
+      return false;
+   if (!rr_audio_graph_port_register_named(g,node,socket_id,
+           RR_SIGNAL_PCM,output,rate_hz,allow_mix,label))
+      return false;
+   gint node_index=lookup(g,node);
+   gint port=typed_port_lookup(g,(guint)node_index,socket_id);
+   if (port < 0) return false;
+   rr_ag_view_port_t *p=&g_array_index(g->typed_ports,rr_ag_view_port_t,(guint)port);
+   p->signal_type=RR_SIGNAL_ANY;
+   p->accepted_types=accepted_types;
+   return true;
+}
 bool rr_audio_graph_port_register(rr_audio_graph_t *g, const char *node,
                                   guint32 socket_id, guint32 signal_type,
                                   gboolean output, guint32 rate_hz,
@@ -360,10 +384,10 @@ static guint64 typed_wire_namespace_id(const char *from, guint32 output,
    }
    return hash ? hash : 1;
 }
-bool rr_audio_graph_port_connect(rr_audio_graph_t *g,
+bool rr_audio_graph_port_connect_typed(rr_audio_graph_t *g,
                                  const char *source, guint32 source_socket,
                                  const char *destination, guint32 destination_socket,
-                                 guint64 *wire_id) {
+                                 guint32 requested_type, guint64 *wire_id) {
    gint a = lookup(g, source), b = lookup(g, destination);
    if (wire_id) *wire_id = 0;
    if (a < 0 || b < 0 || a == b || !g->next_typed_wire_id ||
@@ -375,8 +399,33 @@ bool rr_audio_graph_port_connect(rr_audio_graph_t *g,
    if (x < 0 || y < 0) return false;
    const rr_ag_view_port_t *src = &g_array_index(g->typed_ports, rr_ag_view_port_t, (guint)x);
    const rr_ag_view_port_t *dst = &g_array_index(g->typed_ports, rr_ag_view_port_t, (guint)y);
-   if (!src->output || dst->output || src->signal_type != dst->signal_type ||
-       (src->signal_type == RR_SIGNAL_PCM &&
+   guint32 resolved_type=0;
+   if (src->signal_type==RR_AG_SIGNAL_MESSAGE ||
+       dst->signal_type==RR_AG_SIGNAL_MESSAGE) {
+      if (src->signal_type!=RR_AG_SIGNAL_MESSAGE ||
+          dst->signal_type!=RR_AG_SIGNAL_MESSAGE ||
+          (requested_type && requested_type!=RR_AG_SIGNAL_MESSAGE))
+         return false;
+      resolved_type=RR_AG_SIGNAL_MESSAGE;
+   } else {
+      rr_signal_port_contract_t from={
+         .port={.id=source,.pin={(rr_signal_type_t)src->signal_type,
+                                RR_SIGNAL_ROLE_GENERIC},
+                .direction=RR_SIGNAL_OUTPUT},
+         .accepted_types=src->accepted_types};
+      rr_signal_port_contract_t to={
+         .port={.id=destination,.pin={(rr_signal_type_t)dst->signal_type,
+                                     RR_SIGNAL_ROLE_GENERIC},
+                .direction=RR_SIGNAL_INPUT},
+         .accepted_types=dst->accepted_types};
+      rr_signal_pin_t resolved={0};
+      if (!rr_signal_contract_resolve(&from,&to,
+             (rr_signal_type_t)requested_type,&resolved))
+         return false;
+      resolved_type=(guint32)resolved.type;
+   }
+   if (!src->output || dst->output ||
+       (resolved_type == RR_SIGNAL_PCM &&
         src->rate_hz && dst->rate_hz && src->rate_hz != dst->rate_hz))
       return false;
    for (guint i = 0; i < g->typed_wires->len; i++) {
@@ -391,7 +440,7 @@ bool rr_audio_graph_port_connect(rr_audio_graph_t *g,
     * recursively forwarded by this graph. Hosts must enforce message
     * TTL, deduplication and asynchronous scheduling at remote edges.
     * Preserve cycle prevention for audio, IQ and scalar signals. */
-   if (src->signal_type != RR_AG_SIGNAL_MESSAGE &&
+   if (resolved_type != RR_AG_SIGNAL_MESSAGE &&
        graph_reaches(g, (guint)b, (guint)a))
       return false;
    while (typed_wire_id_used(g, g->next_typed_wire_id) &&
@@ -402,11 +451,19 @@ bool rr_audio_graph_port_connect(rr_audio_graph_t *g,
    rr_ag_view_typed_wire_t edge = {
       .src = (guint)a, .dst = (guint)b,
       .source_socket = source_socket, .destination_socket = destination_socket,
-      .signal_type = src->signal_type, .wire_id = g->next_typed_wire_id++
+      .signal_type = resolved_type, .wire_id = g->next_typed_wire_id++
    };
    g_array_append_val(g->typed_wires, edge);
    if (wire_id) *wire_id = edge.wire_id;
    return true;
+}
+bool rr_audio_graph_port_connect(rr_audio_graph_t *g,
+                                 const char *source, guint32 source_socket,
+                                 const char *destination, guint32 destination_socket,
+                                 guint64 *wire_id) {
+   return rr_audio_graph_port_connect_typed(g,source,source_socket,
+                                           destination,destination_socket,
+                                           RR_SIGNAL_ANY,wire_id);
 }
 bool rr_audio_graph_port_disconnect(rr_audio_graph_t *g, guint64 wire_id) {
    if (!g || !wire_id) return false;
@@ -443,7 +500,10 @@ gsize rr_audio_graph_port_emit(const rr_audio_graph_t *g,
    if (p < 0) return 0;
    const rr_ag_view_port_t *port =
       &g_array_index(g->typed_ports, rr_ag_view_port_t, (guint)p);
-   if (!port->output || port->signal_type != signal_type)
+   if (!port->output ||
+       (port->signal_type == RR_SIGNAL_ANY ?
+        !(port->accepted_types & RR_SIGNAL_TYPE_BIT(signal_type)) :
+        port->signal_type != signal_type))
       return 0;
    guint depth=0;
    if(signal_type==RR_AG_SIGNAL_MESSAGE) {
