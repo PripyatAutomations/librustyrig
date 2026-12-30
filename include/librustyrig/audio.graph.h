@@ -4,6 +4,7 @@
 #ifndef LIBRUSTYRIG_AUDIO_GRAPH_H
 #define LIBRUSTYRIG_AUDIO_GRAPH_H
 #include <glib.h>
+#include <librustyscript/signal.gate.h>
 #include <stdbool.h>
 #include <stdint.h>
 typedef struct rr_audio_graph rr_audio_graph_t;
@@ -61,6 +62,12 @@ bool rr_audio_graph_port_register_named(rr_audio_graph_t *graph, const char *nod
 bool rr_audio_graph_port_register_accepted(rr_audio_graph_t *graph,
    const char *node, guint32 socket_id, guint32 accepted_types,
    gboolean output, guint32 rate_hz, gboolean allow_mix, const char *label);
+/* The registry/provider supplies this exact headless contract. It is
+ * copied into graph-owned socket metadata, never borrowed from a module. */
+bool rr_audio_graph_port_register_contract(rr_audio_graph_t *graph,
+   const char *node, guint32 socket_id,
+   const rr_signal_port_contract_t *contract,
+   guint32 rate_hz, gboolean allow_mix, const char *label);
 bool rr_audio_graph_port_connect_typed(rr_audio_graph_t *graph,
    const char *source, guint32 source_socket,
    const char *destination, guint32 destination_socket,
@@ -121,6 +128,7 @@ typedef struct {
    gboolean allow_mix;
    guint32 accepted_types; /* Bit N = RR_SIGNAL_* N, 0 for fixed ports.
                             * ANY ports require a nonzero declared mask. */
+   guint32 role; /* RR_SIGNAL_ROLE_*; hardware PTT still requires host auth. */
    char label[48]; /* Presentation only; never used for connection identity. */
 } rr_ag_view_port_t;
 typedef struct {
