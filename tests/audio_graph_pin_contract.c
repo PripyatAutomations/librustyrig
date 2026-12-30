@@ -24,6 +24,12 @@ int main(void) {
           .direction=RR_SIGNAL_OUTPUT},.accepted_types=accepts}
    };
    assert(rr_block_pin_descriptor_valid(&producer));
+   rr_block_pin_descriptor_t invalid=producer;
+   invalid.rate_hz=48000; /* A multi-type socket has no single PCM clock. */
+   assert(!rr_block_pin_descriptor_valid(&invalid));
+   invalid=producer;
+   invalid.contract.accepted_types=0;
+   assert(!rr_block_pin_descriptor_valid(&invalid));
    rr_audio_graph_t *g=rr_audio_graph_new();
    assert(g);
    assert(rr_audio_graph_add_node(g,"src",RR_AG_SOURCE));
@@ -92,6 +98,10 @@ int main(void) {
    assert(rr_audio_graph_port_register_contract(g,"cos",1,&cos,0,FALSE,NULL));
    assert(rr_audio_graph_port_register_contract(g,"ptt",1,&ptt,0,FALSE,NULL));
    assert(!rr_audio_graph_port_connect(g,"cos",1,"ptt",1,NULL));
+   rr_audio_graph_snapshot_t roles={0};
+   assert(rr_audio_graph_snapshot(g,&roles));
+   assert(roles.typed_ports[0].role==RR_SIGNAL_ROLE_COS);
+   assert(roles.typed_ports[1].role==RR_SIGNAL_ROLE_PTT);
    rr_audio_graph_free(g);
    return 0;
 }
