@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-only
 #include <librustyrig/audio.graph.h>
+#include <librustyrig/block.registry.h>
 #include <librustyscript/signal.gate.h>
 #include <string.h>
 #include <stdlib.h>
@@ -366,6 +367,39 @@ bool rr_audio_graph_port_register_contract(rr_audio_graph_t *g,
    g_array_index(g->typed_ports,rr_ag_view_port_t,(guint)slot).role=
       (guint32)contract->port.pin.role;
    return true;
+}
+/* One staged inventory transaction. We do not register half a module
+ * when a later pin collides, is malformed, or exceeds node capacity.
+ * Existing typed wires continue referring to the same socket IDs. */
+bool rr_audio_graph_port_register_batch(rr_audio_graph_t *g,
+    const char *node, const rr_block_pin_descriptor_t *pins, size_t count) {
+   if (!g || !node || !*node || !pins || !count ||
+       count > RR_AUDIO_GRAPH_MAX_TYPED_PORTS_PER_NODE ||
+       lookup(g,node)<0) return false;
+   rr_audio_graph_t draft=*g;
+   draft.typed_ports=g_array_sized_new(FALSE,FALSE,sizeof(rr_ag_view_port_t),
+                                     g->typed_ports->len+(guint)count);
+   if (!draft.typed_ports) return false;
+   if (g->typed_ports->len)
+      g_array_append_vals(draft.typed_ports,g->typed_ports->data,
+                          g->typed_ports->len);
+   bool ok=true;
+   for (size_t i=0;i<count;i++) {
+      const rr_block_pin_descriptor_t *p=&pins[i];
+      if (!rr_block_pin_descriptor_valid(p) ||
+          !rr_audio_graph_port_register_contract(&draft,node,p->socket_id,
+              &p->contract,p->rate_hz,p->allow_mix,p->label)) {
+         ok=false;
+         break;
+      }
+   }
+   if (ok) {
+      GArray *prior=g->typed_ports;
+      g->typed_ports=draft.typed_ports;
+      draft.typed_ports=prior;
+   }
+   g_array_unref(draft.typed_ports);
+   return ok;
 }
 bool rr_audio_graph_port_register(rr_audio_graph_t *g, const char *node,
                                   guint32 socket_id, guint32 signal_type,
