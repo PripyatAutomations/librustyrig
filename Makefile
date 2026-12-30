@@ -146,7 +146,7 @@ test-utility-migration: $(LIB) build/plugins/rrblock-utility-dsp-0.2.0.so
 		$(CURDIR)/build/test-utility-migration-probe.so
 
 # Linux packages must test all candidate provider stages before shipping.
-check test: test-utility-plugin test-utility-discovery test-utility-migration
+check test: test-utility-plugin test-utility-discovery test-utility-migration test-graph-pin-contract
 endif
 
 .PHONY: test-addon-loader
@@ -185,6 +185,14 @@ test-graph-downstream: $(LIB)
 		tests/audio_graph_downstream.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) \
 		$(GRAPH_LIBS) -o build/test-graph-downstream
 	./build/test-graph-downstream
+
+.PHONY: test-graph-pin-contract
+test-graph-pin-contract: $(LIB)
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu2x -Iinclude $(GRAPH_CFLAGS) \
+		tests/audio_graph_pin_contract.c -L. -Wl,-rpath,$(CURDIR) -l:$(LIB) \
+		$(GRAPH_LIBS) -o build/test-graph-pin-contract
+	./build/test-graph-pin-contract
 
 .PHONY: test-graph-rename
 test-graph-rename: $(LIB)
