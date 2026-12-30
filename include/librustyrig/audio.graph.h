@@ -4,6 +4,7 @@
 #ifndef LIBRUSTYRIG_AUDIO_GRAPH_H
 #define LIBRUSTYRIG_AUDIO_GRAPH_H
 #include <glib.h>
+#include <librustyscript/signal.gate.h>
 #include <stdbool.h>
 #include <stdint.h>
 typedef struct rr_audio_graph rr_audio_graph_t;
@@ -53,6 +54,32 @@ bool rr_audio_graph_port_register_named(rr_audio_graph_t *graph, const char *nod
                                         guint32 socket_id, guint32 signal_type,
                                         gboolean output, guint32 rate_hz,
                                         gboolean allow_mix, const char *label);
+/* Opt-in accepted-type contract for a module-declared polymorphic socket.
+ * signal_type=0 (ANY) requires a nonempty concrete accepted_types mask.
+ * Fixed registrations continue using the existing registration functions.
+ * The selected signal_type on a wire is always concrete. MESSAGE is a
+ * separate fixed event lane and is not a bit in this bounded mask. */
+bool rr_audio_graph_port_register_accepted(rr_audio_graph_t *graph,
+   const char *node, guint32 socket_id, guint32 accepted_types,
+   gboolean output, guint32 rate_hz, gboolean allow_mix, const char *label);
+/* The registry/provider supplies this exact headless contract. It is
+ * copied into graph-owned socket metadata, never borrowed from a module. */
+bool rr_audio_graph_port_register_contract(rr_audio_graph_t *graph,
+   const char *node, guint32 socket_id,
+   const rr_signal_port_contract_t *contract,
+   guint32 rate_hz, gboolean allow_mix, const char *label);
+/* Atomically register a module's complete, stable socket inventory.
+ * All descriptors must validate and all socket IDs must be unique.
+ * On failure the graph is untouched, including existing saved wires.
+ * A host must pin the provider generation while enumerating descriptors;
+ * graph registration copies IDs, labels and type contracts. */
+typedef struct rr_block_pin_descriptor rr_block_pin_descriptor_t;
+bool rr_audio_graph_port_register_batch(rr_audio_graph_t *graph,
+   const char *node, const rr_block_pin_descriptor_t *pins, size_t count);
+bool rr_audio_graph_port_connect_typed(rr_audio_graph_t *graph,
+   const char *source, guint32 source_socket,
+   const char *destination, guint32 destination_socket,
+   guint32 requested_type, guint64 *wire_id);
 bool rr_audio_graph_port_set_label(rr_audio_graph_t *graph, const char *node,
                                    guint32 socket_id, const char *label);
 bool rr_audio_graph_port_connect(rr_audio_graph_t *graph,
@@ -107,6 +134,9 @@ typedef struct {
    guint32 node, socket_id, signal_type, rate_hz;
    gboolean output;
    gboolean allow_mix;
+   guint32 accepted_types; /* Bit N = RR_SIGNAL_* N, 0 for fixed ports.
+                            * ANY ports require a nonzero declared mask. */
+   guint32 role; /* RR_SIGNAL_ROLE_*; hardware PTT still requires host auth. */
    char label[48]; /* Presentation only; never used for connection identity. */
 } rr_ag_view_port_t;
 typedef struct {

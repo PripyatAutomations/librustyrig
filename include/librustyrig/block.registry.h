@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <time.h>
 #include <librustyaxe/dict.h>
+#include <librustyscript/signal.gate.h>
 
 typedef enum {
    RR_BLOCK_AUDIO_DEVICE,
@@ -55,6 +56,36 @@ typedef struct {
    rr_block_category_t category;
    const char *description;
 } rr_block_descriptor_t;
+
+/* Headless module socket inventory, analogous to the property provider.
+ * The authoritative module owns its accepted signal set, semantic role,
+ * direction and stable ID. Host adapters may register the returned contract
+ * with rr_audio_graph_port_register_contract; GTK and TUI only inspect it.
+ * Contracts and IDs are borrowed for the duration of each callback. */
+typedef struct rr_block_pin_descriptor {
+   uint32_t socket_id; /* Stable within one module instance. */
+   rr_signal_port_contract_t contract;
+   const char *label;  /* Presentation only; not a routing key. */
+   uint32_t rate_hz;   /* Nonzero only for a single PCM contract. */
+   bool allow_mix;
+} rr_block_pin_descriptor_t;
+typedef bool (*rr_block_pin_visit_fn)(const rr_block_pin_descriptor_t *, void *);
+typedef struct {
+   bool (*foreach)(void *owner, const char *instance,
+                   rr_block_pin_visit_fn visit, void *user);
+   bool (*describe)(void *owner, const char *instance,
+                    uint32_t socket_id, rr_block_pin_descriptor_t *out);
+} rr_block_pin_provider_t;
+static inline bool rr_block_pin_descriptor_valid(const rr_block_pin_descriptor_t *pin) {
+   if (!pin || !pin->socket_id || !pin->contract.port.id ||
+       !*pin->contract.port.id ||
+       !rr_signal_contract_types(&pin->contract) ||
+       (pin->rate_hz && (pin->rate_hz < 8000 || pin->rate_hz > 192000 ||
+         rr_signal_contract_types(&pin->contract) !=
+            RR_SIGNAL_TYPE_BIT(RR_SIGNAL_PCM))))
+      return false;
+   return true;
+}
 
 /* Shared typed property contract, extracted from rrserver's existing rig
  * property API. A provider owns its instance state, permissions, persistence
