@@ -62,7 +62,7 @@ typedef struct {
  * direction and stable ID. Host adapters may register the returned contract
  * with rr_audio_graph_port_register_contract; GTK and TUI only inspect it.
  * Contracts and IDs are borrowed for the duration of each callback. */
-typedef struct {
+typedef struct rr_block_pin_descriptor {
    uint32_t socket_id; /* Stable within one module instance. */
    rr_signal_port_contract_t contract;
    const char *label;  /* Presentation only; not a routing key. */
