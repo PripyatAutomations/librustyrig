@@ -1044,16 +1044,26 @@ bool rr_audio_graph_append_pcm_snapshot(rr_audio_graph_t *graph, const rr_audio_
    }
    for (unsigned i = 0; ok && i < source->typed_port_count; i++) {
       const rr_ag_view_port_t *p = &source->typed_ports[i];
-      ok = p->node < source->node_count &&
-         rr_audio_graph_port_register_named(draft, ids[p->node], p->socket_id,
-                                            p->signal_type, p->output,
-                                            p->rate_hz, p->allow_mix, p->label);
+      if (p->node >= source->node_count) {
+         ok = false;
+      } else if (p->signal_type == RR_SIGNAL_ANY) {
+         ok = rr_audio_graph_port_register_accepted(draft, ids[p->node],
+              p->socket_id, p->accepted_types, p->output, p->rate_hz,
+              p->allow_mix, p->label);
+      } else {
+         /* Fixed sockets must not disguise a wildcard mask. */
+         ok = !p->accepted_types &&
+            rr_audio_graph_port_register_named(draft, ids[p->node],
+              p->socket_id, p->signal_type, p->output,
+              p->rate_hz, p->allow_mix, p->label);
+      }
    }
    for (unsigned i = 0; ok && i < source->typed_wire_count; i++) {
       const rr_ag_view_typed_wire_t *w = &source->typed_wires[i];
       ok = w->src < source->node_count && w->dst < source->node_count &&
-         rr_audio_graph_port_connect(draft, ids[w->src], w->source_socket,
-                                     ids[w->dst], w->destination_socket, NULL);
+         rr_audio_graph_port_connect_typed(draft, ids[w->src], w->source_socket,
+                                           ids[w->dst], w->destination_socket,
+                                           w->signal_type, NULL);
       if (ok) {
          rr_ag_view_typed_wire_t *attached =
             &g_array_index(draft->typed_wires, rr_ag_view_typed_wire_t,
