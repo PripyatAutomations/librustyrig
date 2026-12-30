@@ -866,6 +866,32 @@ int main(void) {
    assert(rr_compound_catalog_revision(wired,"page.90")==1);
    assert(rr_compound_graph_wire_count(rr_compound_catalog_graph(
       wired,"page.1"))==1);
+   /* The saved catalog must preserve the outside placement identity,
+    * public pin and external cable, not merely the definition itself. */
+   rr_compound_catalog_t *wired_reload=rr_compound_catalog_parse(
+      wired_before,error,sizeof(error));
+   assert(wired_reload);
+   const rr_compound_graph_t *reloaded_child=
+      rr_compound_catalog_graph(wired_reload,"page.90");
+   const rr_compound_graph_t *reloaded_owner=
+      rr_compound_catalog_graph(wired_reload,"page.1");
+   rr_compound_interface_view_t saved_pin={0};
+   rr_compound_node_view_t saved_instance={0};
+   rr_compound_wire_view_t saved_wire={0};
+   assert(reloaded_child && reloaded_owner);
+   assert(rr_compound_graph_interface_count(reloaded_child)==1);
+   assert(rr_compound_graph_interface_at(reloaded_child,0,&saved_pin));
+   assert(!strcmp(saved_pin.id,"PCM_IN") && !saved_pin.output);
+   assert(rr_compound_graph_node_at(reloaded_owner,1,&saved_instance));
+   assert(saved_instance.compound && !strcmp(saved_instance.instance_id,"instance"));
+   assert(!strcmp(saved_instance.definition_id,"page.90"));
+   assert(rr_compound_graph_wire_count(reloaded_owner)==1);
+   assert(rr_compound_graph_wire_at(reloaded_owner,0,&saved_wire));
+   assert(!strcmp(saved_wire.target,"instance") &&
+          !strcmp(saved_wire.input,"PCM_IN") &&
+          !strcmp(saved_wire.source,"src") &&
+          !strcmp(saved_wire.output,"out"));
+   rr_compound_catalog_free(wired_reload);
    rr_compound_catalog_text_free(wired_before);
    rr_compound_catalog_free(wired);
 
