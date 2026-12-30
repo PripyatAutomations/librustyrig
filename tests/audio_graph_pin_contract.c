@@ -82,6 +82,44 @@ int main(void) {
           copy.typed_wires[2].signal_type==RR_SIGNAL_NUMBER);
    assert(copy.typed_ports[0].accepted_types==accepts);
    rr_audio_graph_free(aggregate);
+   /* A module supplies stable IDs and accepted-type contracts as one
+    * inventory. A duplicate later pin cannot leave the first registered. */
+   assert(rr_audio_graph_add_node(g,"module",RR_AG_PROCESSOR));
+   rr_block_pin_descriptor_t module_pins[2]={
+      {.socket_id=1001,
+       .contract={.port={.id="input.pcm",
+           .pin={RR_SIGNAL_PCM,RR_SIGNAL_ROLE_GENERIC},
+           .direction=RR_SIGNAL_INPUT}},
+       .label="Audio input"},
+      {.socket_id=1002,
+       .contract={.port={.id="output.detect",
+           .pin={RR_SIGNAL_BOOL,RR_SIGNAL_ROLE_GENERIC},
+           .direction=RR_SIGNAL_OUTPUT}},
+       .label="Detector output"}
+   };
+   assert(rr_audio_graph_snapshot(g,&snap));
+   const guint32 before_ports=snap.typed_port_count;
+   module_pins[1].socket_id=module_pins[0].socket_id;
+   assert(!rr_audio_graph_port_register_batch(g,"module",module_pins,2));
+   assert(rr_audio_graph_snapshot(g,&snap));
+   assert(snap.typed_port_count==before_ports &&
+          snap.typed_wire_count==3);
+   module_pins[1].socket_id=1002;
+   module_pins[1].contract.port.pin.type=RR_SIGNAL_ANY;
+   module_pins[1].contract.accepted_types=0;
+   assert(!rr_audio_graph_port_register_batch(g,"module",module_pins,2));
+   assert(rr_audio_graph_snapshot(g,&snap) &&
+          snap.typed_port_count==before_ports);
+   module_pins[1].contract.port.pin.type=RR_SIGNAL_BOOL;
+   assert(rr_audio_graph_port_register_batch(g,"module",module_pins,2));
+   assert(rr_audio_graph_snapshot(g,&snap));
+   assert(snap.typed_port_count==before_ports+2 &&
+          snap.typed_wire_count==3);
+   assert(snap.typed_ports[before_ports].socket_id==1001 &&
+          snap.typed_ports[before_ports+1].socket_id==1002);
+   assert(!rr_audio_graph_port_register_batch(g,"module",module_pins,2));
+   assert(rr_audio_graph_snapshot(g,&snap) &&
+          snap.typed_port_count==before_ports+2);
    rr_audio_graph_free(g);
 
    /* PTT and COS roles cannot become interchangeable simply because
