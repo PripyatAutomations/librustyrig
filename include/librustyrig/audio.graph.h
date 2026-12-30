@@ -68,6 +68,14 @@ bool rr_audio_graph_port_register_contract(rr_audio_graph_t *graph,
    const char *node, guint32 socket_id,
    const rr_signal_port_contract_t *contract,
    guint32 rate_hz, gboolean allow_mix, const char *label);
+/* Atomically register a module's complete, stable socket inventory.
+ * All descriptors must validate and all socket IDs must be unique.
+ * On failure the graph is untouched, including existing saved wires.
+ * A host must pin the provider generation while enumerating descriptors;
+ * graph registration copies IDs, labels and type contracts. */
+typedef struct rr_block_pin_descriptor rr_block_pin_descriptor_t;
+bool rr_audio_graph_port_register_batch(rr_audio_graph_t *graph,
+   const char *node, const rr_block_pin_descriptor_t *pins, size_t count);
 bool rr_audio_graph_port_connect_typed(rr_audio_graph_t *graph,
    const char *source, guint32 source_socket,
    const char *destination, guint32 destination_socket,
