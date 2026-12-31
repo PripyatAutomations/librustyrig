@@ -267,7 +267,11 @@ bool rr_remote_audio_offer_parse(const char *wire,
    *lq_comma=0;*hq_comma=0;
    if(!profile_parse(lq,&parsed.config.lq) ||
       !profile_parse(hq,&parsed.config.hq) ||
-      !rr_remote_audio_offer_encode(&parsed,(char[256]){0},256u))
+      !rr_remote_audio_config_valid(&parsed.config) ||
+      !directions_valid(parsed.lq_directions) ||
+      !directions_valid(parsed.hq_directions) ||
+      (parsed.config.lq.codec==RR_REMOTE_AUDIO_OFF && parsed.lq_directions) ||
+      (parsed.config.hq.codec==RR_REMOTE_AUDIO_OFF && parsed.hq_directions))
       return false;
    char canonical[256];
    if(!rr_remote_audio_offer_encode(&parsed,canonical,sizeof(canonical)) ||
