@@ -31,7 +31,8 @@ bool rr_audio_route_message_trunk_config(const rr_audio_route_addon_t *node,
    const char *extra=audio?audio+1:NULL;
    bool secure=false;
    if(extra && !strcmp(extra,"secure"))secure=true;
-   else if(extra && paired && !strncmp(extra,"audio=",6)) {
+   else if(extra && paired &&
+           (!strncmp(extra,"audio=",6) || !strncmp(extra,"audio-v2=",9))) {
       const char *end=strchr(extra,'|');
       if(end && strcmp(end+1,"secure"))return false;
       secure=end!=NULL;
