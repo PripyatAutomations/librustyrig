@@ -50,8 +50,8 @@ bool rr_audio_route_message_trunk_config(const rr_audio_route_addon_t *node,
    if(!rr_message_trunk_configure(&binding,node->id,peer,endpoint))
       return false;
    if(paired) {
-      rr_remote_audio_profile_t profile={0};
-      if(!rr_remote_audio_profile_from_trunk(node,&profile))
+      rr_remote_audio_config_t config={0};
+      if(!rr_remote_audio_config_from_trunk(node,&config))
          return false;
    }
    binding.paired=paired;
