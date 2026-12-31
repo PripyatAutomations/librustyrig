@@ -55,8 +55,19 @@ int main(void) {
    assert(rr_remote_audio_offer_encode(&local_offer,dual_offer,sizeof(dual_offer)));
    assert(rr_remote_audio_offer_parse(dual_offer,&parsed_offer));
    assert(rr_remote_audio_offers_compatible(&local_offer,&peer_offer));
+   /* Never accept an unrelated direction or codec as an alternate
+    * path. Each stream needs the reciprocal direction on the peer. */
    peer_offer.hq_directions=RR_REMOTE_AUDIO_DIR_TX;
    assert(!rr_remote_audio_offers_compatible(&local_offer,&peer_offer));
+   peer_offer.hq_directions=RR_REMOTE_AUDIO_DIR_RX;
+   peer_offer.config.hq.rate_hz=44100u;
+   assert(!rr_remote_audio_offers_compatible(&local_offer,&peer_offer));
+   peer_offer.config.hq.rate_hz=48000u;
+   assert(rr_remote_audio_offers_compatible(&local_offer,&peer_offer));
+   peer_offer.lq_directions=RR_REMOTE_AUDIO_DIR_TX;
+   assert(!rr_remote_audio_offers_compatible(&local_offer,&peer_offer));
+   peer_offer.lq_directions=RR_REMOTE_AUDIO_DIR_TX|RR_REMOTE_AUDIO_DIR_RX;
+   assert(rr_remote_audio_offers_compatible(&local_offer,&peer_offer));
    assert(!rr_remote_audio_offer_parse("v2;lq=opus,16000,1,255;hq=off,0,0,0",
                                        &parsed_offer));
    rr_remote_audio_config_t invalid_lanes=lanes;

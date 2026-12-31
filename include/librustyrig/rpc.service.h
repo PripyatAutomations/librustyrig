@@ -29,7 +29,8 @@ bool rr_rpc_service_unregister(rr_rpc_service_registry_t *registry,
  * the generic script event bus merely because dispatch failed. */
 bool rr_rpc_service_has_method(const rr_rpc_service_registry_t *registry,
       const char *method);
-/* false = no registered method or invalid request; no response generated.
+/* false = no registered method or invalid/expired request (including an
+ * expiry more than 60 seconds ahead of utc_ms); no response generated.
  * true = explicitly registered method handled (reply says ok/error).
  * Never interpret a remote method as local script text. */
 bool rr_rpc_service_dispatch(rr_rpc_service_registry_t *registry,

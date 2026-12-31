@@ -45,6 +45,21 @@ int main(void) {
      .method="user.echo",.body="ping"};
    char wire[RR_RPC_MAX_WIRE+1u];
    rr_rpc_message_t result={0};
+   /* A direct service caller must not bypass the server admission TTL
+    * bound or reserve long-lived replay slots. */
+   rr_rpc_message_t far_future=req;
+   far_future.expires_utc_ms=61001;
+   assert(!rr_rpc_service_dispatch(r,peer,&far_future,1000,wire));
+   assert(!wire[0] && echo_calls==0);
+   far_future.expires_utc_ms=61000;
+   assert(rr_rpc_service_dispatch(r,peer,&far_future,1000,wire));
+   assert(echo_calls==1);
+   /* Recreate the registry so this boundary case cannot affect the
+    * ordinary replay tests below. */
+   rr_rpc_service_registry_free(r);
+   r=rr_rpc_service_registry_new();
+   assert(r && rr_rpc_service_register(r,"user.echo",allow,echo,NULL));
+   echo_calls=0;
    rr_rpc_message_t malformed=req;
    memset(malformed.method,'x',sizeof(malformed.method));
    assert(!rr_rpc_service_dispatch(r,peer,&malformed,1000,wire));
