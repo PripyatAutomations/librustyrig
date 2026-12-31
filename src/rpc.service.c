@@ -77,7 +77,8 @@ bool rr_rpc_service_dispatch(rr_rpc_service_registry_t *r,
    if(wire)wire[0]=0;
    if(!r || !origin || !g_uuid_string_is_valid(origin) ||
       !request || request->reply || !wire ||
-      rr_rpc_message_expired(request,now))return false;
+      rr_rpc_message_expired(request,now) ||
+      request->expires_utc_ms-now>60000u)return false;
    /* Validate the bounded method string before hashing/looking it up:
     * a malformed in-memory message need not be NUL terminated. */
    char check[RR_RPC_MAX_WIRE+1u];
