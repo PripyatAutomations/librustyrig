@@ -91,6 +91,62 @@ bool rr_audio_route_remote_pcm_pin(const rr_audio_route_addon_t *node,
    if(rate)*rate=audio.rate_hz;
    return true;
 }
+bool rr_audio_route_remote_pcm_lane_pin(const rr_audio_route_addon_t *node,
+                                        const char *pin,bool output,bool hq,
+                                        uint32_t *signal,uint32_t *rate) {
+   if(!node || !pin ||
+      strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN))
+      return false;
+   rr_message_trunk_t trunk={0};
+   rr_remote_audio_config_t config={0};
+   if(!rr_audio_route_message_trunk_config(node,&trunk,NULL) ||
+      !rr_remote_audio_config_from_trunk(node,&config))return false;
+   const rr_remote_audio_profile_t *profile=hq?&config.hq:&config.lq;
+   if(profile->codec==RR_REMOTE_AUDIO_OFF)return false;
+   const char *expected=hq?
+      (output?"HQ PCM OUT L":"HQ PCM IN L"):
+      (output?"LQ PCM OUT":"LQ PCM IN");
+   const char *expected_r=output?"HQ PCM OUT R":"HQ PCM IN R";
+   bool matched=!strcmp(pin,expected);
+   if(hq && profile->channels==2u && !strcmp(pin,expected_r))
+      matched=true;
+   /* Existing single-profile pin IDs migrate to the one lane selected by
+    * their saved clock. They are deliberately ambiguous and therefore
+    * rejected once both lanes are enabled. */
+   if(!matched && !(config.lq.codec!=RR_REMOTE_AUDIO_OFF &&
+                    config.hq.codec!=RR_REMOTE_AUDIO_OFF)) {
+      rr_remote_audio_profile_t legacy={0};
+      if(rr_remote_audio_profile_from_trunk(node,&legacy) &&
+         legacy.codec==profile->codec && legacy.rate_hz==profile->rate_hz &&
+         legacy.channels==profile->channels) {
+         const char *old=output?"PCM OUT L":"PCM IN L";
+         const char *old_r=output?"PCM OUT R":"PCM IN R";
+         matched=!strcmp(pin,old) ||
+            (profile->channels==2u && !strcmp(pin,old_r));
+      }
+   }
+   if(!matched)return false;
+   if(signal)*signal=3u;
+   if(rate)*rate=profile->rate_hz;
+   return true;
+}
+bool rr_audio_route_remote_pcm_lane_block_ready(
+      const rr_audio_route_document_t *doc,const char *id,
+      bool incoming,bool hq) {
+   if(!doc || !id || doc->addon_count>RR_AUDIO_ROUTE_MAX_ADDONS ||
+      doc->ic_link_count>RR_AUDIO_ROUTE_MAX_IC_LINKS)return false;
+   const rr_audio_route_addon_t *trunk=addon(doc,id);
+   if(!trunk || strcmp(trunk->plugin_id,
+                      RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN))return false;
+   for(unsigned i=0;i<doc->ic_link_count;i++) {
+      const rr_audio_route_ic_link_t *link=&doc->ic_links[i];
+      if(strcmp(incoming?link->source:link->target,id))continue;
+      const char *pin=incoming?link->source_pin:link->target_pin;
+      if(rr_audio_route_remote_pcm_lane_pin(trunk,pin,incoming,hq,NULL,NULL))
+         return true;
+   }
+   return false;
+}
 bool rr_audio_route_message_local_pin(const rr_audio_route_addon_t *node,
                                       const char *pin,bool output,
                                       uint32_t *signal,uint32_t *rate) {
