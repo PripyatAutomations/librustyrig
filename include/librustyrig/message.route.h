@@ -42,12 +42,37 @@ typedef struct {
    unsigned rate_hz;
    unsigned channels;
 } rr_remote_audio_profile_t;
+/* A trunk carries two independent optional media lanes. Direction
+ * bits describe the local graph: TX sends to the peer; RX receives from
+ * the peer. The peer must advertise the reciprocal bit for each lane. */
+#define RR_REMOTE_AUDIO_DIR_TX 0x01u
+#define RR_REMOTE_AUDIO_DIR_RX 0x02u
+typedef struct {
+   rr_remote_audio_profile_t lq;
+   rr_remote_audio_profile_t hq;
+} rr_remote_audio_config_t;
+typedef struct {
+   rr_remote_audio_config_t config;
+   uint8_t lq_directions;
+   uint8_t hq_directions;
+} rr_remote_audio_offer_t;
 const char *rr_remote_audio_codec_name(rr_remote_audio_codec_t codec);
 bool rr_remote_audio_profile_valid(const rr_remote_audio_profile_t *profile);
 bool rr_remote_audio_profile_from_trunk(
    const rr_audio_route_addon_t *addon,rr_remote_audio_profile_t *profile);
 bool rr_remote_audio_profile_set_trunk(
    rr_audio_route_addon_t *addon,const rr_remote_audio_profile_t *profile);
+bool rr_remote_audio_config_valid(const rr_remote_audio_config_t *config);
+bool rr_remote_audio_config_from_trunk(const rr_audio_route_addon_t *addon,
+                                       rr_remote_audio_config_t *config);
+bool rr_remote_audio_config_set_trunk(rr_audio_route_addon_t *addon,
+                                      const rr_remote_audio_config_t *config);
+bool rr_remote_audio_offer_encode(const rr_remote_audio_offer_t *offer,
+                                  char *out,size_t capacity);
+bool rr_remote_audio_offer_parse(const char *wire,
+                                 rr_remote_audio_offer_t *offer);
+bool rr_remote_audio_offers_compatible(const rr_remote_audio_offer_t *local,
+                                       const rr_remote_audio_offer_t *remote);
 /* Payload bitrate only: 16-bit linear samples, excluding IP/TLS/WS and
  * codec/header overhead; both streams must be counted independently. */
 unsigned rr_remote_audio_pcm_kbps(const rr_remote_audio_profile_t *profile);
@@ -79,6 +104,14 @@ bool rr_audio_route_message_trunk_config(const rr_audio_route_addon_t *node,
 bool rr_audio_route_remote_pcm_pin(const rr_audio_route_addon_t *node,
                                    const char *pin,bool output,
                                    uint32_t *signal,uint32_t *rate);
+/* Lane-qualified PCM sockets for simultaneous LQ/HQ operation.
+ * LQ pins are mono; HQ exposes L/R according to its selected channel count. */
+bool rr_audio_route_remote_pcm_lane_pin(const rr_audio_route_addon_t *node,
+                                        const char *pin,bool output,bool hq,
+                                        uint32_t *signal,uint32_t *rate);
+bool rr_audio_route_remote_pcm_lane_block_ready(
+      const rr_audio_route_document_t *doc,const char *block_id,
+      bool incoming,bool hq);
 bool rr_audio_route_message_trunk_pin(const rr_audio_route_addon_t *node,
                                       const char *pin,bool output,
                                       uint32_t *signal,uint32_t *rate);
