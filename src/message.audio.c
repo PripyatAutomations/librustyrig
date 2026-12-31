@@ -260,8 +260,8 @@ bool rr_remote_audio_offer_parse(const char *wire,
    rr_remote_audio_offer_t parsed={0};
    const guint64 lq_dir=g_ascii_strtoull(lq_comma+1,NULL,10);
    const guint64 hq_dir=g_ascii_strtoull(hq_comma+1,NULL,10);
-   if(lq_dir>RR_REMOTE_AUDIO_DIR_TX|RR_REMOTE_AUDIO_DIR_RX ||
-      hq_dir>RR_REMOTE_AUDIO_DIR_TX|RR_REMOTE_AUDIO_DIR_RX)return false;
+   if(lq_dir>(RR_REMOTE_AUDIO_DIR_TX|RR_REMOTE_AUDIO_DIR_RX) ||
+      hq_dir>(RR_REMOTE_AUDIO_DIR_TX|RR_REMOTE_AUDIO_DIR_RX))return false;
    parsed.lq_directions=(uint8_t)lq_dir;
    parsed.hq_directions=(uint8_t)hq_dir;
    *lq_comma=0;*hq_comma=0;
