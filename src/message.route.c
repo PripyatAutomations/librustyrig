@@ -2,6 +2,9 @@
 #include <librustyrig/message.route.h>
 #include <string.h>
 #include <glib.h>
+
+static const rr_audio_route_addon_t *addon(
+      const rr_audio_route_document_t *doc,const char *id);
 static bool kind(const rr_audio_route_addon_t *node,bool *output) {
    if(!node)return false;
    if(!strcmp(node->plugin_id,RR_AUDIO_ROUTE_MESSAGE_TRUNK_IN_PLUGIN)) {
