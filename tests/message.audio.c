@@ -40,6 +40,7 @@ int main(void) {
    assert(rr_remote_audio_config_from_trunk(&addon,&loaded_lanes));
    assert(loaded_lanes.lq.codec==RR_REMOTE_AUDIO_OPUS);
    assert(loaded_lanes.hq.codec==RR_REMOTE_AUDIO_PCM_HQ);
+   assert(rr_audio_route_message_trunk_config(&addon,&binding,NULL));
    assert(!rr_remote_audio_profile_from_trunk(&addon,&loaded));
    rr_remote_audio_offer_t local_offer={
       .config=lanes,
@@ -126,6 +127,9 @@ int main(void) {
    strcpy(addon.state,"12345678-1234-4234-9234-123456789abc|station|audio=opus,48000,1");
    assert(rr_remote_audio_profile_from_trunk(&addon,&loaded));
    assert(loaded.codec==RR_REMOTE_AUDIO_OPUS && loaded.rate_hz==48000);
+   assert(rr_remote_audio_config_from_trunk(&addon,&loaded_lanes));
+   assert(loaded_lanes.lq.codec==RR_REMOTE_AUDIO_OFF);
+   assert(loaded_lanes.hq.codec==RR_REMOTE_AUDIO_OPUS);
    match=(rr_remote_audio_profile_t){RR_REMOTE_AUDIO_PCM_HQ,44100,2};
    assert(rr_remote_audio_fwdsp_codec_id(&match)==NULL);
    match=(rr_remote_audio_profile_t){RR_REMOTE_AUDIO_OPUS,44100,2};
