@@ -178,6 +178,83 @@ int main(void) {
    g_free(rpcdoc);
    }
 
+   /* Remote Trunk Pair exposes real typed PCM sockets on both sides
+    * of the graph. Exercise mono LQ and stereo HQ ingress/egress, plus
+    * reject an incompatible native clock before the document is applied. */
+   rr_audio_route_document_t *pcm_doc=g_new0(rr_audio_route_document_t,1);
+   assert(pcm_doc);
+   rr_audio_route_document_init(pcm_doc);
+   pcm_doc->rig_count=1;
+   g_strlcpy(pcm_doc->rigs[0].uuid,
+      "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      sizeof(pcm_doc->rigs[0].uuid));
+   rr_audio_route_addon_t pcm_pair={
+      .id="pcm.pair",
+      .plugin_id=RR_AUDIO_ROUTE_MESSAGE_TRUNK_PAIR_PLUGIN,
+      .state="12345678-1234-4234-9234-123456789abc|duplex"
+   };
+   rr_remote_audio_profile_t pcm_profile={
+      RR_REMOTE_AUDIO_PCM_LQ,16000,1
+   };
+   assert(rr_remote_audio_profile_set_trunk(&pcm_pair,&pcm_profile));
+   assert(rr_audio_route_document_addon_put(pcm_doc,&pcm_pair));
+   rr_audio_route_ic_link_t pcm_tx={
+      .source="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.mix.rx.lq",
+      .source_pin="PCM OUT",.target="pcm.pair",
+      .target_pin="PCM IN L"
+   };
+   rr_audio_route_ic_link_t pcm_rx={
+      .source="pcm.pair",.source_pin="PCM OUT L",
+      .target="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.transport.pcm.in",
+      .target_pin="PCM IN"
+   };
+   assert(rr_audio_route_document_ic_link_put(
+      pcm_doc,&pcm_tx,error,sizeof(error)));
+   assert(rr_audio_route_document_ic_link_put(
+      pcm_doc,&pcm_rx,error,sizeof(error)));
+   assert(rr_audio_route_remote_pcm_block_ready(pcm_doc,"pcm.pair",false));
+   assert(rr_audio_route_remote_pcm_block_ready(pcm_doc,"pcm.pair",true));
+   assert(!rr_audio_route_remote_pcm_pin(&pcm_pair,"PCM IN R",false,NULL,NULL));
+   rr_audio_graph_t *pcm_graph=rr_audio_route_document_message_graph(pcm_doc);
+   assert(pcm_graph); /* MESSAGE graph remains independent of PCM execution. */
+   rr_audio_graph_free(pcm_graph);
+   /* HQ stereo exposes both L/R send and receive sockets. */
+   pcm_profile=(rr_remote_audio_profile_t){RR_REMOTE_AUDIO_PCM_HQ,44100,2};
+   assert(rr_remote_audio_profile_set_trunk(&pcm_pair,&pcm_profile));
+   assert(rr_audio_route_document_addon_put(pcm_doc,&pcm_pair));
+   rr_audio_route_ic_link_t hq_tx_l={
+      .source="tci.bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.rx",
+      .source_pin="RX L",.target="pcm.pair",.target_pin="PCM IN L"
+   };
+   rr_audio_route_ic_link_t hq_tx_r={
+      .source="tci.bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.rx",
+      .source_pin="RX R",.target="pcm.pair",.target_pin="PCM IN R"
+   };
+   rr_audio_route_ic_link_t hq_rx_l={
+      .source="pcm.pair",.source_pin="PCM OUT L",
+      .target="tci.bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.tx",
+      .target_pin="TX L"
+   };
+   rr_audio_route_ic_link_t hq_rx_r={
+      .source="pcm.pair",.source_pin="PCM OUT R",
+      .target="tci.bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.tx",
+      .target_pin="TX R"
+   };
+   assert(rr_audio_route_document_ic_link_put(pcm_doc,&hq_tx_l,error,sizeof(error)));
+   assert(rr_audio_route_document_ic_link_put(pcm_doc,&hq_tx_r,error,sizeof(error)));
+   assert(rr_audio_route_document_ic_link_put(pcm_doc,&hq_rx_l,error,sizeof(error)));
+   assert(rr_audio_route_document_ic_link_put(pcm_doc,&hq_rx_r,error,sizeof(error)));
+   assert(rr_audio_route_remote_pcm_block_ready(pcm_doc,"pcm.pair",false));
+   assert(rr_audio_route_remote_pcm_block_ready(pcm_doc,"pcm.pair",true));
+   /* A 16 kHz local source cannot be wired into the 44.1 kHz HQ lane. */
+   rr_audio_route_ic_link_t wrong_clock={
+      .source="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.mix.rx.lq",
+      .source_pin="PCM OUT",.target="pcm.pair",
+      .target_pin="PCM IN L"
+   };
+   assert(!rr_audio_route_document_ic_link_put(
+      pcm_doc,&wrong_clock,error,sizeof(error)));
+   g_free(pcm_doc);
    g_free(duplex_saved);g_free(duplex_restored);g_free(duplex);
    /* Native RPC nodes are genuine MESSAGE graph endpoints, with no
     * service dispatch, implicit grants or hidden network connection. */
