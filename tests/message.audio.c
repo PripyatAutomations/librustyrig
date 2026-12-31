@@ -61,6 +61,8 @@ int main(void) {
    rr_remote_audio_config_t invalid_lanes=lanes;
    invalid_lanes.lq=(rr_remote_audio_profile_t){RR_REMOTE_AUDIO_PCM_HQ,48000,2};
    assert(!rr_remote_audio_config_valid(&invalid_lanes));
+   p=(rr_remote_audio_profile_t){RR_REMOTE_AUDIO_PCM_LQ,16000,1};
+   assert(rr_remote_audio_profile_set_trunk(&addon,&p));
    invalid_lanes=lanes;
    invalid_lanes.hq=(rr_remote_audio_profile_t){RR_REMOTE_AUDIO_G722,16000,1};
    assert(!rr_remote_audio_config_valid(&invalid_lanes));
