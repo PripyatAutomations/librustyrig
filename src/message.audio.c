@@ -127,7 +127,11 @@ bool rr_remote_audio_config_from_trunk(const rr_audio_route_addon_t *addon,
       !memchr(addon->state,0,sizeof(addon->state)))return false;
    const char *first=strchr(addon->state,'|');
    const char *second=first?strchr(first+1,'|'):NULL;
-   if(!first || !second)return false;
+   if(!first)return false;
+   if(!second) {
+      *config=(rr_remote_audio_config_t){0};
+      return true;
+   }
    const char *value=second+1;
    if(!*value || !strcmp(value,"secure")) {
       *config=(rr_remote_audio_config_t){0};
@@ -173,8 +177,10 @@ bool rr_remote_audio_config_set_trunk(rr_audio_route_addon_t *addon,
       !memchr(addon->state,0,sizeof(addon->state)))return false;
    const char *first=strchr(addon->state,'|');
    const char *second=first?strchr(first+1,'|'):NULL;
-   if(!first || !second)return false;
-   const char *tail=second+1;
+   if(!first)return false;
+   const char *tail=second?second+1:"";
+   const size_t prefix=second?(size_t)(second-addon->state):
+                               strlen(addon->state);
    const char *secure=strchr(tail,'|');
    if(secure && strcmp(secure+1,"secure"))return false;
    if(*tail && !secure && strcmp(tail,"secure") &&
@@ -185,7 +191,6 @@ bool rr_remote_audio_config_set_trunk(rr_audio_route_addon_t *addon,
    if(!profile_format(&config->lq,lq,sizeof(lq)) ||
       !profile_format(&config->hq,hq,sizeof(hq)))return false;
    char value[sizeof(addon->state)];
-   const size_t prefix=(size_t)(second-addon->state);
    int n=g_snprintf(value,sizeof(value),"%.*s|audio-v2=lq:%s;hq:%s%s",
       (int)prefix,addon->state,lq,hq,secure?"|secure":"");
    if(n<0 || (size_t)n>=sizeof(value))return false;
@@ -253,8 +258,12 @@ bool rr_remote_audio_offer_parse(const char *wire,
    for(const char *p=lq_comma+1;*p;p++)if(!g_ascii_isdigit(*p))return false;
    for(const char *p=hq_comma+1;*p;p++)if(!g_ascii_isdigit(*p))return false;
    rr_remote_audio_offer_t parsed={0};
-   parsed.lq_directions=(uint8_t)g_ascii_strtoull(lq_comma+1,NULL,10);
-   parsed.hq_directions=(uint8_t)g_ascii_strtoull(hq_comma+1,NULL,10);
+   const guint64 lq_dir=g_ascii_strtoull(lq_comma+1,NULL,10);
+   const guint64 hq_dir=g_ascii_strtoull(hq_comma+1,NULL,10);
+   if(lq_dir>RR_REMOTE_AUDIO_DIR_TX|RR_REMOTE_AUDIO_DIR_RX ||
+      hq_dir>RR_REMOTE_AUDIO_DIR_TX|RR_REMOTE_AUDIO_DIR_RX)return false;
+   parsed.lq_directions=(uint8_t)lq_dir;
+   parsed.hq_directions=(uint8_t)hq_dir;
    *lq_comma=0;*hq_comma=0;
    if(!profile_parse(lq,&parsed.config.lq) ||
       !profile_parse(hq,&parsed.config.hq) ||
