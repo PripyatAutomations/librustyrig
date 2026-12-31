@@ -104,6 +104,14 @@ bool rr_audio_route_message_trunk_config(const rr_audio_route_addon_t *node,
 bool rr_audio_route_remote_pcm_pin(const rr_audio_route_addon_t *node,
                                    const char *pin,bool output,
                                    uint32_t *signal,uint32_t *rate);
+/* Lane-qualified PCM sockets for simultaneous LQ/HQ operation.
+ * LQ pins are mono; HQ exposes L/R according to its selected channel count. */
+bool rr_audio_route_remote_pcm_lane_pin(const rr_audio_route_addon_t *node,
+                                        const char *pin,bool output,bool hq,
+                                        uint32_t *signal,uint32_t *rate);
+bool rr_audio_route_remote_pcm_lane_block_ready(
+      const rr_audio_route_document_t *doc,const char *block_id,
+      bool incoming,bool hq);
 bool rr_audio_route_message_trunk_pin(const rr_audio_route_addon_t *node,
                                       const char *pin,bool output,
                                       uint32_t *signal,uint32_t *rate);
