@@ -18,7 +18,10 @@ enum {
    RR_MSG_PORT_MESSAGE=1, RR_MSG_PORT_REQUEST=1,
    RR_MSG_PORT_REPLY=2, RR_MSG_PORT_PAIR_OUT=2,
    RR_MSG_PORT_PCM_IN_L=3, RR_MSG_PORT_PCM_OUT_L=4,
-   RR_MSG_PORT_PCM_IN_R=5, RR_MSG_PORT_PCM_OUT_R=6
+   RR_MSG_PORT_PCM_IN_R=5, RR_MSG_PORT_PCM_OUT_R=6,
+   RR_MSG_PORT_PCM_LQ_IN=7, RR_MSG_PORT_PCM_LQ_OUT=8,
+   RR_MSG_PORT_PCM_HQ_IN_L=9, RR_MSG_PORT_PCM_HQ_OUT_L=10,
+   RR_MSG_PORT_PCM_HQ_IN_R=11, RR_MSG_PORT_PCM_HQ_OUT_R=12
 };
 /* Caller supplies a persistent, unique graph ID (e.g. "mesh.repeater.tx").
  * A transport host may mark the node healthy only after authorization and
