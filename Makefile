@@ -65,6 +65,10 @@ build/directory.normalize.spyserver.o: src/directory.normalize.spyserver.c inclu
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags glib-2.0 librustyaxe) -fPIC -c -o $@ $<
 
+build/ionosonde.o: src/ionosonde.c include/librustyrig/ionosonde.h
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags glib-2.0 librustyaxe) -fPIC -c -o $@ $<
+
 build/directory.normalize.public.o: src/directory.normalize.public.c include/librustyrig/directory.normalize.h
 	@mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags glib-2.0 librustyaxe) -fPIC -c -o $@ $<
@@ -80,7 +84,7 @@ build/graph/%.o: src/%.c Makefile
 
 -include $(GRAPH_OBJS:.o=.d)
 
-$(LIB): build/iq.o build/kiss.o build/modem.link.o build/directory.sources.o build/directory.schema.o build/directory.normalize.spyserver.o build/directory.normalize.public.o $(GRAPH_OBJS)
+$(LIB): build/iq.o build/kiss.o build/modem.link.o build/directory.sources.o build/directory.schema.o build/directory.normalize.spyserver.o build/directory.normalize.public.o build/ionosonde.o $(GRAPH_OBJS)
 ifeq ($(MSYSTEM),UCRT64)
 	$(CC) -shared -Wl,--out-implib,$(LIB_IMPORT) $(LDFLAGS) -o $@ $^ $(GRAPH_LIBS) -lm
 else ifeq ($(DARWIN_HOST),Darwin)
