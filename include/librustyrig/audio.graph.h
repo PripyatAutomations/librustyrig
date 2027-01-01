@@ -281,8 +281,12 @@ typedef struct {
    gboolean unresolved_boundary;
    guint32 nodes[RR_AUDIO_GRAPH_MAX_NODES];
 } rr_ag_origins_t;
-/* Returns false for missing IDs, invalid snapshots, or channel masks.
- * Node indices refer only to the supplied snapshot, never remote nodes. */
+/* Returns false for missing IDs, invalid snapshot bounds, or channel masks.
+ * Inactive legacy cables are excluded; reachable PCM cycles are unresolved.
+ * Node indices refer only to the supplied snapshot, never remote nodes.
+ * Normal/bypass paths are candidates, not proof of actual PCM delivery.
+ * The channel mask selects the initial legacy destination inputs; typed
+ * wires carry socket identity rather than a legacy L/R mask. */
 bool rr_audio_graph_snapshot_origins(const rr_audio_graph_snapshot_t *snapshot, const char *start, unsigned destination_channels, rr_ag_origins_t *result);
 /* Read-only PCM clock negotiation for a candidate wiring topology.
  * A host supplies supported rates for each node; 0 means the single
