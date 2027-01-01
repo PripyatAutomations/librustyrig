@@ -870,17 +870,29 @@ guint rr_audio_graph_link_count(const rr_audio_graph_t *g) {
    return g ? g->edges->len : 0;
 }
 
+/* Legacy L/R links and typed PCM links are separate graph projections.
+ * An inactive saved cable is a configuration template, not ancestry. */
+static bool origin_legacy_edge(const rr_audio_graph_snapshot_t *snap,
+                              const rr_ag_view_link_t *link,
+                              unsigned first,unsigned channels) {
+   if(link->inactive || link->src>=snap->node_count || link->dst>=snap->node_count ||
+      (link->kind!=RR_AG_NORMAL && link->kind!=RR_AG_BYPASS))return false;
+   return link->dst!=first ||
+      ((link->dst_channels?link->dst_channels:link->channels)&channels);
+}
 /* One PCM-only origin collector shared by scripts, GTK archives and
  * clients of the public graph model. A root is a terminal producer in the
  * available snapshot, NOT necessarily the physical source of its samples. */
 bool rr_audio_graph_snapshot_origins(const rr_audio_graph_snapshot_t *snap, const char *start, unsigned destination_channels, rr_ag_origins_t *out) {
    if (!snap || !start || !*start || !out || !destination_channels || (destination_channels & ~RR_AG_CHANNEL_STEREO) ||
-       snap->node_count > RR_AUDIO_GRAPH_MAX_NODES || snap->link_count > RR_AUDIO_GRAPH_MAX_LINKS) {
+       snap->node_count > RR_AUDIO_GRAPH_MAX_NODES || snap->link_count > RR_AUDIO_GRAPH_MAX_LINKS ||
+       snap->typed_wire_count > RR_AUDIO_GRAPH_MAX_TYPED_WIRES) {
       return false;
    }
    memset(out, 0, sizeof(*out));
    unsigned first = snap->node_count;
    for (unsigned i = 0; i < snap->node_count; i++) {
+      if (!memchr(snap->nodes[i].id,0,sizeof(snap->nodes[i].id)))return false;
       if (!strcmp(snap->nodes[i].id, start)) {
          first = i;
          break;
@@ -890,6 +902,7 @@ bool rr_audio_graph_snapshot_origins(const rr_audio_graph_snapshot_t *snap, cons
       return false;
    }
    bool seen[RR_AUDIO_GRAPH_MAX_NODES] = {0};
+   unsigned incoming_count[RR_AUDIO_GRAPH_MAX_NODES]={0};
    unsigned queue[RR_AUDIO_GRAPH_MAX_NODES], head = 0, tail = 0;
    queue[tail++] = first;
    seen[first] = true;
@@ -897,15 +910,9 @@ bool rr_audio_graph_snapshot_origins(const rr_audio_graph_snapshot_t *snap, cons
       unsigned at = queue[head++];
       for (unsigned e = 0; e < snap->link_count; e++) {
          const rr_ag_view_link_t *link = &snap->links[e];
-         if ((link->kind != RR_AG_NORMAL && link->kind != RR_AG_BYPASS) || link->dst != at || link->src >= snap->node_count) {
+         if(link->dst!=at || !origin_legacy_edge(snap,link,first,destination_channels))
             continue;
-         }
-         if (at == first) {
-            unsigned mask = link->dst_channels ? link->dst_channels : link->channels;
-            if (!(mask & destination_channels)) {
-               continue;
-            }
-         }
+         incoming_count[at]++;
          if (!seen[link->src]) {
             seen[link->src] = true;
             queue[tail++] = link->src; /* at most node_count unique indices */
@@ -917,8 +924,10 @@ bool rr_audio_graph_snapshot_origins(const rr_audio_graph_snapshot_t *snap, cons
                            e < RR_AUDIO_GRAPH_MAX_TYPED_WIRES; e++) {
          const rr_ag_view_typed_wire_t *wire = &snap->typed_wires[e];
          if (wire->signal_type != RR_SIGNAL_PCM || wire->dst != at ||
-             wire->src >= snap->node_count || seen[wire->src])
+             wire->src >= snap->node_count)
             continue;
+         incoming_count[at]++;
+         if(seen[wire->src])continue;
          seen[wire->src] = true;
          queue[tail++] = wire->src;
       }
@@ -928,31 +937,7 @@ bool rr_audio_graph_snapshot_origins(const rr_audio_graph_snapshot_t *snap, cons
       if (!seen[i]) {
          continue;
       }
-      bool incoming = false;
-      for (unsigned e = 0; e < snap->link_count; e++) {
-         const rr_ag_view_link_t *link = &snap->links[e];
-         if (link->dst != i || link->src >= snap->node_count || (link->kind != RR_AG_NORMAL && link->kind != RR_AG_BYPASS)) {
-            continue;
-         }
-         if (i == first) {
-            unsigned mask = link->dst_channels ? link->dst_channels : link->channels;
-            if (!(mask & destination_channels)) {
-               continue;
-            }
-         }
-         incoming = true;
-         break;
-      }
-      for (unsigned e = 0; !incoming && e < snap->typed_wire_count &&
-                           e < RR_AUDIO_GRAPH_MAX_TYPED_WIRES; e++) {
-         const rr_ag_view_typed_wire_t *wire = &snap->typed_wires[e];
-         if (wire->signal_type == RR_SIGNAL_PCM && wire->dst == i &&
-             wire->src < snap->node_count)
-            incoming = true;
-      }
-      if (incoming) {
-         continue;
-      }
+      if(incoming_count[i])continue;
       if (snap->nodes[i].type != RR_AG_SOURCE) {
          out->unresolved_boundary = TRUE;
          continue;
@@ -962,7 +947,7 @@ bool rr_audio_graph_snapshot_origins(const rr_audio_graph_snapshot_t *snap, cons
       bool has_pcm_output = false, has_control_output = false;
       for (unsigned e = 0; e < snap->link_count; e++) {
          const rr_ag_view_link_t *link = &snap->links[e];
-         if (link->src != i) {
+         if (link->src != i || link->inactive || link->dst>=snap->node_count) {
             continue;
          }
          if (link->kind == RR_AG_NORMAL || link->kind == RR_AG_BYPASS) {
@@ -974,7 +959,7 @@ bool rr_audio_graph_snapshot_origins(const rr_audio_graph_snapshot_t *snap, cons
       for (unsigned e = 0; e < snap->typed_wire_count &&
                            e < RR_AUDIO_GRAPH_MAX_TYPED_WIRES; e++) {
          const rr_ag_view_typed_wire_t *wire = &snap->typed_wires[e];
-         if (wire->src != i) continue;
+         if (wire->src != i || wire->dst>=snap->node_count) continue;
          if (wire->signal_type == RR_SIGNAL_PCM)
             has_pcm_output = true;
          else
@@ -986,6 +971,29 @@ bool rr_audio_graph_snapshot_origins(const rr_audio_graph_snapshot_t *snap, cons
       }
       out->nodes[out->candidate_count++] = i;
    }
+   /* A cycle reachable upstream can coexist with a physical source.
+    * Do not silently report that source as the sole origin. Kahn's
+    * bounded traversal removes roots and counts every reachable node;
+    * duplicate edges are counted and removed consistently. */
+   head=tail=0;
+   for(unsigned i=0;i<snap->node_count;i++)
+      if(seen[i] && !incoming_count[i])queue[tail++]=i;
+   while(head<tail) {
+      unsigned at=queue[head++];
+      for(unsigned e=0;e<snap->link_count;e++) {
+         const rr_ag_view_link_t *link=&snap->links[e];
+         if(link->src!=at || !origin_legacy_edge(snap,link,first,destination_channels) ||
+            !seen[link->dst])continue;
+         if(--incoming_count[link->dst]==0)queue[tail++]=link->dst;
+      }
+      for(unsigned e=0;e<snap->typed_wire_count;e++) {
+         const rr_ag_view_typed_wire_t *wire=&snap->typed_wires[e];
+         if(wire->src!=at || wire->signal_type!=RR_SIGNAL_PCM ||
+            wire->dst>=snap->node_count || !seen[wire->dst])continue;
+         if(--incoming_count[wire->dst]==0)queue[tail++]=wire->dst;
+      }
+   }
+   if(tail!=out->visited_nodes)out->unresolved_boundary=TRUE;
    out->status = out->unresolved_boundary    ? RR_AG_ORIGIN_UNKNOWN
                  : out->candidate_count > 1  ? RR_AG_ORIGIN_AMBIGUOUS
                  : out->candidate_count == 1 ? RR_AG_ORIGIN_SINGLE_CANDIDATE
