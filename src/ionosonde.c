@@ -16,7 +16,7 @@ static gboolean numeric(dict *d, const char *key, double lo, double hi, double *
    if (t == VAL_DOUBLE || t == VAL_FLOAT || t == VAL_INT || t == VAL_UINT ||
        t == VAL_LONG || t == VAL_ULONG || t == VAL_LLONG || t == VAL_ULLONG)
       v = dict_get_double(d,key,NAN);
-   else if (t == VAL_STRING) {
+   else if (t == VAL_STR) {
       const char *raw=dict_get(d,key,NULL);
       if (!raw || !*raw || strlen(raw)>48) return FALSE;
       char *end=NULL;

@@ -116,6 +116,15 @@ test-utility-plugin: $(LIB)
 	./build/test-utility-plugin $(CURDIR)/build/utility-dsp.so
 endif
 
+# Isolated headless ionosonde data test; not part of automatic builds.
+.PHONY: test-ionosonde
+test-ionosonde:
+	@mkdir -p build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude $(shell $(PKG_CONFIG) --cflags glib-2.0 librustyaxe) \
+		src/ionosonde.c tests/ionosonde.c -o build/test-ionosonde \
+		$(shell $(PKG_CONFIG) --libs glib-2.0 librustyaxe) -lm
+	./build/test-ionosonde
+
 # The first native provider is shipped as an inactive candidate. Existing
 # inline utility DSP remains authoritative until safe live swap is implemented.
 ifeq ($(MSYSTEM)$(DARWIN_HOST),)
