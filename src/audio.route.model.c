@@ -3134,7 +3134,7 @@ static bool document_device_valid(const char *device);
 /* Physical endpoints and cables are explicit graph objects. Unlike a
  * per-rig sink override, these may be shared by multiple rigs. */
 static bool document_sink_node_valid(const rr_audio_route_sink_node_t *node) {
-   return node && document_device_valid(node->name) && *node->name && (node->sample_rate_hz == 44100 || node->sample_rate_hz == 48000) &&
+   return node && document_device_valid(node->name) && *node->name && (node->sample_rate_hz == 44100 || node->sample_rate_hz == 48000 || node->sample_rate_hz == 96000) &&
           (node->channels == 2 || node->channels == 4 || node->channels == 6 || node->channels == 8) && isfinite(node->x) && isfinite(node->y) &&
           node->x >= 0 && node->x <= 100000 && node->y >= 0 && node->y <= 100000;
 }
@@ -3187,7 +3187,7 @@ static bool document_capture_node_valid(const rr_audio_route_document_t *doc, co
    return doc && node &&
           ((node->channels == 0 && !node->name[0] && !node->sample_rate_hz) ||
            (document_device_valid(node->name) && *node->name &&
-            (node->sample_rate_hz == 44100 || node->sample_rate_hz == 48000 ||
+            (node->sample_rate_hz == 44100 || node->sample_rate_hz == 48000 || node->sample_rate_hz == 96000 ||
              (node->sample_rate_hz == 16000 && g_str_has_prefix(node->name, "testgen:"))) &&
             (node->channels == 1 || node->channels == 2))) &&
           (!node->sink_ref || node->sink_ref <= doc->sink_count) && (node->channels != 0 || node->sink_ref != 0) && isfinite(node->x) && isfinite(node->y) &&
